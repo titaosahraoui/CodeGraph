@@ -78,7 +78,7 @@ crates/codegraph-core/
   - `struct Truncation { node_id: String, hidden_count: usize }`
   - `struct GraphData { nodes: Vec<CodeNode>, edges: Vec<CallEdge>, cycles: Vec<Vec<String>>, truncated: Vec<Truncation> }` — `truncated` uses `default, skip_serializing_if = "Vec::is_empty"`.
 
-- [ ] **Step 1: Init repo and workspace.** `git init`; root `Cargo.toml` with `[workspace] members = ["crates/*"]`, `resolver = "2"`; `.gitignore` with `target/`, `node_modules/`, `dist/`. In `crates/codegraph-core`: `cargo add serde --features derive`, `cargo add serde_json thiserror`, `cargo add --dev insta --features json`. (Later tasks add the rest.)
+- [ ] **Step 1: Create workspace.** (Repo and `.gitignore` already exist, remote `origin` = github.com/titaosahraoui/CodeGraph.) Root `Cargo.toml` with `[workspace] members = ["crates/*"]`, `resolver = "2"`. In `crates/codegraph-core`: `cargo add serde --features derive`, `cargo add serde_json thiserror`, `cargo add --dev insta --features json`. (Later tasks add the rest.)
 
 - [ ] **Step 2: Write the failing test** `tests/model.rs`:
 
