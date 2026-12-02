@@ -299,3 +299,33 @@ fn entry_points_are_only_entry_nodes_sorted_by_kind_file_and_line() {
         ]
     );
 }
+
+#[test]
+fn edges_carry_contexts_and_await_from_their_call_sites() {
+    let dir = project(&[(
+        "src/main.rs",
+        b"async fn main() {\n    for i in items() {\n        if check(i) { work().await; }\n    }\n}\nfn items() -> V { todo!() }\nfn check(_: u8) -> bool { true }\nasync fn work() {}\n",
+    )]);
+    let wf = run(dir.path())
+        .graph
+        .workflow("src/main.rs::main", None)
+        .unwrap();
+    let edge = wf
+        .edges
+        .iter()
+        .find(|e| e.target == "src/main.rs::work")
+        .expect("main -> work edge");
+    let json = serde_json::to_value(edge).unwrap();
+    assert_eq!(json["id"], "src/main.rs::main->src/main.rs::work#3");
+    assert_eq!(json["contexts"], serde_json::json!(["loop", "conditional"]));
+    assert_eq!(json["isAwaited"], true);
+    let check = wf
+        .edges
+        .iter()
+        .find(|e| e.target == "src/main.rs::check")
+        .unwrap();
+    assert_eq!(
+        serde_json::to_value(check).unwrap()["contexts"],
+        serde_json::json!(["loop"])
+    );
+}
