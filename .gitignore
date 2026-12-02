@@ -2,3 +2,9 @@ target/
 node_modules/
 dist/
 *.snap.new
+src-tauri/gen/schemas
+dist-ssr
+*.local
+*.log
+.vscode/*
+!.vscode/extensions.json

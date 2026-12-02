@@ -267,3 +267,35 @@ fn every_enum_value_serializes_as_documented() {
     .unwrap();
     assert_eq!(t, serde_json::json!({ "nodeId": "a", "hiddenCount": 2 }));
 }
+
+#[test]
+fn entry_points_are_only_entry_nodes_sorted_by_kind_file_and_line() {
+    let dir = project(&[
+        (
+            "src/routes.rs",
+            b"#[get(\"/\")]\nfn index() {}\nfn helper() {}\n#[tauri::command]\nfn greet() {}\n",
+        ),
+        (
+            "src/main.rs",
+            b"fn other() {}\nfn main() {}\n#[test]\nfn t() {}\n",
+        ),
+        ("src/b.rs", b"#[get(\"/b\")]\nfn b_route() {}\n"),
+    ]);
+    let analysis = run(dir.path());
+    let ids: Vec<_> = analysis
+        .graph
+        .entry_points()
+        .iter()
+        .map(|n| n.id.as_str())
+        .collect();
+    assert_eq!(
+        ids,
+        [
+            "src/main.rs::main",
+            "src/b.rs::b_route",
+            "src/routes.rs::index",
+            "src/routes.rs::greet",
+            "src/main.rs::t",
+        ]
+    );
+}

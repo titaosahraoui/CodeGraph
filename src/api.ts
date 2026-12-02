@@ -1,0 +1,16 @@
+// Typed wrappers over the Tauri IPC commands (src-tauri/src/lib.rs).
+
+import { invoke } from "@tauri-apps/api/core";
+import type { CodeNode, GraphData, ProjectSummary } from "./types/graph";
+
+export function analyzeProject(rootPath: string, trusted = false): Promise<ProjectSummary> {
+  return invoke("analyze_project", { rootPath, trusted });
+}
+
+export function listEntryPoints(): Promise<CodeNode[]> {
+  return invoke("list_entry_points");
+}
+
+export function getWorkflow(rootId: string, maxDepth?: number): Promise<GraphData> {
+  return invoke("get_workflow", { rootId, maxDepth: maxDepth ?? null });
+}

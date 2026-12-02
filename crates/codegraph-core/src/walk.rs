@@ -2,6 +2,7 @@
 
 use crate::analyzers::{AnalyzerSet, FileAnalysis};
 use rayon::prelude::*;
+use serde::Serialize;
 use std::path::{Path, PathBuf};
 
 /// Directories skipped even when no ignore file mentions them.
@@ -20,7 +21,8 @@ pub const ALWAYS_SKIP: &[&str] = &[
 pub const MAX_FILE_BYTES: u64 = 2 * 1024 * 1024;
 
 /// A source file that was not analyzed, and why.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
 pub struct SkippedFile {
     pub file_path: String,
     pub reason: String,
