@@ -1,0 +1,269 @@
+//! Project seam: `analyze(root, resolver)` on directories, then graph queries.
+
+use codegraph_core::{Analysis, HeuristicResolver, analyze};
+use std::collections::BTreeSet;
+use std::path::Path;
+use tempfile::TempDir;
+
+/// A temp project containing `files` (repo-relative path, contents).
+fn project(files: &[(&str, &[u8])]) -> TempDir {
+    let dir = TempDir::new().unwrap();
+    for (rel, contents) in files {
+        let path = dir.path().join(rel);
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(path, contents).unwrap();
+    }
+    dir
+}
+
+fn run(root: &Path) -> Analysis {
+    analyze(root, &HeuristicResolver)
+}
+
+fn node_ids(analysis: &Analysis) -> BTreeSet<String> {
+    analysis
+        .graph
+        .full()
+        .nodes
+        .into_iter()
+        .map(|n| n.id)
+        .collect()
+}
+
+#[test]
+fn workflow_from_main_returns_exactly_the_downstream_graph() {
+    let dir = project(&[(
+        "src/main.rs",
+        b"fn main() { a(); d(); }\nfn a() { b(); }\nfn b() {}\nfn d() {}\nfn unrelated() { b(); }\n",
+    )]);
+    let analysis = run(dir.path());
+
+    let wf = analysis.graph.workflow("src/main.rs::main", None).unwrap();
+    let nodes: BTreeSet<_> = wf.nodes.iter().map(|n| n.id.as_str()).collect();
+    assert_eq!(
+        nodes,
+        BTreeSet::from([
+            "src/main.rs::main",
+            "src/main.rs::a",
+            "src/main.rs::b",
+            "src/main.rs::d"
+        ])
+    );
+    let edges: BTreeSet<_> = wf.edges.iter().map(|e| e.id.as_str()).collect();
+    assert_eq!(
+        edges,
+        BTreeSet::from([
+            "src/main.rs::main->src/main.rs::a#1",
+            "src/main.rs::main->src/main.rs::d#2",
+            "src/main.rs::a->src/main.rs::b#1",
+        ])
+    );
+    assert!(wf.cycles.is_empty());
+    assert!(wf.truncated.is_empty());
+}
+
+#[test]
+fn workflow_of_unknown_root_is_none() {
+    let dir = project(&[("src/main.rs", b"fn main() {}\n")]);
+    assert!(
+        run(dir.path())
+            .graph
+            .workflow("src/main.rs::nope", None)
+            .is_none()
+    );
+}
+
+#[test]
+fn always_skip_dirs_are_skipped_without_any_gitignore() {
+    let mut files: Vec<(String, &[u8])> = vec![("src/a.rs".into(), b"fn a() {}")];
+    for dir in [
+        "node_modules",
+        "target",
+        ".venv",
+        "venv",
+        "dist",
+        "build",
+        "__pycache__",
+        ".git",
+    ] {
+        files.push((format!("{dir}/x.rs"), b"fn x() {}"));
+        files.push((format!("nested/{dir}/y.rs"), b"fn y() {}"));
+    }
+    let files: Vec<(&str, &[u8])> = files.iter().map(|(p, c)| (p.as_str(), *c)).collect();
+    let dir = project(&files);
+    assert_eq!(
+        node_ids(&run(dir.path())),
+        BTreeSet::from(["src/a.rs::a".to_string()])
+    );
+}
+
+#[test]
+fn gitignore_is_respected_without_a_git_repo() {
+    let dir = project(&[
+        (".gitignore", b"gen/\n"),
+        ("gen/g.rs", b"fn g() {}"),
+        ("src/a.rs", b"fn a() {}"),
+    ]);
+    assert_eq!(
+        node_ids(&run(dir.path())),
+        BTreeSet::from(["src/a.rs::a".to_string()])
+    );
+}
+
+#[test]
+fn only_files_with_analyzer_extensions_are_read() {
+    let dir = project(&[("a.rs", b"fn a() {}"), ("b.txt", b"fn b() {}")]);
+    let analysis = run(dir.path());
+    assert_eq!(node_ids(&analysis), BTreeSet::from(["a.rs::a".to_string()]));
+    assert!(analysis.project.skipped.is_empty());
+}
+
+#[test]
+fn non_utf8_file_is_skipped_and_reported_not_fatal() {
+    let dir = project(&[("bad.rs", &[0xff, 0xfe, 0x00]), ("ok.rs", b"fn ok() {}")]);
+    let analysis = run(dir.path());
+    assert_eq!(
+        node_ids(&analysis),
+        BTreeSet::from(["ok.rs::ok".to_string()])
+    );
+    assert_eq!(analysis.project.skipped.len(), 1);
+    assert_eq!(analysis.project.skipped[0].file_path, "bad.rs");
+}
+
+#[test]
+fn file_over_two_megabytes_is_skipped_and_reported() {
+    let mut big = b"fn big() {}\n".to_vec();
+    big.resize(2 * 1024 * 1024 + 1, b'\n');
+    let dir = project(&[("big.rs", &big), ("ok.rs", b"fn ok() {}")]);
+    let analysis = run(dir.path());
+    assert_eq!(
+        node_ids(&analysis),
+        BTreeSet::from(["ok.rs::ok".to_string()])
+    );
+    assert_eq!(analysis.project.skipped[0].file_path, "big.rs");
+}
+
+#[test]
+fn ids_and_file_paths_use_forward_slashes() {
+    let dir = project(&[("src/deep/er/mod.rs", b"fn f() {}")]);
+    let nodes = run(dir.path()).graph.full().nodes;
+    assert_eq!(nodes[0].id, "src/deep/er/mod.rs::f");
+    assert_eq!(nodes[0].file_path, "src/deep/er/mod.rs");
+}
+
+#[test]
+fn graph_serializes_to_the_documented_camel_case_shape() {
+    let dir = project(&[(
+        "src/main.rs",
+        b"fn main() {\n    helper();\n}\nfn helper() {}\n",
+    )]);
+    let wf = run(dir.path())
+        .graph
+        .workflow("src/main.rs::main", None)
+        .unwrap();
+    assert_eq!(
+        serde_json::to_value(&wf).unwrap(),
+        serde_json::json!({
+            "nodes": [
+                {
+                    "id": "src/main.rs::main", "label": "main", "kind": "function",
+                    "language": "rust", "filePath": "src/main.rs", "lineRange": [1, 3],
+                    "isEntryPoint": true, "entryKind": "main"
+                },
+                {
+                    "id": "src/main.rs::helper", "label": "helper", "kind": "function",
+                    "language": "rust", "filePath": "src/main.rs", "lineRange": [4, 4],
+                    "isEntryPoint": false
+                }
+            ],
+            "edges": [{
+                "id": "src/main.rs::main->src/main.rs::helper#1",
+                "source": "src/main.rs::main", "target": "src/main.rs::helper",
+                "order": 1, "edgeKind": "call", "contexts": [], "isAwaited": false,
+                "resolution": "heuristic", "isBackEdge": false
+            }],
+            "cycles": []
+        })
+    );
+}
+
+#[test]
+fn every_enum_value_serializes_as_documented() {
+    use codegraph_core::*;
+    let names = |v: Vec<serde_json::Value>| -> Vec<String> {
+        v.into_iter()
+            .map(|x| x.as_str().unwrap().to_string())
+            .collect()
+    };
+    assert_eq!(
+        names(vec![
+            serde_json::to_value(NodeKind::Function).unwrap(),
+            serde_json::to_value(NodeKind::Method).unwrap(),
+            serde_json::to_value(NodeKind::Class).unwrap(),
+            serde_json::to_value(NodeKind::Struct).unwrap(),
+            serde_json::to_value(NodeKind::Trait).unwrap(),
+            serde_json::to_value(NodeKind::Interface).unwrap(),
+            serde_json::to_value(NodeKind::Module).unwrap(),
+            serde_json::to_value(NodeKind::External).unwrap(),
+        ]),
+        [
+            "function",
+            "method",
+            "class",
+            "struct",
+            "trait",
+            "interface",
+            "module",
+            "external"
+        ]
+    );
+    assert_eq!(
+        names(vec![
+            serde_json::to_value(EdgeKind::Call).unwrap(),
+            serde_json::to_value(EdgeKind::Instantiate).unwrap(),
+            serde_json::to_value(EdgeKind::Render).unwrap(),
+            serde_json::to_value(EdgeKind::Dispatch).unwrap(),
+        ]),
+        ["call", "instantiate", "render", "dispatch"]
+    );
+    assert_eq!(
+        names(vec![
+            serde_json::to_value(FlowContext::Conditional).unwrap(),
+            serde_json::to_value(FlowContext::Loop).unwrap(),
+            serde_json::to_value(FlowContext::Callback).unwrap(),
+        ]),
+        ["conditional", "loop", "callback"]
+    );
+    assert_eq!(
+        names(vec![
+            serde_json::to_value(Resolution::Lsp).unwrap(),
+            serde_json::to_value(Resolution::Heuristic).unwrap(),
+        ]),
+        ["lsp", "heuristic"]
+    );
+    assert_eq!(
+        names(vec![
+            serde_json::to_value(EntryKind::Main).unwrap(),
+            serde_json::to_value(EntryKind::Route).unwrap(),
+            serde_json::to_value(EntryKind::Command).unwrap(),
+            serde_json::to_value(EntryKind::Test).unwrap(),
+            serde_json::to_value(EntryKind::ReactRoot).unwrap(),
+            serde_json::to_value(EntryKind::Module).unwrap(),
+        ]),
+        ["main", "route", "command", "test", "reactRoot", "module"]
+    );
+    assert_eq!(
+        names(vec![
+            serde_json::to_value(Language::Rust).unwrap(),
+            serde_json::to_value(Language::Python).unwrap(),
+            serde_json::to_value(Language::Typescript).unwrap(),
+        ]),
+        ["rust", "python", "typescript"]
+    );
+    let t = serde_json::to_value(Truncation {
+        node_id: "a".into(),
+        hidden_count: 2,
+    })
+    .unwrap();
+    assert_eq!(t, serde_json::json!({ "nodeId": "a", "hiddenCount": 2 }));
+}
