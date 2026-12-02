@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import type { CodeNode, GraphData } from "../types/graph";
+import type { CallEdge, CodeNode, GraphData } from "../types/graph";
 import { toFlowElements } from "./viewModel";
 import { layoutLeftToRight } from "./elkLayout";
 
@@ -16,7 +16,7 @@ function codeNode(id: string, extra: Partial<CodeNode> = {}): CodeNode {
   };
 }
 
-function edge(source: string, target: string, order: number) {
+function edge(source: string, target: string, order: number, extra: Partial<CallEdge> = {}): CallEdge {
   return {
     id: `${source}->${target}#${order}`,
     source,
@@ -27,6 +27,7 @@ function edge(source: string, target: string, order: number) {
     isAwaited: false,
     resolution: "heuristic" as const,
     isBackEdge: false,
+    ...extra,
   };
 }
 
@@ -51,10 +52,59 @@ describe("toFlowElements", () => {
   it("labels each edge with its step number", () => {
     const { edges } = toFlowElements(graph);
     expect(edges.map((e) => [e.id, e.source, e.target, e.label])).toEqual([
-      ["src/main.rs::main->src/main.rs::a#1", "src/main.rs::main", "src/main.rs::a", "1"],
-      ["src/main.rs::a->src/main.rs::b#1", "src/main.rs::a", "src/main.rs::b", "1"],
-      ["src/main.rs::main->src/main.rs::b#2", "src/main.rs::main", "src/main.rs::b", "2"],
+      ["src/main.rs::main->src/main.rs::a", "src/main.rs::main", "src/main.rs::a", "1"],
+      ["src/main.rs::a->src/main.rs::b", "src/main.rs::a", "src/main.rs::b", "1"],
+      ["src/main.rs::main->src/main.rs::b", "src/main.rs::main", "src/main.rs::b", "2"],
     ]);
+  });
+});
+
+describe("edge flags and merging", () => {
+  const A = "src/main.rs::a";
+  const B = "src/main.rs::b";
+  const flowEdgesFor = (calls: CallEdge[]) => toFlowElements({ nodes: [codeNode(A), codeNode(B)], edges: calls, cycles: [] }).edges;
+  const flowEdgeFor = (call: CallEdge) => flowEdgesFor([call])[0];
+
+  it("draws sequential calls solid and without badges", () => {
+    const e = flowEdgeFor(edge(A, B, 1));
+    expect(e.label).toBe("1");
+    expect(e.style?.strokeDasharray).toBeUndefined();
+    expect(e.data).toEqual({ orders: [1], conditional: false, loop: false, awaited: false });
+  });
+
+  it("dashes conditional calls, including ones nested in a loop", () => {
+    expect(flowEdgeFor(edge(A, B, 1, { contexts: ["conditional"] })).style?.strokeDasharray).toBeDefined();
+    const nested = flowEdgeFor(edge(A, B, 1, { contexts: ["loop", "conditional"] }));
+    expect(nested.style?.strokeDasharray).toBeDefined();
+    expect(nested.data?.conditional).toBe(true);
+  });
+
+  it("badges loop and awaited calls", () => {
+    expect(flowEdgeFor(edge(A, B, 3, { contexts: ["loop"] })).label).toBe("3 ⟳");
+    expect(flowEdgeFor(edge(A, B, 3, { isAwaited: true })).label).toBe("3 ⏱");
+    expect(flowEdgeFor(edge(A, B, 3, { contexts: ["loop"], isAwaited: true })).label).toBe("3 ⟳ ⏱");
+  });
+
+  it("does not badge or dash callback-only context", () => {
+    const e = flowEdgeFor(edge(A, B, 2, { contexts: ["callback"] }));
+    expect(e.label).toBe("2");
+    expect(e.style?.strokeDasharray).toBeUndefined();
+  });
+
+  it("merges parallel calls between the same pair into one edge labelled in order", () => {
+    const edges = flowEdgesFor([edge(A, B, 7), edge(A, B, 1), edge(B, A, 2), edge(A, B, 4)]);
+    expect(edges.map((e) => [e.id, e.label])).toEqual([
+      ["src/main.rs::a->src/main.rs::b", "1, 4, 7"],
+      ["src/main.rs::b->src/main.rs::a", "2"],
+    ]);
+  });
+
+  it("dashes a merged edge only when every call is conditional, badges it when any call loops or awaits", () => {
+    const mixedEdge = flowEdgesFor([edge(A, B, 1, { contexts: ["conditional"] }), edge(A, B, 2, { isAwaited: true }), edge(A, B, 3, { contexts: ["loop"] })])[0];
+    expect(mixedEdge.style?.strokeDasharray).toBeUndefined();
+    expect(mixedEdge.label).toBe("1, 2, 3 ⟳ ⏱");
+    const allConditionalEdge = flowEdgesFor([edge(A, B, 1, { contexts: ["conditional"] }), edge(A, B, 2, { contexts: ["loop", "conditional"] })])[0];
+    expect(allConditionalEdge.style?.strokeDasharray).toBeDefined();
   });
 });
 
