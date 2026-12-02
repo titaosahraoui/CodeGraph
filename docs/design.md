@@ -1,0 +1,158 @@
+# CodeGraph — Design
+
+CodeGraph is a desktop app (Tauri v2) that opens a local codebase (Rust, Python, TypeScript/JavaScript), statically analyzes it, and renders interactive **workflow graphs**: who calls whom, in what **execution order**, under what **control-flow context**, starting from detected **entry points**.
+
+Status: design agreed 2026-12-02 (grilling session, decisions Q1–Q32 below).
+
+---
+
+## 1. Architecture
+
+```text
+code-graph/
+├── Cargo.toml                      # workspace: crates/*, src-tauri
+├── crates/
+│   ├── codegraph-core/             # NO tauri / tokio dependency
+│   │   ├── src/model.rs            # IR structs (serde, camelCase)
+│   │   ├── src/analyzers/          # LanguageAnalyzer trait + rust.rs, python.rs, typescript.rs
+│   │   ├── src/walk.rs             # ignore::WalkBuilder + rayon parse
+│   │   ├── src/resolve/            # CallResolver trait + heuristic resolver
+│   │   └── src/graph.rs            # petgraph assembly, SCCs, back-edges, subgraph
+│   └── codegraph-lsp/              # thin LSP client (lsp-types + tokio::process), impl CallResolver
+├── src-tauri/                      # IPC only: commands, events, managed state
+└── src/                            # React + TypeScript UI
+    ├── types/graph.ts              # mirrors the IR
+    ├── layout/elkLayout.ts         # ELK layered, direction RIGHT, compound groups
+    ├── components/{Sidebar,FlowNode,GraphCanvas,DetailsPanel}.tsx
+    └── App.tsx
+```
+
+**Division of labour (Q14):** tree-sitter owns structure — nodes, call sites, evaluation order, control-flow contexts. The LSP is used purely as a *definition resolver*: one pipelined `textDocument/definition` per call site (at the callee identifier). A definition outside the repo root ⇒ external.
+
+**Resolver seam (Q19):** `codegraph-core` defines `CallResolver`; the heuristic resolver lives in core; `codegraph-lsp` implements the LSP resolver. Core tests use a fake resolver; real-server tests are `#[ignore]`.
+
+---
+
+## 2. Intermediate Representation
+
+Serialized with `#[serde(rename_all = "camelCase")]`; enums lowercase.
+
+```ts
+type NodeKind = "function" | "method" | "class" | "struct" | "trait" | "interface" | "module" | "external";
+type EdgeKind = "call" | "instantiate" | "render" | "dispatch";
+type FlowContext = "conditional" | "loop" | "callback";
+type Resolution = "lsp" | "heuristic";
+type EntryKind = "main" | "route" | "command" | "test" | "reactRoot" | "module";
+
+interface CodeNode {
+  id: string;               // relpath::Qualified.Path (always "/" separators)
+  label: string;
+  kind: NodeKind;
+  language: "rust" | "python" | "typescript";
+  filePath: string;         // repo-relative
+  parentId?: string;        // enclosing class/struct/impl/module node
+  lineRange: [number, number];  // 1-based inclusive
+  isEntryPoint: boolean;
+  entryKind?: EntryKind;
+}
+
+interface CallEdge {
+  id: string;               // "<source>-><target>#<order>"
+  source: string;
+  target: string;
+  order: number;            // 1-based, evaluation order within the caller
+  edgeKind: EdgeKind;
+  contexts: FlowContext[];  // outermost-first; [] = sequential
+  isAwaited: boolean;
+  resolution: Resolution;
+  isBackEdge: boolean;
+}
+
+interface Truncation { nodeId: string; hiddenCount: number; }   // "+N more" stubs from depth limit
+interface GraphData { nodes: CodeNode[]; edges: CallEdge[]; cycles: string[][]; truncated?: Truncation[]; }
+```
+
+### IR rules
+- **Order (Q4):** evaluation (post-order) order — in `a(b(), c())` the order is b=1, c=2, a=3. One edge **per call site**; the frontend may merge parallel edges into a "1, 4, 7" label.
+- **Contexts (Q3):** `conditional` covers if/else, match/switch arms, ternary, `&&`/`||`/`?.` short-circuit, try/except/catch. (Rust `?` deferred: it would dash nearly every Rust edge — revisit after UI feedback.) `loop` covers for/while/loop and closures passed to iterator methods (`map`, `forEach`, `for_each`, `filter`, …). `callback` covers calls in any other closure (may never run). Await is the orthogonal `isAwaited` flag.
+- **Closures (Q5):** anonymous closures/lambdas get no node; their calls belong to the enclosing named function. Named nested functions and arrow functions assigned to a `const` are real nodes.
+- **IDs (Q6):** `relpath::Qualified.Path`. Trait impls: `src/a.rs::Foo<Display>.fmt`. Remaining collisions get `@L<line>`. TS overload signatures merge into the implementation.
+- **Edge kinds (Q7, Q21, Q23):** `instantiate` for `Foo()` / `new Foo` / `Foo::new`-style construction (target = constructor, else the class/struct node). `render` for JSX elements resolving to in-repo components. `dispatch` for trait/interface method calls: edge goes to the declaration; if ≤5 implementations (`textDocument/implementation`), add a `dispatch` edge to each.
+- **Externals (Q2):** dropped by default; optionally kept as `external` nodes grouped by module behind a UI toggle (off). Macros ignored in v1.
+- **Module nodes (Q22):** every file with top-level calls gets a synthetic `relpath::<module>` node of kind `module`.
+- **Cycles (Q9):** `cycles` = Tarjan SCCs (size > 1 or self-loop). Back-edges (DFS from entry points) are marked `isBackEdge` so traversal stops and ELK layout stays left-to-right.
+
+---
+
+## 3. Entry-point detection (Q22)
+
+| Language | Detected entry points |
+|---|---|
+| Rust | `fn main`, `#[tokio::main]`, `#[actix_web::main]`, route attributes (`#[get]`, `#[post]`, `#[put]`, `#[delete]`, `#[patch]`, `#[route]`), `#[tauri::command]` |
+| Python | `if __name__ == "__main__":` (marks the `<module>` node), FastAPI/Flask route decorators (`@app.get`, `@router.post`, `@app.route`, …) |
+| TypeScript | `<module>` of `index.*` / `main.*`, Express `app.get/post/...(path, handler)` handlers, Next.js `app/**/route.ts` exported HTTP-verb functions and `pages/api/*` default export, React root: component passed to `createRoot(..).render(<X/>)` / `ReactDOM.render` |
+| Tests | `#[test]`, `#[tokio::test]`, `test_*` / `Test*` classes, `describe`/`it`/`test` — `entryKind: "test"`, hidden behind "Show tests" |
+
+---
+
+## 4. Language servers (Q1, Q15–Q20)
+
+- **Servers:** rust-analyzer, pyright (`pyright-langserver --stdio`), typescript-language-server.
+- **Acquisition (Q15):** detect on PATH / app-data dir; if missing, one-click install into app-data (rust-analyzer from GitHub release; pyright and typescript-language-server via `npm`, requires Node on PATH).
+- **Fallback (Q16):** missing/crashed/timed-out server ⇒ heuristic resolver for that language (`resolution: "heuristic"`), banner in UI. Analysis never fails because of an LSP.
+- **Heuristic resolver order:** same-file symbol → imported symbol (`use` / `import` / `from x import y`) → `self`/`this` method of the enclosing class → unique global name match → unresolved (dropped).
+- **Safety (Q17):** default `cargo.buildScripts.enable=false`, `procMacro.enable=false`, no tsserver plugins. Per-project **"Trust this project"** toggle re-enables them.
+- **Instances (Q20):** one server per language per opened folder; rust-analyzer `linkedProjects` = all top-level `Cargo.toml`s; tsserver discovers tsconfigs; pyright rooted at the folder, no venv config. Servers stay warm while the project is open.
+- **Readiness:** wait for the server's indexing `$/progress` to end before trusting definitions.
+
+---
+
+## 5. IPC (Q8, Q18)
+
+| Command / event | Purpose |
+|---|---|
+| `analyze_project(rootPath, trusted) -> JobId` | Starts analysis in `spawn_blocking` (walk + rayon parse), then LSP resolution |
+| event `analysis://progress` | `{ jobId, phase: walking\|parsing\|indexing\|resolving\|done, done, total }` |
+| event `analysis://snapshot` | Initial graph summary: entry points + stats, heuristic edges available |
+| event `analysis://edges-resolved` | Batches of upgraded/added/removed edges as LSP answers arrive |
+| `cancel_analysis(jobId)` | Cancel the job |
+| `list_entry_points() -> CodeNode[]` | From managed state |
+| `search_nodes(query) -> CodeNode[]` | "Use any function as root" |
+| `get_workflow(rootId, maxDepth?) -> GraphData` | Downstream subgraph from cached petgraph |
+| `get_full_graph() -> GraphData` | Full graph (UI collapses by file above ~1,500 nodes) |
+| `read_snippet(filePath, lineRange) -> string` | Details panel |
+| `open_in_editor(filePath, line)` | `code -g file:line` |
+| `reanalyze()` | Re-parse files whose mtime changed (Q27) |
+
+The graph lives in Tauri managed state; only subgraphs cross IPC.
+
+---
+
+## 6. Frontend UX (Q24–Q26, Q28–Q31)
+
+- **Sidebar:** entry points grouped language → kind (main, route, command, test, …), search box, global function search ("use as root"), filters (language, show tests, show externals), cycles panel.
+- **Canvas:** React Flow + ELK `layered`, `elk.direction: RIGHT`. Edge label = step number; dashed = conditional; dotted = dispatch; badges ⟳ loop, ⏱ await, ↺ back-edge; heuristic edges visually de-emphasized.
+- **Depth:** slider, default 5 (or unlimited); truncation shown as "+N more" stub node.
+- **Grouping:** toolbar `none | file | class`; groups are ELK compound nodes; collapsed group = one summary node with aggregated edges (count badge, no order labels); double-click toggles.
+- **Details panel:** signature, file:line, source snippet, incoming/outgoing lists (clickable), "Open in VS Code".
+- **Theme:** dark-first + light toggle. Colour by language; shape by kind (entry points: accent border + ▶; module: pill; class/struct/trait: rounded header).
+- **Project:** one at a time; opening another shuts down LSPs; recent-projects list in app-data.
+- **Export (Q29):** visible graph as SVG/PNG (`html-to-image`) and `GraphData` JSON.
+
+---
+
+## 7. Scope & non-functional
+
+- **Files (Q12):** `.rs`, `.py`, `.ts`, `.tsx`, `.js`, `.jsx`, `.mjs`.
+- **Scale (Q11):** up to ~5k source files. Always skip `node_modules`, `target`, `.venv`, `venv`, `dist`, `build`, `__pycache__`, `.git` even if not git-ignored.
+- **Testing (Q13):** test-first fixture tests in `codegraph-core` (snippet → `insta` JSON snapshot); light Vitest on layout adapter and grouping.
+- **Packaging (Q30):** `pnpm tauri dev`; `pnpm tauri build` unsigned MSI/NSIS for personal use. No signing/updater in v1.
+- **Deferred:** file watching, inheritance/import edges, macro expansion analysis, persistent analysis cache, multi-project tabs, signing/auto-update.
+
+## 8. Delivery slices (Q12, Q32)
+
+1. **Core + Rust analyzer** — workspace, IR, walker, Rust analyzer, heuristic resolver, petgraph (SCCs, back-edges, subgraph), fixture tests.
+2. **Tauri shell + UI** — IPC commands/events, sidebar, ELK canvas, grouping, details panel, export.
+3. **LSP resolver** — `codegraph-lsp`, server detection/install, rust-analyzer first, progressive edge upgrades, trust toggle.
+4. **TypeScript analyzer** — TS/TSX/JS, JSX render edges, Express/Next/React entry points, tsserver.
+5. **Python analyzer** — Python entry points, pyright.
