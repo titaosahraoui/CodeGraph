@@ -1,10 +1,11 @@
 //! Rust analyzer (tree-sitter).
 
 use super::{FileAnalysis, LanguageAnalyzer};
-use crate::model::Language;
+use crate::model::{Language, NodeKind};
 
 mod calls;
 mod defs;
+mod imports;
 
 pub struct RustAnalyzer;
 
@@ -34,9 +35,12 @@ impl LanguageAnalyzer for RustAnalyzer {
             return analysis;
         };
         for (symbol, item) in defs::collect(rel_path, source, tree.root_node()) {
-            calls::collect(&symbol.node.id, source, item, &mut analysis.call_sites);
+            if matches!(symbol.node.kind, NodeKind::Function | NodeKind::Method) {
+                calls::collect(&symbol.node.id, source, item, &mut analysis.call_sites);
+            }
             analysis.symbols.push(symbol);
         }
+        analysis.imports = imports::collect(source, tree.root_node());
         analysis
     }
 }

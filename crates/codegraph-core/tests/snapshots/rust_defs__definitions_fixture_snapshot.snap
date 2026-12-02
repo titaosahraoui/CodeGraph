@@ -1,0 +1,291 @@
+---
+source: crates/codegraph-core/tests/rust_defs.rs
+expression: "(&fa.symbols, &fa.imports)"
+---
+[
+  [
+    {
+      "node": {
+        "id": "src/defs.rs::helper",
+        "label": "helper",
+        "kind": "function",
+        "language": "rust",
+        "filePath": "src/defs.rs",
+        "lineRange": [
+          3,
+          5
+        ],
+        "isEntryPoint": false
+      },
+      "name": "helper",
+      "owner": null,
+      "trait_name": null
+    },
+    {
+      "node": {
+        "id": "src/defs.rs::Foo",
+        "label": "Foo",
+        "kind": "struct",
+        "language": "rust",
+        "filePath": "src/defs.rs",
+        "lineRange": [
+          7,
+          9
+        ],
+        "isEntryPoint": false
+      },
+      "name": "Foo",
+      "owner": null,
+      "trait_name": null
+    },
+    {
+      "node": {
+        "id": "src/defs.rs::Mode",
+        "label": "Mode",
+        "kind": "struct",
+        "language": "rust",
+        "filePath": "src/defs.rs",
+        "lineRange": [
+          11,
+          14
+        ],
+        "isEntryPoint": false
+      },
+      "name": "Mode",
+      "owner": null,
+      "trait_name": null
+    },
+    {
+      "node": {
+        "id": "src/defs.rs::Foo.new",
+        "label": "new",
+        "kind": "method",
+        "language": "rust",
+        "filePath": "src/defs.rs",
+        "parentId": "src/defs.rs::Foo",
+        "lineRange": [
+          17,
+          19
+        ],
+        "isEntryPoint": false
+      },
+      "name": "new",
+      "owner": "Foo",
+      "trait_name": null
+    },
+    {
+      "node": {
+        "id": "src/defs.rs::Foo.run",
+        "label": "run",
+        "kind": "method",
+        "language": "rust",
+        "filePath": "src/defs.rs",
+        "parentId": "src/defs.rs::Foo",
+        "lineRange": [
+          21,
+          25
+        ],
+        "isEntryPoint": false
+      },
+      "name": "run",
+      "owner": "Foo",
+      "trait_name": null
+    },
+    {
+      "node": {
+        "id": "src/defs.rs::Foo.run.local",
+        "label": "local",
+        "kind": "function",
+        "language": "rust",
+        "filePath": "src/defs.rs",
+        "parentId": "src/defs.rs::Foo.run",
+        "lineRange": [
+          22,
+          22
+        ],
+        "isEntryPoint": false
+      },
+      "name": "local",
+      "owner": null,
+      "trait_name": null
+    },
+    {
+      "node": {
+        "id": "src/defs.rs::Foo<Display>.fmt",
+        "label": "fmt",
+        "kind": "method",
+        "language": "rust",
+        "filePath": "src/defs.rs",
+        "parentId": "src/defs.rs::Foo",
+        "lineRange": [
+          29,
+          31
+        ],
+        "isEntryPoint": false
+      },
+      "name": "fmt",
+      "owner": "Foo",
+      "trait_name": "Display"
+    },
+    {
+      "node": {
+        "id": "src/defs.rs::Foo.run@L35",
+        "label": "run",
+        "kind": "method",
+        "language": "rust",
+        "filePath": "src/defs.rs",
+        "parentId": "src/defs.rs::Foo",
+        "lineRange": [
+          35,
+          35
+        ],
+        "isEntryPoint": false
+      },
+      "name": "run",
+      "owner": "Foo",
+      "trait_name": null
+    },
+    {
+      "node": {
+        "id": "src/defs.rs::Repo",
+        "label": "Repo",
+        "kind": "trait",
+        "language": "rust",
+        "filePath": "src/defs.rs",
+        "lineRange": [
+          38,
+          44
+        ],
+        "isEntryPoint": false
+      },
+      "name": "Repo",
+      "owner": null,
+      "trait_name": null
+    },
+    {
+      "node": {
+        "id": "src/defs.rs::Repo.save",
+        "label": "save",
+        "kind": "method",
+        "language": "rust",
+        "filePath": "src/defs.rs",
+        "parentId": "src/defs.rs::Repo",
+        "lineRange": [
+          39,
+          39
+        ],
+        "isEntryPoint": false
+      },
+      "name": "save",
+      "owner": "Repo",
+      "trait_name": null
+    },
+    {
+      "node": {
+        "id": "src/defs.rs::Repo.save_twice",
+        "label": "save_twice",
+        "kind": "method",
+        "language": "rust",
+        "filePath": "src/defs.rs",
+        "parentId": "src/defs.rs::Repo",
+        "lineRange": [
+          40,
+          43
+        ],
+        "isEntryPoint": false
+      },
+      "name": "save_twice",
+      "owner": "Repo",
+      "trait_name": null
+    },
+    {
+      "node": {
+        "id": "src/defs.rs::inner.deep",
+        "label": "deep",
+        "kind": "function",
+        "language": "rust",
+        "filePath": "src/defs.rs",
+        "lineRange": [
+          47,
+          47
+        ],
+        "isEntryPoint": false
+      },
+      "name": "deep",
+      "owner": null,
+      "trait_name": null
+    },
+    {
+      "node": {
+        "id": "src/defs.rs::inner.main",
+        "label": "main",
+        "kind": "function",
+        "language": "rust",
+        "filePath": "src/defs.rs",
+        "lineRange": [
+          49,
+          49
+        ],
+        "isEntryPoint": false
+      },
+      "name": "main",
+      "owner": null,
+      "trait_name": null
+    },
+    {
+      "node": {
+        "id": "src/defs.rs::main",
+        "label": "main",
+        "kind": "function",
+        "language": "rust",
+        "filePath": "src/defs.rs",
+        "lineRange": [
+          53,
+          55
+        ],
+        "isEntryPoint": true,
+        "entryKind": "main"
+      },
+      "name": "main",
+      "owner": null,
+      "trait_name": null
+    },
+    {
+      "node": {
+        "id": "src/defs.rs::tests.it_works",
+        "label": "it_works",
+        "kind": "function",
+        "language": "rust",
+        "filePath": "src/defs.rs",
+        "lineRange": [
+          60,
+          60
+        ],
+        "isEntryPoint": true,
+        "entryKind": "test"
+      },
+      "name": "it_works",
+      "owner": null,
+      "trait_name": null
+    }
+  ],
+  [
+    {
+      "local_name": "Store",
+      "path": [
+        "crate",
+        "store",
+        "Store"
+      ]
+    },
+    {
+      "local_name": "Mem",
+      "path": [
+        "crate",
+        "store",
+        "memory",
+        "Memory"
+      ]
+    }
+  ]
+]
