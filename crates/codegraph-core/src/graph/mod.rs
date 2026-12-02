@@ -51,6 +51,24 @@ impl CodeGraph {
         self.index_of.get(id).map(|&i| &self.graph[i])
     }
 
+    /// Entry-point nodes, sorted by language, entry kind, file and line.
+    pub fn entry_points(&self) -> Vec<&CodeNode> {
+        let mut entries: Vec<&CodeNode> = self
+            .graph
+            .node_weights()
+            .filter(|n| n.is_entry_point)
+            .collect();
+        entries.sort_by(|a, b| {
+            (a.language, a.entry_kind, &a.file_path, a.line_range.0).cmp(&(
+                b.language,
+                b.entry_kind,
+                &b.file_path,
+                b.line_range.0,
+            ))
+        });
+        entries
+    }
+
     /// The whole graph.
     pub fn full(&self) -> GraphData {
         GraphData {

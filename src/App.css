@@ -1,0 +1,181 @@
+@import "@xyflow/react/dist/style.css";
+
+:root {
+  color-scheme: dark;
+  --bg: #15171c;
+  --panel: #1c1f26;
+  --border: #2c313c;
+  --text: #e3e6ec;
+  --muted: #8a92a3;
+  --accent: #5b9cff;
+  --rust: #dea584;
+  font-family: Inter, "Segoe UI", system-ui, sans-serif;
+  font-size: 14px;
+  color: var(--text);
+  background: var(--bg);
+}
+
+* {
+  box-sizing: border-box;
+}
+
+html,
+body,
+#root {
+  margin: 0;
+  height: 100%;
+}
+
+.app {
+  display: flex;
+  height: 100%;
+}
+
+.sidebar {
+  width: 280px;
+  flex-shrink: 0;
+  padding: 12px;
+  overflow-y: auto;
+  background: var(--panel);
+  border-right: 1px solid var(--border);
+}
+
+.sidebar h2 {
+  margin: 16px 0 8px;
+  font-size: 12px;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  color: var(--muted);
+}
+
+.open-button {
+  width: 100%;
+  padding: 8px;
+  border: 1px solid var(--accent);
+  border-radius: 6px;
+  background: transparent;
+  color: var(--accent);
+  font: inherit;
+  cursor: pointer;
+}
+
+.open-button:disabled {
+  opacity: 0.6;
+  cursor: wait;
+}
+
+.project-root {
+  margin-top: 12px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  direction: rtl;
+  text-align: left;
+}
+
+.project-stats,
+.muted {
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.entry-list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.entry {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  gap: 0 8px;
+  width: 100%;
+  padding: 6px 8px;
+  border: 1px solid transparent;
+  border-radius: 6px;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.entry:hover {
+  background: #252a33;
+}
+
+.entry.selected {
+  border-color: var(--accent);
+}
+
+.entry-kind {
+  grid-row: span 2;
+  align-self: center;
+  font-size: 11px;
+  color: var(--accent);
+}
+
+.entry-file {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 11px;
+  color: var(--muted);
+}
+
+.canvas {
+  position: relative;
+  flex: 1;
+}
+
+.empty-state {
+  display: grid;
+  place-items: center;
+  height: 100%;
+  color: var(--muted);
+}
+
+.error-banner {
+  position: absolute;
+  z-index: 10;
+  top: 8px;
+  left: 50%;
+  transform: translateX(-50%);
+  padding: 8px 12px;
+  border-radius: 6px;
+  background: #5c1f24;
+}
+
+/* Size comes from NODE_WIDTH × NODE_HEIGHT in layout/elkLayout.ts. */
+.flow-node {
+  padding: 6px 10px;
+  border: 1px solid var(--border);
+  border-left: 3px solid var(--rust);
+  border-radius: 6px;
+  background: var(--panel);
+  color: var(--text);
+}
+
+.flow-node.entry-point {
+  border-color: var(--accent);
+  border-left-color: var(--accent);
+}
+
+.entry-marker {
+  color: var(--accent);
+}
+
+.flow-node-label {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-weight: 600;
+}
+
+.flow-node-file {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 11px;
+  color: var(--muted);
+}
