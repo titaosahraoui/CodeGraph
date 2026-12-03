@@ -19,7 +19,9 @@ expression: "(&fa.symbols, &fa.imports)"
       },
       "name": "helper",
       "owner": null,
-      "trait_name": null
+      "trait_name": null,
+      "module": [],
+      "enclosing_fn": null
     },
     {
       "node": {
@@ -36,7 +38,9 @@ expression: "(&fa.symbols, &fa.imports)"
       },
       "name": "Foo",
       "owner": null,
-      "trait_name": null
+      "trait_name": null,
+      "module": [],
+      "enclosing_fn": null
     },
     {
       "node": {
@@ -53,7 +57,9 @@ expression: "(&fa.symbols, &fa.imports)"
       },
       "name": "Mode",
       "owner": null,
-      "trait_name": null
+      "trait_name": null,
+      "module": [],
+      "enclosing_fn": null
     },
     {
       "node": {
@@ -71,7 +77,9 @@ expression: "(&fa.symbols, &fa.imports)"
       },
       "name": "new",
       "owner": "Foo",
-      "trait_name": null
+      "trait_name": null,
+      "module": [],
+      "enclosing_fn": null
     },
     {
       "node": {
@@ -89,7 +97,9 @@ expression: "(&fa.symbols, &fa.imports)"
       },
       "name": "run",
       "owner": "Foo",
-      "trait_name": null
+      "trait_name": null,
+      "module": [],
+      "enclosing_fn": null
     },
     {
       "node": {
@@ -107,7 +117,9 @@ expression: "(&fa.symbols, &fa.imports)"
       },
       "name": "local",
       "owner": null,
-      "trait_name": null
+      "trait_name": null,
+      "module": [],
+      "enclosing_fn": "src/defs.rs::Foo.run"
     },
     {
       "node": {
@@ -125,7 +137,9 @@ expression: "(&fa.symbols, &fa.imports)"
       },
       "name": "fmt",
       "owner": "Foo",
-      "trait_name": "Display"
+      "trait_name": "Display",
+      "module": [],
+      "enclosing_fn": null
     },
     {
       "node": {
@@ -143,7 +157,9 @@ expression: "(&fa.symbols, &fa.imports)"
       },
       "name": "run",
       "owner": "Foo",
-      "trait_name": null
+      "trait_name": null,
+      "module": [],
+      "enclosing_fn": null
     },
     {
       "node": {
@@ -160,7 +176,9 @@ expression: "(&fa.symbols, &fa.imports)"
       },
       "name": "Repo",
       "owner": null,
-      "trait_name": null
+      "trait_name": null,
+      "module": [],
+      "enclosing_fn": null
     },
     {
       "node": {
@@ -178,7 +196,9 @@ expression: "(&fa.symbols, &fa.imports)"
       },
       "name": "save",
       "owner": "Repo",
-      "trait_name": null
+      "trait_name": null,
+      "module": [],
+      "enclosing_fn": null
     },
     {
       "node": {
@@ -196,7 +216,9 @@ expression: "(&fa.symbols, &fa.imports)"
       },
       "name": "save_twice",
       "owner": "Repo",
-      "trait_name": null
+      "trait_name": null,
+      "module": [],
+      "enclosing_fn": null
     },
     {
       "node": {
@@ -213,7 +235,11 @@ expression: "(&fa.symbols, &fa.imports)"
       },
       "name": "deep",
       "owner": null,
-      "trait_name": null
+      "trait_name": null,
+      "module": [
+        "inner"
+      ],
+      "enclosing_fn": null
     },
     {
       "node": {
@@ -230,7 +256,11 @@ expression: "(&fa.symbols, &fa.imports)"
       },
       "name": "main",
       "owner": null,
-      "trait_name": null
+      "trait_name": null,
+      "module": [
+        "inner"
+      ],
+      "enclosing_fn": null
     },
     {
       "node": {
@@ -248,7 +278,9 @@ expression: "(&fa.symbols, &fa.imports)"
       },
       "name": "main",
       "owner": null,
-      "trait_name": null
+      "trait_name": null,
+      "module": [],
+      "enclosing_fn": null
     },
     {
       "node": {
@@ -266,7 +298,11 @@ expression: "(&fa.symbols, &fa.imports)"
       },
       "name": "it_works",
       "owner": null,
-      "trait_name": null
+      "trait_name": null,
+      "module": [
+        "tests"
+      ],
+      "enclosing_fn": null
     }
   ],
   [

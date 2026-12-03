@@ -58,6 +58,12 @@ pub struct DefinedSymbol {
     pub owner: Option<String>,
     /// Implemented trait, for trait-impl methods (`Display`).
     pub trait_name: Option<String>,
+    /// Inline `mod` blocks enclosing the item within its file, outermost
+    /// first (`mod a { mod b { fn f() {} } }` gives `["a", "b"]` for `f`).
+    pub module: Vec<String>,
+    /// Id of the function whose body declares the item, if any: such items
+    /// are visible only inside that function.
+    pub enclosing_fn: Option<String>,
 }
 
 /// `use a::b::c as d` gives `{ local_name: "d", path: ["a", "b", "c"] }`.
@@ -67,6 +73,14 @@ pub struct ImportBinding {
     pub path: Vec<String>,
 }
 
+/// `impl Trait for Type`, by bare names, even when the block is empty
+/// (all methods defaulted).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct TraitImpl {
+    pub type_name: String,
+    pub trait_name: String,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct FileAnalysis {
     pub file_path: String,
@@ -74,6 +88,7 @@ pub struct FileAnalysis {
     pub symbols: Vec<DefinedSymbol>,
     pub call_sites: Vec<CallSite>,
     pub imports: Vec<ImportBinding>,
+    pub trait_impls: Vec<TraitImpl>,
 }
 
 pub trait LanguageAnalyzer: Send + Sync {

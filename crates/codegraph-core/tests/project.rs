@@ -1,6 +1,6 @@
 //! Project seam: `analyze(root, resolver)` on directories, then graph queries.
 
-use codegraph_core::{Analysis, HeuristicResolver, analyze};
+use codegraph_core::{Analysis, FlowContext, HeuristicResolver, analyze};
 use std::collections::BTreeSet;
 use std::path::Path;
 use tempfile::TempDir;
@@ -434,4 +434,62 @@ fn workflow_never_expands_back_edges_and_filters_cycles_to_included_nodes() {
         BTreeSet::from(["src/main.rs::main", "src/main.rs::a"])
     );
     assert!(wf_depth1.cycles.is_empty());
+}
+
+fn fixture(name: &str) -> std::path::PathBuf {
+    Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("tests/fixtures")
+        .join(name)
+}
+
+#[test]
+fn multi_file_crate_workflow_from_main_connects_across_files() {
+    let analysis = run(&fixture("rust_project"));
+    let wf = analysis.graph.workflow("src/main.rs::main", None).unwrap();
+
+    let edges: BTreeSet<String> = wf
+        .edges
+        .iter()
+        .map(|e| format!("{} -> {}", e.source, e.target))
+        .collect();
+    let expected = [
+        "src/main.rs::main -> src/routes.rs::serve",
+        "src/main.rs::main -> src/auth.rs::login",
+        "src/main.rs::main -> src/auth.rs::Session.close",
+        "src/routes.rs::serve -> src/routes.rs::greet",
+        "src/auth.rs::login -> src/db/query.rs::find_user",
+        "src/auth.rs::login -> src/db/mod.rs::audit",
+        "src/auth.rs::login -> src/auth.rs::Session.new",
+        "src/auth.rs::Session.new -> src/auth.rs::Session",
+        "src/auth.rs::Session.close -> src/auth.rs::Session.flush",
+        "src/db/mod.rs::audit -> src/db/mod.rs::retry",
+        "src/db/mod.rs::retry -> src/db/mod.rs::retry",
+    ];
+    assert_eq!(edges, expected.iter().map(|e| e.to_string()).collect());
+    let nodes: BTreeSet<&str> = wf.nodes.iter().map(|n| n.id.as_str()).collect();
+    assert_eq!(nodes.len(), 11);
+    assert!(!nodes.contains("src/routes.rs::index"));
+
+    let login = wf
+        .edges
+        .iter()
+        .find(|e| e.target == "src/auth.rs::login")
+        .unwrap();
+    assert_eq!(
+        login.contexts,
+        [FlowContext::Loop, FlowContext::Conditional]
+    );
+    assert!(login.is_awaited);
+}
+
+#[test]
+fn self_analysis_of_the_engine_is_connected_and_fast() {
+    let started = std::time::Instant::now();
+    let analysis = run(Path::new(env!("CARGO_MANIFEST_DIR")));
+    let elapsed = started.elapsed();
+    let full = analysis.graph.full();
+    assert!(full.nodes.len() >= 20, "{} nodes", full.nodes.len());
+    assert!(full.edges.len() >= 20, "{} edges", full.edges.len());
+    assert!(analysis.project.skipped.is_empty());
+    assert!(elapsed.as_secs_f64() < 5.0, "took {elapsed:?}");
 }

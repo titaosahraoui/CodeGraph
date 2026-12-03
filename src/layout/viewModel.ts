@@ -15,6 +15,8 @@ export interface CallFlowData extends Record<string, unknown> {
   loop: boolean;
   /** Some call site is awaited. */
   awaited: boolean;
+  /** Every call site was resolved by name heuristics, not a language server. */
+  heuristic: boolean;
   /** Some call site is a DFS back-edge returning up a cycle. */
   backEdge: boolean;
 }
@@ -22,6 +24,8 @@ export interface CallFlowData extends Record<string, unknown> {
 export type CallFlowEdge = Edge<CallFlowData>;
 
 const DASHED = { strokeDasharray: "6 4" };
+/** Heuristic edges are guesses by name: drawn fainter than confirmed ones. */
+const FAINT = { opacity: 0.55 };
 export const BACK_EDGE_COLOR = "#e5994b";
 
 /**
@@ -52,10 +56,12 @@ function mergeParallelEdges(calls: CallEdge[]): CallFlowEdge[] {
       conditional: group.every((c) => c.contexts.includes("conditional")),
       loop: group.some((c) => c.contexts.includes("loop")),
       awaited: group.some((c) => c.isAwaited),
+      heuristic: group.every((c) => c.resolution === "heuristic"),
       backEdge: group.some((c) => c.isBackEdge),
     };
     const style = {
       ...(data.conditional && DASHED),
+      ...(data.heuristic && FAINT),
       ...(data.backEdge && { stroke: BACK_EDGE_COLOR }),
     };
     return {
