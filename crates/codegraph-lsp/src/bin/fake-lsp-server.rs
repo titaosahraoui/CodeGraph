@@ -1,0 +1,180 @@
+//! A scripted stdio language server for tests: answers `initialize`,
+//! `textDocument/definition` and `textDocument/implementation` from a JSON
+//! script, and can misbehave (hang, crash) on cue.
+//!
+//! Usage: `fake-lsp-server <script.json>`, or `fake-lsp-server --version`
+//! (which fails when a file named `broken` sits next to the executable).
+//! The script:
+//!
+//! ```json
+//! {
+//!   "progress": true,
+//!   "definitions": { "src/main.rs:0:12": [{ "path": "src/main.rs", "line": 3, "character": 3 }] },
+//!   "implementations": { "src/main.rs:1:7": [ ... ] },
+//!   "hangDefinitions": false,
+//!   "crashAfterDefinitions": 2,
+//!   "record": "C:/tmp/received.json"
+//! }
+//! ```
+//!
+//! Keys are `path:line:character` (0-based) of the request position,
+//! `path` relative to the workspace root. Location paths are relative to
+//! the root too (`../elsewhere.rs` lands outside it). A key with no entry
+//! answers `null`. `record` names a file the `initialize` params are
+//! written to.
+
+use lsp_types::Url;
+use serde_json::{Value, json};
+use std::io::{BufRead, BufReader, Write};
+use std::path::PathBuf;
+
+fn main() {
+    let script_path = std::env::args()
+        .nth(1)
+        .expect("usage: fake-lsp-server <script.json>");
+    if script_path == "--version" {
+        // A `broken` file next to the executable makes it fail like a rustup
+        // proxy whose component is not installed.
+        let exe = std::env::current_exe().unwrap();
+        if exe.with_file_name("broken").exists() {
+            eprintln!("error: Unknown binary in official toolchain");
+            std::process::exit(1);
+        }
+        println!("fake-lsp-server 1.0");
+        return;
+    }
+    let script: Value =
+        serde_json::from_str(&std::fs::read_to_string(script_path).expect("readable script"))
+            .expect("JSON script");
+    let mut input = BufReader::new(std::io::stdin().lock());
+    let mut out = std::io::stdout().lock();
+    let mut root = PathBuf::new();
+    let mut definitions = 0usize;
+
+    while let Some(msg) = read_message(&mut input) {
+        let method = msg["method"].as_str().unwrap_or_default();
+        let id = msg.get("id").cloned();
+        match method {
+            "initialize" => {
+                root = msg["params"]["rootUri"]
+                    .as_str()
+                    .and_then(|u| Url::parse(u).ok())
+                    .and_then(|u| u.to_file_path().ok())
+                    .unwrap_or_default();
+                if let Some(record) = script["record"].as_str() {
+                    std::fs::write(record, msg["params"].to_string()).unwrap();
+                }
+                reply(
+                    &mut out,
+                    id,
+                    json!({ "capabilities": { "definitionProvider": true, "implementationProvider": true } }),
+                );
+            }
+            "initialized" if script["progress"].as_bool() == Some(true) => {
+                for value in [
+                    json!({ "kind": "begin", "title": "Indexing", "percentage": 0 }),
+                    json!({ "kind": "report", "percentage": 50 }),
+                    json!({ "kind": "end" }),
+                ] {
+                    notify(
+                        &mut out,
+                        "$/progress",
+                        json!({ "token": "fake/indexing", "value": value }),
+                    );
+                }
+            }
+            "textDocument/definition" | "textDocument/implementation" => {
+                let is_definition = method == "textDocument/definition";
+                if is_definition {
+                    definitions += 1;
+                    if script["crashAfterDefinitions"].as_u64() == Some(definitions as u64 - 1) {
+                        std::process::exit(3);
+                    }
+                    if script["hangDefinitions"].as_bool() == Some(true) {
+                        continue;
+                    }
+                }
+                let table = if is_definition {
+                    "definitions"
+                } else {
+                    "implementations"
+                };
+                let key = position_key(&root, &msg["params"]);
+                let answer = match script[table].get(&key) {
+                    Some(Value::Array(locs)) => {
+                        Value::Array(locs.iter().map(|l| location(&root, l)).collect())
+                    }
+                    _ => Value::Null,
+                };
+                reply(&mut out, id, answer);
+            }
+            "shutdown" => reply(&mut out, id, Value::Null),
+            "exit" => std::process::exit(0),
+            _ if id.is_some() && msg.get("method").is_some() => reply(&mut out, id, Value::Null),
+            _ => {}
+        }
+    }
+}
+
+/// `path:line:character` of a text-document position request.
+fn position_key(root: &std::path::Path, params: &Value) -> String {
+    let path = params["textDocument"]["uri"]
+        .as_str()
+        .and_then(|u| Url::parse(u).ok())
+        .and_then(|u| u.to_file_path().ok())
+        .unwrap_or_default();
+    let rel = path.strip_prefix(root).unwrap_or(&path);
+    let rel = rel
+        .components()
+        .map(|c| c.as_os_str().to_string_lossy())
+        .collect::<Vec<_>>()
+        .join("/");
+    let pos = &params["position"];
+    format!("{rel}:{}:{}", pos["line"], pos["character"])
+}
+
+fn location(root: &std::path::Path, loc: &Value) -> Value {
+    let path = root.join(loc["path"].as_str().unwrap());
+    let pos = json!({ "line": loc["line"], "character": loc["character"] });
+    json!({
+        "uri": Url::from_file_path(path).unwrap().to_string(),
+        "range": { "start": pos, "end": pos }
+    })
+}
+
+fn read_message(input: &mut impl BufRead) -> Option<Value> {
+    let mut length = None;
+    loop {
+        let mut line = String::new();
+        if input.read_line(&mut line).ok()? == 0 {
+            return None;
+        }
+        let line = line.trim_end();
+        if line.is_empty() {
+            break;
+        }
+        if let Some(n) = line.strip_prefix("Content-Length:") {
+            length = n.trim().parse().ok();
+        }
+    }
+    let mut body = vec![0; length?];
+    input.read_exact(&mut body).ok()?;
+    serde_json::from_slice(&body).ok()
+}
+
+fn send(out: &mut impl Write, msg: Value) {
+    let body = msg.to_string();
+    write!(out, "Content-Length: {}\r\n\r\n{body}", body.len()).unwrap();
+    out.flush().unwrap();
+}
+
+fn reply(out: &mut impl Write, id: Option<Value>, result: Value) {
+    send(out, json!({ "jsonrpc": "2.0", "id": id, "result": result }));
+}
+
+fn notify(out: &mut impl Write, method: &str, params: Value) {
+    send(
+        out,
+        json!({ "jsonrpc": "2.0", "method": method, "params": params }),
+    );
+}

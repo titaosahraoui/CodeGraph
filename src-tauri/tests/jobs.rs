@@ -32,6 +32,14 @@ impl Events {
     fn all(&self) -> Vec<(String, serde_json::Value)> {
         self.0.lock().unwrap().clone()
     }
+    /// The payload of the first `name` event.
+    fn first(&self, name: &str) -> serde_json::Value {
+        self.all()
+            .into_iter()
+            .find(|(n, _)| n == name)
+            .unwrap_or_else(|| panic!("no {name} event"))
+            .1
+    }
     fn names(&self) -> Vec<String> {
         let mut names: Vec<_> = self.all().into_iter().map(|(n, _)| n).collect();
         names.dedup();
@@ -55,7 +63,13 @@ fn an_analysis_job_reports_progress_then_a_snapshot_and_opens_the_project() {
 
     assert_eq!(
         events.names(),
-        ["analysis://progress", "analysis://snapshot"]
+        [
+            "analysis://progress",
+            "analysis://snapshot",
+            "analysis://resolver-status",
+            "analysis://progress"
+        ],
+        "after the snapshot, the language-server stage (no servers here)"
     );
     let all = events.all();
     assert!(all.iter().all(|(_, json)| json["jobId"] == id));
@@ -71,7 +85,7 @@ fn an_analysis_job_reports_progress_then_a_snapshot_and_opens_the_project() {
         "every phase arrives, in order"
     );
 
-    let snapshot = &all.last().unwrap().1;
+    let snapshot = &events.first("analysis://snapshot");
     assert_eq!(snapshot["project"]["fileCount"], 1);
     assert_eq!(
         snapshot["project"]["entryPoints"][0]["id"],
@@ -144,7 +158,8 @@ fn cancelling_an_old_job_id_leaves_the_current_job_running() {
     commands::cancel_analysis(&state, old);
     let events = Events::default();
     let _ = job.run(&state, &|e| events.push(e));
-    assert_eq!(events.all().last().unwrap().0, "analysis://snapshot");
+    assert!(events.names().contains(&"analysis://snapshot".to_string()));
+    assert!(!events.names().contains(&"analysis://cancelled".to_string()));
 }
 
 #[test]
@@ -163,7 +178,7 @@ fn reanalyze_picks_up_changed_files_of_the_open_project() {
     std::fs::write(proj.join("src/extra.rs"), "pub fn extra() {}\n").unwrap();
 
     let (_, events) = run(&state, JobRequest::Reanalyze);
-    let snapshot = events.all().last().unwrap().1.clone();
+    let snapshot = events.first("analysis://snapshot");
     assert_eq!(snapshot["project"]["fileCount"], 2);
     assert_eq!(
         commands::search_nodes(&state, "extra", None).unwrap()[0].id,
@@ -202,10 +217,15 @@ fn edges_resolved_is_part_of_the_event_contract() {
         upgraded: Vec::new(),
         added: Vec::new(),
         removed: vec!["a->b#1".to_string()],
+        edge_count: 4,
+        heuristic_edge_count: 1,
     };
     assert_eq!(event.name(), "analysis://edges-resolved");
     assert_eq!(
         serde_json::to_value(&event).unwrap(),
-        serde_json::json!({ "jobId": 7, "upgraded": [], "added": [], "removed": ["a->b#1"] })
+        serde_json::json!({
+            "jobId": 7, "upgraded": [], "added": [], "removed": ["a->b#1"],
+            "edgeCount": 4, "heuristicEdgeCount": 1
+        })
     );
 }

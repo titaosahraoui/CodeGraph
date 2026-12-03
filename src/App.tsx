@@ -6,13 +6,17 @@ import {
   cancelAnalysis,
   getFullGraph,
   getWorkflow,
+  installLanguageServer,
+  listLanguageServers,
   listRecentProjects,
+  onInstallProgress,
   onJobEvents,
   openInEditor,
   readSnippet,
   reanalyze,
   saveExport,
   searchNodes,
+  setProjectTrust,
 } from "./api";
 import { DetailsPanel } from "./components/DetailsPanel";
 import { GraphCanvas, type CanvasExporter, type CenterRequest, type CycleFocus } from "./components/GraphCanvas";
@@ -20,11 +24,12 @@ import { Sidebar } from "./components/Sidebar";
 import { nodeDetails } from "./details/nodeDetails";
 import { exportFileName, graphJson, type ExportFormat } from "./export/exportGraph";
 import { IDLE, jobReducer, type JobKind } from "./jobs/analysisJob";
+import { resolutionReducer } from "./jobs/serverResolution";
 import { layoutLeftToRight } from "./layout/elkLayout";
 import { fullGraphGrouping, groupElements, groupIdOf, type GroupedNode, type GroupMode } from "./layout/grouping";
 import { toFlowElements } from "./layout/viewModel";
 import { browserStorage, loadTheme, saveTheme, type Theme } from "./theme/theme";
-import type { CodeNode, GraphData, ProjectSummary } from "./types/graph";
+import type { CodeNode, GraphData, InstallProgress, Language, ProjectSummary, ServerInfo } from "./types/graph";
 import "./App.css";
 
 const DEFAULT_DEPTH = 5;
@@ -60,6 +65,11 @@ export default function App() {
   // Only the latest workflow request may update the canvas.
   const latestRequest = useRef(0);
   const [job, dispatchJob] = useReducer(jobReducer, IDLE);
+  // The job's language-server stage, after its snapshot opened the project.
+  const [resolution, dispatchResolution] = useReducer(resolutionReducer, null);
+  const [fallbackNoticeDismissed, setFallbackNoticeDismissed] = useState(false);
+  const [servers, setServers] = useState<ServerInfo[]>([]);
+  const [installing, setInstalling] = useState<InstallProgress | null>(null);
   const [recentProjects, setRecentProjects] = useState<string[]>([]);
   const [error, setError] = useState<string | null>(null);
   const [heuristicNoticeDismissed, setHeuristicNoticeDismissed] = useState(false);
@@ -103,7 +113,33 @@ export default function App() {
     };
   }, [view, groupMode, collapsed]);
 
-  useEffect(() => onJobEvents((event) => dispatchJob({ type: "event", event })), []);
+  useEffect(
+    () =>
+      onJobEvents((event) => {
+        dispatchJob({ type: "event", event });
+        dispatchResolution({ type: "event", event });
+      }),
+    [],
+  );
+  useEffect(() => onInstallProgress(setInstalling), []);
+
+  // Language servers changed edges: show the open graph again, and the new counts.
+  const resolutionRevision = resolution?.revision ?? 0;
+  useEffect(() => {
+    if (resolutionRevision === 0 || !resolution) return;
+    const { edgeCount, heuristicEdgeCount } = resolution;
+    if (edgeCount !== null && heuristicEdgeCount !== null) {
+      setProject((p) => p && { ...p, edgeCount, heuristicEdgeCount });
+    }
+    void refreshView({ keepFocus: true });
+    // Runs once per batch; the handlers read the latest state then.
+  }, [resolutionRevision]);
+
+  // A server is missing: find out which can be installed from here.
+  const missingServer = resolution?.fallbacks.some((f) => f.fallback?.reason === "missing") ?? false;
+  useEffect(() => {
+    if (missingServer) listLanguageServers().then(setServers, () => setServers([]));
+  }, [missingServer]);
 
   const refreshRecentProjects = useCallback(() => {
     listRecentProjects().then(setRecentProjects, () => setRecentProjects([]));
@@ -112,6 +148,8 @@ export default function App() {
 
   async function startJob(kind: JobKind, start: () => Promise<number>) {
     dispatchJob({ type: "start", kind });
+    dispatchResolution({ type: "reset" });
+    setFallbackNoticeDismissed(false);
     setError(null);
     try {
       dispatchJob({ type: "started", jobId: await start() });
@@ -158,18 +196,21 @@ export default function App() {
     if (main) void loadWorkflow(main.id, effectiveDepth);
   }
 
-  /** The open project was re-analyzed: show the same graph again, from the new analysis. */
-  async function refreshView() {
+  /**
+   * The open project was re-analyzed, or servers changed its edges: show the same graph again, from the
+   * new analysis. With `keepFocus`, a focused cycle stays focused.
+   */
+  async function refreshView({ keepFocus = false } = {}) {
     if (!view) return;
     const request = ++latestRequest.current;
     try {
       const graph = view.rootId === undefined ? await getFullGraph() : await getWorkflow(view.rootId, effectiveDepth);
       if (request !== latestRequest.current) return;
       setView({ graph, rootId: view.rootId });
-      setFocusedCycle(null);
+      if (!keepFocus) setFocusedCycle(null);
     } catch {
       // The root is gone from the project.
-      if (request !== latestRequest.current) return;
+      if (request !== latestRequest.current || keepFocus) return;
       setView(null);
       setSelectedId(null);
       setPanelNodeId(null);
@@ -199,8 +240,27 @@ export default function App() {
     }
   }
 
+  /** Cancels the running job, or its language-server stage once the project is open. */
   function cancelJob() {
-    if (job?.jobId != null) void cancelAnalysis(job.jobId);
+    const jobId = job ? job.jobId : resolution && !resolution.finished ? resolution.jobId : null;
+    if (jobId != null) void cancelAnalysis(jobId);
+  }
+
+  /** Installs a missing server, then re-analyzes so it resolves the calls. */
+  async function installServer(language: Language) {
+    setInstalling({ language, message: "Starting the install…" });
+    try {
+      await installLanguageServer(language);
+      setInstalling(null);
+      void startJob("reanalyze", reanalyze);
+    } catch (e) {
+      setInstalling(null);
+      setError(`Install failed: ${String(e)}`);
+    }
+  }
+
+  function toggleTrust(trusted: boolean) {
+    void startJob("reanalyze", () => setProjectTrust(trusted));
   }
 
   async function loadWorkflow(rootId: string, maxDepth: number | undefined) {
@@ -294,6 +354,7 @@ export default function App() {
       <Sidebar
         project={project}
         job={job}
+        resolution={resolution}
         onCancelJob={cancelJob}
         recentProjects={recentProjects}
         onOpenRecent={(root) => void startJob("open", () => analyzeProject(root))}
@@ -375,6 +436,25 @@ export default function App() {
             <option value="png">Image (PNG)</option>
             <option value="json">Graph data (JSON)</option>
           </select>
+          <label
+            className="trust-toggle"
+            title={
+              "Lets language servers run this project's own code: rust-analyzer build scripts and proc macros. " +
+              "Resolves macro-heavy code better. Only for code you trust."
+            }
+          >
+            <input
+              type="checkbox"
+              checked={project?.trusted ?? false}
+              disabled={!project || job !== null}
+              onChange={(e) => toggleTrust(e.target.checked)}
+            />
+            <span>
+              {project?.trusted
+                ? "Trusted: build scripts & proc macros on"
+                : "Trust this project (runs its build scripts & proc macros)"}
+            </span>
+          </label>
           <button
             type="button"
             className="toolbar-button theme-toggle"
@@ -395,7 +475,51 @@ export default function App() {
                 </button>
               </div>
             )}
-            {project && project.heuristicEdgeCount > 0 && !heuristicNoticeDismissed && (
+            {installing && (
+              <div className="banner info-banner" role="status">
+                <span>{installing.message}</span>
+                {installing.fraction !== undefined && <progress max={1} value={installing.fraction} />}
+              </div>
+            )}
+            {resolution && resolution.fallbacks.length > 0 && !fallbackNoticeDismissed && (
+              <div className="banner info-banner" role="status">
+                <ul className="fallback-list">
+                  {resolution.fallbacks.map((status) => {
+                    const server = servers.find((s) => s.language === status.language);
+                    const installable = status.fallback?.reason === "missing" && server && !server.path;
+                    return (
+                      <li key={status.language}>
+                        <span>
+                          {languageName(status.language)} calls are matched by name: {status.fallback?.message}.
+                        </span>
+                        {installable &&
+                          (server.installBlocker ? (
+                            <span className="fallback-blocker">{server.installBlocker}</span>
+                          ) : (
+                            <button
+                              type="button"
+                              className="toolbar-button"
+                              disabled={installing !== null || job !== null}
+                              onClick={() => void installServer(status.language)}
+                            >
+                              Install {server.name}
+                            </button>
+                          ))}
+                      </li>
+                    );
+                  })}
+                </ul>
+                <button
+                  type="button"
+                  className="banner-close"
+                  aria-label="Dismiss"
+                  onClick={() => setFallbackNoticeDismissed(true)}
+                >
+                  ×
+                </button>
+              </div>
+            )}
+            {project && project.heuristicEdgeCount > 0 && !heuristicNoticeDismissed && (resolution?.finished ?? true) && (
               <div className="banner info-banner" role="status">
                 <span>
                   {project.heuristicEdgeCount === project.edgeCount ? "All" : `${project.heuristicEdgeCount} of ${project.edgeCount}`} call
@@ -443,4 +567,10 @@ export default function App() {
       )}
     </div>
   );
+}
+
+const LANGUAGE_NAMES: Record<Language, string> = { rust: "Rust", python: "Python", typescript: "TypeScript" };
+
+function languageName(language: Language): string {
+  return LANGUAGE_NAMES[language];
 }

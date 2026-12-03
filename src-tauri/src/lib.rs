@@ -4,8 +4,10 @@ pub mod commands;
 mod editor;
 mod export;
 mod recent;
+pub mod servers;
+mod trust;
 
-use codegraph_core::{CodeNode, GraphData};
+use codegraph_core::{CodeNode, GraphData, Language};
 use commands::{AppState, ExportContents, JobEvent, JobId, JobRequest};
 use std::path::PathBuf;
 use tauri::{AppHandle, Emitter, Manager, State};
@@ -25,12 +27,62 @@ fn spawn_job(app: AppHandle, request: JobRequest) -> Result<JobId, String> {
 }
 
 /// Starts analyzing `root_path` (see `analysis://*` events); the project
-/// replaces the open one when it succeeds. `trusted` is part of the
-/// contract; it has no effect until language servers arrive.
+/// replaces the open one when it succeeds. Whether its language servers may
+/// run its code is remembered per project (see `set_project_trust`).
 #[tauri::command]
-fn analyze_project(app: AppHandle, root_path: String, trusted: bool) -> Result<JobId, String> {
-    let _ = trusted;
+fn analyze_project(app: AppHandle, root_path: String) -> Result<JobId, String> {
     spawn_job(app, JobRequest::Open(PathBuf::from(root_path)))
+}
+
+/// Trusts the open project or not, then re-analyzes it so its language
+/// servers restart with the matching settings. Resolves to the job id.
+#[tauri::command]
+fn set_project_trust(app: AppHandle, trusted: bool) -> Result<JobId, String> {
+    commands::set_project_trust(&app.state::<AppState>(), trusted)?;
+    spawn_job(app, JobRequest::Reanalyze)
+}
+
+/// Each known language server and whether it is installed (it runs
+/// `--version` checks, so off the IPC thread).
+#[tauri::command]
+async fn list_language_servers(app: AppHandle) -> Result<Vec<servers::ServerInfo>, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let state = app.state::<AppState>();
+        let app_data = state.app_data().ok_or("no app-data folder")?;
+        Ok(servers::list_installed(app_data))
+    })
+    .await
+    .map_err(|e| format!("listing language servers failed: {e}"))?
+}
+
+/// A step of a language-server install, as `servers://install-progress`.
+#[derive(Clone, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+struct InstallProgress {
+    language: Language,
+    #[serde(flatten)]
+    step: codegraph_lsp::InstallStep,
+}
+
+/// Installs `language`'s server into app data, emitting
+/// `servers://install-progress`. The open project's servers stop, so its
+/// next analysis picks the new one up.
+#[tauri::command]
+async fn install_language_server(app: AppHandle, language: Language) -> Result<(), String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let state = app.state::<AppState>();
+        let app_data = state.app_data().ok_or("no app-data folder")?.to_path_buf();
+        servers::install(language, &app_data, &|step| {
+            let _ = app.emit(
+                "servers://install-progress",
+                InstallProgress { language, step },
+            );
+        })?;
+        state.shutdown_servers();
+        Ok(())
+    })
+    .await
+    .map_err(|e| format!("installing failed: {e}"))?
 }
 
 /// Starts re-analyzing the open project, re-parsing only changed files.
@@ -136,14 +188,14 @@ pub fn run() {
     tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
         .setup(|app| {
-            let data_dir = app.path().app_data_dir()?;
-            app.manage(AppState::with_recents_file(
-                data_dir.join("recent-projects.json"),
-            ));
+            app.manage(AppState::in_folder(app.path().app_data_dir()?));
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
             analyze_project,
+            set_project_trust,
+            list_language_servers,
+            install_language_server,
             reanalyze,
             cancel_analysis,
             list_recent_projects,
@@ -155,6 +207,12 @@ pub fn run() {
             read_snippet,
             open_in_editor
         ])
-        .run(tauri::generate_context!())
-        .expect("error while running tauri application");
+        .build(tauri::generate_context!())
+        .expect("error while building tauri application")
+        .run(|app, event| {
+            // Language servers are child processes: stop them on the way out.
+            if let tauri::RunEvent::Exit = event {
+                app.state::<AppState>().shutdown_servers();
+            }
+        });
 }

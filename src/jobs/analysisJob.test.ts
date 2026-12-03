@@ -10,6 +10,7 @@ const project: ProjectSummary = {
   nodeCount: 2,
   edgeCount: 1,
   heuristicEdgeCount: 1,
+  trusted: false,
 };
 
 function apply(actions: JobAction[], from: JobState = IDLE): JobState {
@@ -46,7 +47,7 @@ describe("jobReducer", () => {
 
   it("ignores edge batches, which only matter once a language server resolves edges", () => {
     const before = apply([{ type: "start", kind: "open" }, { type: "started", jobId: 1 }, progress(1, "resolving", 0, 1)]);
-    const after = jobReducer(before, { type: "event", event: { type: "edgesResolved", jobId: 1, upgraded: [], added: [], removed: [] } });
+    const after = jobReducer(before, { type: "event", event: { type: "edgesResolved", jobId: 1, upgraded: [], added: [], removed: [], edgeCount: 1, heuristicEdgeCount: 0 } });
     expect(after).toEqual(before);
   });
 

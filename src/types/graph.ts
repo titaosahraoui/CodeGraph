@@ -65,4 +65,37 @@ export interface ProjectSummary {
   edgeCount: number;
   /** Edges matched by name rather than confirmed by a language server. */
   heuristicEdgeCount: number;
+  /** Whether its language servers may run its code (build scripts, proc macros). */
+  trusted: boolean;
+}
+
+/** Why a language's calls stayed matched by name. */
+export type FallbackReason = "missing" | "crashed" | "timedOut" | "failed";
+
+/** How a language's server did (`analysis://resolver-status`). */
+export interface LanguageStatus {
+  language: Language;
+  server: string;
+  /** Call sites it answered, of `total`. */
+  answered: number;
+  total: number;
+  fallback?: { reason: FallbackReason; message: string };
+}
+
+/** A language server and whether it is installed (`list_language_servers`). */
+export interface ServerInfo {
+  language: Language;
+  name: string;
+  /** The executable, when installed. */
+  path?: string;
+  /** Why the app cannot install it, when it cannot (e.g. Node.js missing). */
+  installBlocker?: string;
+}
+
+/** A step of a server install (`servers://install-progress`). */
+export interface InstallProgress {
+  language: Language;
+  message: string;
+  /** 0–1, when known. */
+  fraction?: number;
 }

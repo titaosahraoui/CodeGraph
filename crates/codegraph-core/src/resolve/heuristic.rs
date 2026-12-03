@@ -22,6 +22,7 @@ impl CallResolver for HeuristicResolver {
                         site_idx,
                         target_id,
                         resolution: Resolution::Heuristic,
+                        dispatch: false,
                     });
                 }
             }

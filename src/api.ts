@@ -4,11 +4,32 @@ import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import type { ExportContents } from "./export/exportGraph";
 import type { JobEvent } from "./jobs/analysisJob";
-import type { CodeNode, GraphData } from "./types/graph";
+import type { CodeNode, GraphData, InstallProgress, Language, ServerInfo } from "./types/graph";
 
 /** Starts analyzing a folder; progress and the outcome arrive as job events. Resolves to the job id. */
-export function analyzeProject(rootPath: string, trusted = false): Promise<number> {
-  return invoke("analyze_project", { rootPath, trusted });
+export function analyzeProject(rootPath: string): Promise<number> {
+  return invoke("analyze_project", { rootPath });
+}
+
+/** Trusts the open project or not (remembered), then re-analyzes it with restarted servers. Resolves to the job id. */
+export function setProjectTrust(trusted: boolean): Promise<number> {
+  return invoke("set_project_trust", { trusted });
+}
+
+/** Each language server and whether it is installed. */
+export function listLanguageServers(): Promise<ServerInfo[]> {
+  return invoke("list_language_servers");
+}
+
+/** Installs a language's server into the app's folder; steps arrive through `onInstallProgress`. */
+export function installLanguageServer(language: Language): Promise<void> {
+  return invoke("install_language_server", { language });
+}
+
+/** Calls `handler` with every install step; returns the unsubscribe function. */
+export function onInstallProgress(handler: (step: InstallProgress) => void): () => void {
+  const unlisten = listen<InstallProgress>("servers://install-progress", ({ payload }) => handler(payload));
+  return () => void unlisten.then((u) => u());
 }
 
 /** Starts re-analyzing the open project (only changed files are re-parsed). Resolves to the job id. */
@@ -34,6 +55,7 @@ const JOB_EVENTS = {
   "analysis://progress": "progress",
   "analysis://snapshot": "snapshot",
   "analysis://edges-resolved": "edgesResolved",
+  "analysis://resolver-status": "resolverStatus",
   "analysis://error": "error",
   "analysis://cancelled": "cancelled",
 } as const;

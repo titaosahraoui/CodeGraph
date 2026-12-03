@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
 import { jobProgress, type ActiveJob } from "../jobs/analysisJob";
+import { resolutionProgress, type ServerResolution } from "../jobs/serverResolution";
 import {
   DEFAULT_ENTRY_FILTER,
   filterFunctionHits,
@@ -26,6 +27,8 @@ interface Props {
   /** The analysis running, if any. */
   job: ActiveJob | null;
   onCancelJob: () => void;
+  /** The language-server stage after the analysis, while it runs. */
+  resolution: ServerResolution | null;
   /** Project roots opened before, most recent first. */
   recentProjects: string[];
   onOpenRecent: (rootPath: string) => void;
@@ -66,6 +69,7 @@ export function Sidebar({
   project,
   job,
   onCancelJob,
+  resolution,
   recentProjects,
   onOpenRecent,
   selectedId,
@@ -141,6 +145,7 @@ export function Sidebar({
       </button>
 
       {job && <JobProgress job={job} onCancel={onCancelJob} />}
+      {!job && resolution && !resolution.finished && <ResolutionProgress resolution={resolution} onCancel={onCancelJob} />}
 
       <RecentProjects
         // Open while no project is, collapsed once one is.
@@ -263,6 +268,23 @@ function JobProgress({ job, onCancel }: { job: ActiveJob; onCancel: () => void }
         </button>
       </div>
       <progress max={1} value={fraction} aria-label={`${title}: ${label}`} />
+      <div className="job-progress-label">{label}</div>
+    </div>
+  );
+}
+
+/** Language servers indexing, then resolving calls: the graph is usable meanwhile. */
+function ResolutionProgress({ resolution, onCancel }: { resolution: ServerResolution; onCancel: () => void }) {
+  const { fraction, label } = resolutionProgress(resolution);
+  return (
+    <div className="job-progress" role="status">
+      <div className="job-progress-head">
+        <span title="Edges upgrade from name matching to language-server answers as they arrive">Resolving with language servers</span>
+        <button type="button" className="link-button" onClick={onCancel}>
+          Stop
+        </button>
+      </div>
+      <progress max={1} value={fraction} aria-label={label} />
       <div className="job-progress-label">{label}</div>
     </div>
   );

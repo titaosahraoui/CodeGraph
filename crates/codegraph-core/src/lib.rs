@@ -11,19 +11,40 @@ pub mod resolve;
 pub mod walk;
 
 pub use analyzers::default_analyzers;
-pub use graph::CodeGraph;
+pub use graph::{CodeGraph, EdgeChanges};
 pub use job::{AnalyzeError, CancelToken, JobControl, Phase, Progress};
 pub use model::*;
-pub use resolve::{CallResolver, HeuristicResolver, SymbolIndex};
+pub use resolve::{
+    CallResolver, HeuristicResolver, ResolvedCall, SiteAnswer, SiteRef, SymbolIndex, overlay,
+};
 pub use walk::ProjectAnalysis;
 
+use std::collections::HashMap;
 use std::path::Path;
+use std::sync::Arc;
 
 /// Everything known about an analyzed project, kept in memory by the shell.
 pub struct Analysis {
-    pub project: ProjectAnalysis,
-    pub index: SymbolIndex,
+    pub project: Arc<ProjectAnalysis>,
+    pub index: Arc<SymbolIndex>,
+    /// What the resolver the analysis ran with found, before any answers.
+    pub resolved: Arc<Vec<ResolvedCall>>,
     pub graph: CodeGraph,
+}
+
+impl Analysis {
+    /// This analysis with the call sites in `answers` resolved by them
+    /// instead (see [`overlay`]); sites without an answer keep their
+    /// resolution. Project, index and first resolution are shared.
+    pub fn with_answers(&self, answers: &HashMap<SiteRef, SiteAnswer>) -> Analysis {
+        let resolved = overlay(&self.resolved, answers);
+        Analysis {
+            project: Arc::clone(&self.project),
+            index: Arc::clone(&self.index),
+            resolved: Arc::clone(&self.resolved),
+            graph: CodeGraph::build(&self.project, &resolved),
+        }
+    }
 }
 
 /// Analyzes the project at `root` with the default analyzers, resolving
@@ -84,8 +105,9 @@ fn finish_job(
     let files = project.files.len();
     job.report(Phase::Done, files, files);
     Ok(Analysis {
-        project,
-        index,
+        project: Arc::new(project),
+        index: Arc::new(index),
+        resolved: Arc::new(resolved),
         graph,
     })
 }

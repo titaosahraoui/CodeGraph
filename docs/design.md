@@ -105,7 +105,10 @@ interface GraphData { nodes: CodeNode[]; edges: CallEdge[]; cycles: string[][]; 
 - **Heuristic resolver order:** same-file symbol → imported symbol (`use` / `import` / `from x import y`) → `self`/`this` method of the enclosing class → unique global name match → unresolved (dropped).
 - **Safety (Q17):** default `cargo.buildScripts.enable=false`, `procMacro.enable=false`, no tsserver plugins. Per-project **"Trust this project"** toggle re-enables them.
 - **Instances (Q20):** one server per language per opened folder; rust-analyzer `linkedProjects` = all top-level `Cargo.toml`s; tsserver discovers tsconfigs; pyright rooted at the folder, no venv config. Servers stay warm while the project is open.
-- **Readiness:** wait for the server's indexing `$/progress` to end before trusting definitions.
+- **Readiness:** wait for the server's indexing `$/progress` to end (rust-analyzer: `experimental/serverStatus` quiescent) before trusting definitions. Requests are pipelined (32 in flight) with a per-request timeout; a server that answers none of its requests, or times out 8 times in a row, counts as timed out.
+- **Answers:** a definition in a project file maps to the innermost node containing its line (`SymbolIndex::definition_at`). One outside the project root is external: the call has no edge, and a heuristic edge for it is removed. One inside the root but on no node (an `impl` line, a `const`), or no answer at all, leaves the site's heuristic resolution as it was. A trait/interface method declaration target makes the call a `dispatch` edge; `textDocument/implementation` adds a `dispatch` edge per implementation when there are ≤5.
+- **Trust storage:** `trusted-projects.json` in app data (project roots). Untrusted rust-analyzer also has `checkOnSave` off, since checking runs build scripts.
+- **Install locations:** `<app data>/servers/rust-analyzer/rust-analyzer(.exe)`; npm servers under `<app data>/servers/node` (`npm install --prefix … --ignore-scripts`). A `rust-analyzer` whose `--version` fails (a rustup proxy without its component) does not count as installed.
 
 ---
 
@@ -113,10 +116,14 @@ interface GraphData { nodes: CodeNode[]; edges: CallEdge[]; cycles: string[][]; 
 
 | Command / event | Purpose |
 |---|---|
-| `analyze_project(rootPath, trusted) -> JobId` | Starts analysis in `spawn_blocking` (walk + rayon parse), then LSP resolution; returns at once. One job at a time: starting one cancels the running one. On success the project replaces the open one |
+| `analyze_project(rootPath) -> JobId` | Starts analysis in `spawn_blocking` (walk + rayon parse), then LSP resolution; returns at once. One job at a time: starting one cancels the running one. On success the project replaces the open one, with the heuristic graph, and the job runs on into its language-server stage (progress `indexing` → `resolving` → `done`, `edges-resolved` batches, then `resolver-status`); cancelling it then keeps the project and stops the servers' work |
+| `set_project_trust(trusted) -> JobId` | Remembers whether the open project may run its code in its servers, then re-analyzes it with restarted servers |
+| `list_language_servers() -> ServerInfo[]` | Each server: `{ language, name, path?, installBlocker? }` (blocker: Node.js missing) |
+| `install_language_server(language)` | Installs into app data; event `servers://install-progress` `{ language, message, fraction? }`. Stops the open project's servers so the next analysis finds it |
 | event `analysis://progress` | `{ jobId, phase: walking\|parsing\|indexing\|resolving\|done, done, total }` |
-| event `analysis://snapshot` | `{ jobId, project }`: entry points + stats (`fileCount`, `nodeCount`, `edgeCount`, `heuristicEdgeCount`), heuristic edges available |
-| event `analysis://edges-resolved` | Batches of upgraded/added/removed edges as LSP answers arrive |
+| event `analysis://snapshot` | `{ jobId, project }`: entry points + stats (`fileCount`, `nodeCount`, `edgeCount`, `heuristicEdgeCount`, `trusted`), heuristic edges available |
+| event `analysis://edges-resolved` | `{ jobId, upgraded, added, removed, edgeCount, heuristicEdgeCount }`: batches (~300 ms) of changed edges as LSP answers arrive, after the snapshot |
+| event `analysis://resolver-status` | `{ jobId, languages: [{ language, server, answered, total, fallback?: { reason: missing\|crashed\|timedOut\|failed, message } }] }`, once the servers are done (not when cancelled) |
 | event `analysis://error` | `{ jobId, message }`: unreadable folder or failed analysis; the open project stays |
 | event `analysis://cancelled` | `{ jobId }`. A job ends with exactly one of snapshot, error, cancelled |
 | `cancel_analysis(jobId)` | Cancel the job (checked per walked entry, per parsed file and between phases) |

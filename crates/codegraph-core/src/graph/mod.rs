@@ -9,6 +9,37 @@ use crate::walk::ProjectAnalysis;
 use petgraph::graph::{DiGraph, NodeIndex};
 use std::collections::HashMap;
 
+/// Edges changed between two graphs of one project: `upgraded` keep their
+/// id but changed (a language server confirmed them, or they became a
+/// back-edge), `added` are new and `removed` (ids) are gone.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct EdgeChanges {
+    pub upgraded: Vec<CallEdge>,
+    pub added: Vec<CallEdge>,
+    pub removed: Vec<String>,
+}
+
+impl EdgeChanges {
+    pub fn is_empty(&self) -> bool {
+        self.upgraded.is_empty() && self.added.is_empty() && self.removed.is_empty()
+    }
+}
+
+/// Whether node `idx` is a method declared in a trait.
+fn is_trait_method(
+    graph: &DiGraph<CodeNode, CallEdge>,
+    index_of: &HashMap<String, NodeIndex>,
+    idx: NodeIndex,
+) -> bool {
+    let node = &graph[idx];
+    node.kind == NodeKind::Method
+        && node
+            .parent_id
+            .as_ref()
+            .and_then(|p| index_of.get(p))
+            .is_some_and(|&p| matches!(graph[p].kind, NodeKind::Trait | NodeKind::Interface))
+}
+
 pub struct CodeGraph {
     graph: DiGraph<CodeNode, CallEdge>,
     index_of: HashMap<String, NodeIndex>,
@@ -31,9 +62,13 @@ impl CodeGraph {
                 continue;
             };
             // Calling a struct (`T(..)`, or `T::new()` with no project `new`)
-            // constructs it, whatever the call looked like.
+            // constructs it, whatever the call looked like. Calling a trait
+            // method declaration, or one of its implementations reached
+            // through it, is a dynamic dispatch.
             let edge_kind = if graph[to].kind == NodeKind::Struct {
                 EdgeKind::Instantiate
+            } else if call.dispatch || is_trait_method(&graph, &index_of, to) {
+                EdgeKind::Dispatch
             } else {
                 site.edge_kind
             };
@@ -145,6 +180,30 @@ impl CodeGraph {
 
     pub fn edges(&self) -> impl Iterator<Item = &CallEdge> {
         self.graph.edge_weights()
+    }
+
+    /// How this graph's edges differ from `before`'s, by edge id.
+    pub fn changes_from(&self, before: &CodeGraph) -> EdgeChanges {
+        let old: HashMap<&str, &CallEdge> = before.edges().map(|e| (e.id.as_str(), e)).collect();
+        let new: HashMap<&str, &CallEdge> = self.edges().map(|e| (e.id.as_str(), e)).collect();
+        let mut changes = EdgeChanges::default();
+        for edge in self.edges() {
+            match old.get(edge.id.as_str()) {
+                None => changes.added.push(edge.clone()),
+                Some(was) if *was != edge => changes.upgraded.push(edge.clone()),
+                Some(_) => {}
+            }
+        }
+        changes.removed = before
+            .edges()
+            .filter(|e| !new.contains_key(e.id.as_str()))
+            .map(|e| e.id.clone())
+            .collect();
+        for list in [&mut changes.upgraded, &mut changes.added] {
+            list.sort_by(|a, b| a.id.cmp(&b.id));
+        }
+        changes.removed.sort();
+        changes
     }
 
     /// The whole graph.

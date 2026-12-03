@@ -3,13 +3,16 @@
 //! `lib.rs` only add threading and IPC.
 
 pub use crate::export::{ExportContents, export_filter, write_export};
-use crate::{editor, recent};
-use codegraph_core::walk::SkippedFile;
+use crate::servers::{ResolverFactory, ServerResolver, detecting_resolvers};
+use crate::{editor, recent, trust};
+use codegraph_core::walk::{ProjectAnalysis, SkippedFile};
 use codegraph_core::{
     Analysis, AnalyzeError, CallEdge, CancelToken, CodeNode, GraphData, HeuristicResolver,
     JobControl, Phase, Progress, Resolution, analyze_job, reanalyze_job,
 };
+use codegraph_lsp::{LanguageStatus, LspOptions, LspResolver, Servers};
 use serde::Serialize;
+use std::collections::HashMap;
 use std::ffi::OsStr;
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::path::{Component, Path, PathBuf};
@@ -18,13 +21,51 @@ use std::sync::{Arc, Mutex, MutexGuard};
 /// Identifies one analysis job; ids only grow.
 pub type JobId = u64;
 
-/// The open project, the running job and where the recent-projects list lives.
-#[derive(Default)]
+/// The open project, the running job, the open project's language servers
+/// and where lists kept between runs live.
 pub struct AppState {
     analysis: Mutex<Option<Arc<Analysis>>>,
     jobs: Mutex<Jobs>,
     /// `None` keeps no recent-projects list.
     recents_file: Option<PathBuf>,
+    /// `None` remembers trust only while the app runs.
+    trust_file: Option<PathBuf>,
+    /// Trust given while the app runs, when there is no trust file.
+    trusted_now: Mutex<Vec<String>>,
+    /// Where servers are installed; `None` installs nowhere.
+    app_data: Option<PathBuf>,
+    make_resolver: Box<ResolverFactory>,
+    resolver: Mutex<Option<OpenServers>>,
+}
+
+/// The open project's servers: started for `root`, trusted or not.
+struct OpenServers {
+    root: PathBuf,
+    trusted: bool,
+    resolver: Arc<dyn ServerResolver>,
+}
+
+impl Default for AppState {
+    /// No lists kept on disk and no language servers.
+    fn default() -> Self {
+        Self {
+            analysis: Mutex::default(),
+            jobs: Mutex::default(),
+            recents_file: None,
+            trust_file: None,
+            trusted_now: Mutex::default(),
+            app_data: None,
+            make_resolver: Box::new(|root, trusted| {
+                Arc::new(LspResolver::new(
+                    root,
+                    trusted,
+                    Servers::none(),
+                    LspOptions::default(),
+                ))
+            }),
+            resolver: Mutex::default(),
+        }
+    }
 }
 
 #[derive(Default)]
@@ -47,8 +88,74 @@ impl AppState {
         }
     }
 
+    /// Keeps recent and trusted projects in `app_data`, installs servers
+    /// there, and uses the servers found there or on PATH.
+    pub fn in_folder(app_data: PathBuf) -> Self {
+        Self {
+            recents_file: Some(app_data.join("recent-projects.json")),
+            trust_file: Some(app_data.join("trusted-projects.json")),
+            make_resolver: detecting_resolvers(&app_data),
+            app_data: Some(app_data),
+            ..Self::default()
+        }
+    }
+
+    /// Makes each project's servers with `make` instead.
+    pub fn with_resolvers(
+        mut self,
+        make: impl Fn(&Path, bool) -> Arc<dyn ServerResolver> + Send + Sync + 'static,
+    ) -> Self {
+        self.make_resolver = Box::new(make);
+        self
+    }
+
+    pub fn app_data(&self) -> Option<&Path> {
+        self.app_data.as_deref()
+    }
+
     fn current(&self) -> Option<Arc<Analysis>> {
         lock(&self.analysis).clone()
+    }
+
+    fn is_trusted(&self, root: &str) -> bool {
+        match &self.trust_file {
+            Some(file) => trust::is_trusted(file, root),
+            None => lock(&self.trusted_now)
+                .iter()
+                .any(|r| trust::same_root(r, root)),
+        }
+    }
+
+    /// The servers for `root`: the running ones when they were started for
+    /// it with the same trust, else new ones (stopping the others).
+    fn resolver_for(&self, root: &Path, trusted: bool) -> Arc<dyn ServerResolver> {
+        let mut slot = lock(&self.resolver);
+        if let Some(open) = &*slot
+            && open.root == root
+            && open.trusted == trusted
+        {
+            return Arc::clone(&open.resolver);
+        }
+        let resolver = (self.make_resolver)(root, trusted);
+        let old = slot.replace(OpenServers {
+            root: root.to_path_buf(),
+            trusted,
+            resolver: Arc::clone(&resolver),
+        });
+        drop(slot);
+        if let Some(old) = old {
+            old.resolver.shutdown();
+        }
+        resolver
+    }
+
+    /// Stops the open project's servers (on quit, or after installing one
+    /// so the next analysis finds it).
+    pub fn shutdown_servers(&self) {
+        let old = lock(&self.resolver).take();
+        if let Some(old) = old {
+            old.resolver.shutdown();
+        }
     }
 }
 
@@ -64,22 +171,32 @@ pub struct ProjectSummary {
     pub edge_count: usize,
     /// Edges matched by name rather than confirmed by a language server.
     pub heuristic_edge_count: usize,
+    /// Whether its language servers may run its code (build scripts, proc macros).
+    pub trusted: bool,
+}
+
+/// How many edges `analysis` has, and how many of them are heuristic.
+fn edge_counts(analysis: &Analysis) -> (usize, usize) {
+    analysis.graph.edges().fold((0, 0), |(all, heuristic), e| {
+        (
+            all + 1,
+            heuristic + usize::from(e.resolution == Resolution::Heuristic),
+        )
+    })
 }
 
 impl ProjectSummary {
-    fn of(analysis: &Analysis) -> Self {
-        let edges: Vec<&CallEdge> = analysis.graph.edges().collect();
+    fn of(analysis: &Analysis, trusted: bool) -> Self {
+        let (edge_count, heuristic_edge_count) = edge_counts(analysis);
         Self {
+            trusted,
             root_path: analysis.project.root.display().to_string(),
             file_count: analysis.project.files.len(),
             skipped: analysis.project.skipped.clone(),
             entry_points: entry_points_of(analysis),
             node_count: analysis.graph.node_count(),
-            edge_count: edges.len(),
-            heuristic_edge_count: edges
-                .iter()
-                .filter(|e| e.resolution == Resolution::Heuristic)
-                .count(),
+            edge_count,
+            heuristic_edge_count,
         }
     }
 }
@@ -99,12 +216,20 @@ pub enum JobEvent {
         job_id: JobId,
         project: ProjectSummary,
     },
-    /// Edges upgraded, added or removed (by id) once a language server answers.
+    /// Edges upgraded, added or removed (by id) once a language server
+    /// answers, after the snapshot; with the project's new edge counts.
     EdgesResolved {
         job_id: JobId,
         upgraded: Vec<CallEdge>,
         added: Vec<CallEdge>,
         removed: Vec<String>,
+        edge_count: usize,
+        heuristic_edge_count: usize,
+    },
+    /// How each language's servers did, once they are done (not when cancelled).
+    ResolverStatus {
+        job_id: JobId,
+        languages: Vec<LanguageStatus>,
     },
     Error {
         job_id: JobId,
@@ -121,6 +246,7 @@ impl JobEvent {
             JobEvent::Progress { .. } => "analysis://progress",
             JobEvent::Snapshot { .. } => "analysis://snapshot",
             JobEvent::EdgesResolved { .. } => "analysis://edges-resolved",
+            JobEvent::ResolverStatus { .. } => "analysis://resolver-status",
             JobEvent::Error { .. } => "analysis://error",
             JobEvent::Cancelled { .. } => "analysis://cancelled",
         }
@@ -190,7 +316,8 @@ impl Job {
 
     /// Runs the job (blocking), emitting progress and then exactly one of
     /// snapshot, error or cancelled. On success the result becomes the open
-    /// project and an opened root goes first in the recent-projects list.
+    /// project and an opened root goes first in the recent-projects list;
+    /// then the language-server stage runs (see [`Job::resolve_with_servers`]).
     pub fn run(
         self,
         state: &AppState,
@@ -216,26 +343,30 @@ impl Job {
 
         let outcome = {
             let mut jobs = lock(&state.jobs);
-            let still_running = jobs.running.as_ref().is_some_and(|(id, _)| *id == job_id);
-            if still_running {
-                jobs.running = None;
-            }
-            match result {
+            let still_running = is_running(&jobs, job_id);
+            let outcome = match result {
                 Ok(Ok(_)) if !still_running || self.cancel.is_cancelled() => Outcome::Cancelled,
                 Ok(Ok(analysis)) => {
-                    let summary = ProjectSummary::of(&analysis);
+                    let analysis = Arc::new(analysis);
+                    let trusted = state.is_trusted(&analysis.project.root.display().to_string());
+                    let summary = ProjectSummary::of(&analysis, trusted);
                     // Under the jobs lock, so no newer job can finish first.
-                    *lock(&state.analysis) = Some(Arc::new(analysis));
-                    Outcome::Opened(summary)
+                    *lock(&state.analysis) = Some(Arc::clone(&analysis));
+                    Outcome::Opened(summary, analysis)
                 }
                 Ok(Err(AnalyzeError::Cancelled)) => Outcome::Cancelled,
                 Ok(Err(e)) => Outcome::Failed(e.to_string()),
                 Err(_) => Outcome::Failed("analysis failed unexpectedly".to_string()),
+            };
+            // An opened project's job runs on, into the language-server stage.
+            if still_running && !matches!(outcome, Outcome::Opened(..)) {
+                jobs.running = None;
             }
+            outcome
         };
 
         match outcome {
-            Outcome::Opened(summary) => {
+            Outcome::Opened(summary, analysis) => {
                 if let (Work::Open(_), Some(file)) = (&self.work, &state.recents_file) {
                     // A list that cannot be saved is not worth failing the job over.
                     let _ = recent::record(file, &summary.root_path);
@@ -244,6 +375,7 @@ impl Job {
                     job_id,
                     project: summary.clone(),
                 });
+                self.resolve_with_servers(state, analysis, summary.trusted, emit);
                 Ok(summary)
             }
             Outcome::Cancelled => {
@@ -261,11 +393,133 @@ impl Job {
     }
 }
 
+impl Job {
+    /// The language-server stage, after the heuristic snapshot: asks the
+    /// project's servers about every call, and as answers arrive makes the
+    /// refined graph the open project and emits the edges that changed.
+    /// Ends with the servers' status (unless cancelled) and a `done` progress,
+    /// unless a newer job took over meanwhile.
+    fn resolve_with_servers(
+        &self,
+        state: &AppState,
+        base: Arc<Analysis>,
+        trusted: bool,
+        emit: &(dyn Fn(JobEvent) + Sync),
+    ) {
+        let job_id = self.id;
+        let resolver = state.resolver_for(&base.project.root, trusted);
+        if let Work::Reanalyze(previous) = &self.work {
+            resolver.files_changed(&changed_files(&previous.project, &base.project));
+        }
+        let progress = |p: Progress| {
+            emit(JobEvent::Progress {
+                job_id,
+                phase: p.phase,
+                done: p.done,
+                total: p.total,
+            })
+        };
+        let control = JobControl {
+            cancel: &self.cancel,
+            progress: &progress,
+        };
+        let mut answers = HashMap::new();
+        let mut shown = Arc::clone(&base);
+        let statuses =
+            resolver.resolve_answers(&base.project, &base.index, &control, &mut |batch| {
+                answers.extend(batch);
+                let next = Arc::new(base.with_answers(&answers));
+                let changes = next.graph.changes_from(&shown.graph);
+                {
+                    let jobs = lock(&state.jobs);
+                    if !is_running(&jobs, job_id) || self.cancel.is_cancelled() {
+                        return;
+                    }
+                    *lock(&state.analysis) = Some(Arc::clone(&next));
+                }
+                shown = next;
+                if !changes.is_empty() {
+                    let (edge_count, heuristic_edge_count) = edge_counts(&shown);
+                    emit(JobEvent::EdgesResolved {
+                        job_id,
+                        upgraded: changes.upgraded,
+                        added: changes.added,
+                        removed: changes.removed,
+                        edge_count,
+                        heuristic_edge_count,
+                    });
+                }
+            });
+
+        {
+            let mut jobs = lock(&state.jobs);
+            if !is_running(&jobs, job_id) {
+                return;
+            }
+            jobs.running = None;
+        }
+        if !self.cancel.is_cancelled() {
+            emit(JobEvent::ResolverStatus {
+                job_id,
+                languages: statuses,
+            });
+        }
+        let files = base.project.files.len();
+        progress(Progress {
+            phase: Phase::Done,
+            done: files,
+            total: files,
+        });
+    }
+}
+
+fn is_running(jobs: &Jobs, job_id: JobId) -> bool {
+    jobs.running.as_ref().is_some_and(|(id, _)| *id == job_id)
+}
+
+/// Files of `after` whose modified time differs from `before`'s, or that
+/// only one of them has, sorted.
+fn changed_files(before: &ProjectAnalysis, after: &ProjectAnalysis) -> Vec<String> {
+    let mut changed: Vec<String> = after
+        .modified
+        .iter()
+        .filter(|(file, time)| before.modified.get(*file) != Some(*time))
+        .map(|(file, _)| file.clone())
+        .chain(
+            before
+                .modified
+                .keys()
+                .filter(|file| !after.modified.contains_key(*file))
+                .cloned(),
+        )
+        .collect();
+    changed.sort();
+    changed
+}
+
 /// How a job ended.
 enum Outcome {
-    Opened(ProjectSummary),
+    Opened(ProjectSummary, Arc<Analysis>),
     Cancelled,
     Failed(String),
+}
+
+/// Trusts the open project or not, remembering it in app data. Its servers
+/// restart with the new settings at its next analysis.
+pub fn set_project_trust(state: &AppState, trusted: bool) -> Result<(), String> {
+    let root = with_analysis(state, |a| Ok(a.project.root.display().to_string()))?;
+    match &state.trust_file {
+        Some(file) => trust::set(file, &root, trusted)
+            .map_err(|e| format!("cannot save the project's trust: {e}"))?,
+        None => {
+            let mut now = lock(&state.trusted_now);
+            now.retain(|r| !trust::same_root(r, &root));
+            if trusted {
+                now.push(root);
+            }
+        }
+    }
+    Ok(())
 }
 
 /// Analyzes the project at `root` (blocking, no events) and makes it the open project.

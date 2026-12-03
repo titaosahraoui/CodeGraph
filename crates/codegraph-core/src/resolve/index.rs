@@ -133,6 +133,17 @@ impl SymbolIndex {
             .max_by_key(|s| (s.node.line_range.0, std::cmp::Reverse(s.node.line_range.1)))
     }
 
+    /// The innermost node in `file` whose line range contains `line`
+    /// (1-based), of any kind but module: where a definition found by a
+    /// language server lands in the graph.
+    pub fn definition_at(&self, file: &str, line: usize) -> Option<&DefinedSymbol> {
+        self.all(self.by_file.get(file)?)
+            .into_iter()
+            .filter(|s| !matches!(s.node.kind, NodeKind::Module | NodeKind::External))
+            .filter(|s| (s.node.line_range.0..=s.node.line_range.1).contains(&line))
+            .max_by_key(|s| (s.node.line_range.0, std::cmp::Reverse(s.node.line_range.1)))
+    }
+
     /// Every symbol named `name`, any owner, any file.
     pub(crate) fn by_name(&self, name: &str) -> Vec<&DefinedSymbol> {
         self.by_name
