@@ -1,11 +1,13 @@
 import { open } from "@tauri-apps/plugin-dialog";
 import type { Edge } from "@xyflow/react";
-import { useEffect, useRef, useState } from "react";
-import { analyzeProject, getFullGraph, getWorkflow, searchNodes } from "./api";
-import { GraphCanvas, type CycleFocus } from "./components/GraphCanvas";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { analyzeProject, getFullGraph, getWorkflow, openInEditor, readSnippet, searchNodes } from "./api";
+import { DetailsPanel } from "./components/DetailsPanel";
+import { GraphCanvas, type CenterRequest, type CycleFocus } from "./components/GraphCanvas";
 import { Sidebar } from "./components/Sidebar";
+import { nodeDetails } from "./details/nodeDetails";
 import { layoutLeftToRight } from "./layout/elkLayout";
-import { fullGraphGrouping, groupElements, type GroupedNode, type GroupMode } from "./layout/grouping";
+import { fullGraphGrouping, groupElements, groupIdOf, type GroupedNode, type GroupMode } from "./layout/grouping";
 import { toFlowElements } from "./layout/viewModel";
 import type { CodeNode, GraphData, ProjectSummary } from "./types/graph";
 import "./App.css";
@@ -37,6 +39,9 @@ export default function App() {
   // Nodes, edges and cycles change together, so they live in one state.
   const [flow, setFlow] = useState<WorkflowState>(EMPTY_FLOW);
   const [focusedCycle, setFocusedCycle] = useState<CycleFocus | null>(null);
+  // The node in the details panel, and a pending request to centre the canvas on one.
+  const [panelNodeId, setPanelNodeId] = useState<string | null>(null);
+  const [centerRequest, setCenterRequest] = useState<CenterRequest | null>(null);
   // Only the latest workflow request may update the canvas.
   const latestRequest = useRef(0);
   const [busy, setBusy] = useState(false);
@@ -77,6 +82,8 @@ export default function App() {
       latestRequest.current++;
       setView(null);
       setCollapsed(new Set());
+      setPanelNodeId(null);
+      setCenterRequest(null);
       setFocusedCycle(null);
       setSelectedId(null);
       const main = summary.entryPoints.find((n) => n.entryKind === "main");
@@ -154,6 +161,22 @@ export default function App() {
     handleDepthChange(depthLimit + 1);
   }
 
+  // Shown only while the node is in the graph on the canvas.
+  const panelDetails = useMemo(
+    () => (view && panelNodeId ? nodeDetails(view.graph, panelNodeId) : undefined),
+    [view, panelNodeId],
+  );
+
+  /** From the details panel: show `nodeId`, expanding its collapsed group first. */
+  function selectAndCenter(nodeId: string) {
+    setPanelNodeId(nodeId);
+    const groupId = view && groupIdOf(view.graph, nodeId, groupMode);
+    if (groupId && collapsed.has(groupId)) toggleGroup(groupId);
+    setCenterRequest((prev) => ({ id: nodeId, trigger: (prev?.trigger ?? 0) + 1 }));
+  }
+
+  const clearCenterRequest = useCallback(() => setCenterRequest(null), []);
+
   function focusCycle(cycle: string[]) {
     setFocusedCycle((prev) => ({ ids: cycle, trigger: (prev?.trigger ?? 0) + 1 }));
   }
@@ -228,12 +251,25 @@ export default function App() {
               onClearFocus={() => setFocusedCycle(null)}
               onStubClick={handleStubClick}
               onToggleGroup={toggleGroup}
+              selectedNodeId={panelDetails ? panelNodeId : null}
+              onSelectNode={setPanelNodeId}
+              centerRequest={centerRequest}
+              onCentered={clearCenterRequest}
             />
           ) : (
             <div className="empty-state">{project ? "Pick an entry point to see its workflow." : "Open a Rust project folder to begin."}</div>
           )}
         </div>
       </main>
+      {panelDetails && (
+        <DetailsPanel
+          details={panelDetails}
+          onSelect={selectAndCenter}
+          onClose={() => setPanelNodeId(null)}
+          readSnippet={readSnippet}
+          openInEditor={openInEditor}
+        />
+      )}
     </div>
   );
 }

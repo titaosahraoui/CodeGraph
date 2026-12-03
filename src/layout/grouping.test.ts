@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { CallEdge, CodeNode, GraphData } from "../types/graph";
-import { FULL_GRAPH_COLLAPSE_THRESHOLD, fullGraphGrouping, groupElements } from "./grouping";
+import { FULL_GRAPH_COLLAPSE_THRESHOLD, fullGraphGrouping, groupElements, groupIdOf } from "./grouping";
 import { layoutLeftToRight } from "./elkLayout";
 import { toFlowElements } from "./viewModel";
 
@@ -223,5 +223,19 @@ describe("layoutLeftToRight with groups", () => {
     const { nodes, edges } = grouped(graph, "file", ["group:file:src/db.rs"]);
     const pos = absolute(await layoutLeftToRight(nodes, edges));
     expect(pos["src/main.rs::main"].x).toBeLessThan(pos["group:file:src/db.rs"].x);
+  });
+});
+
+describe("groupIdOf", () => {
+  it("names the group a node is drawn in, matching groupElements", () => {
+    const { nodes } = grouped(graph, "file");
+    const query = nodes.find((n) => n.id === "src/db.rs::query")!;
+    expect(groupIdOf(graph, "src/db.rs::query", "file")).toBe(query.parentId);
+    expect(groupIdOf(graph, "src/db.rs::query", "none")).toBeUndefined();
+    expect(groupIdOf(graph, "src/db.rs::missing", "file")).toBeUndefined();
+  });
+
+  it("leaves free functions ungrouped under class grouping", () => {
+    expect(groupIdOf(graph, "src/main.rs::main", "class")).toBeUndefined();
   });
 });

@@ -1,0 +1,134 @@
+import { useEffect, useState } from "react";
+import type { NeighbourCall, NodeDetails } from "../details/nodeDetails";
+import { signatureOf } from "../details/signature";
+
+interface Props {
+  details: NodeDetails;
+  onSelect: (nodeId: string) => void;
+  onClose: () => void;
+  readSnippet: (filePath: string, lineRange: [number, number]) => Promise<string>;
+  openInEditor: (filePath: string, line: number) => Promise<void>;
+}
+
+type Snippet = { status: "loading" } | { status: "ready"; text: string } | { status: "error"; message: string };
+
+/** Something the panel learned about one node; stale once another node is shown. */
+interface ForNode<T> {
+  nodeId: string;
+  value: T;
+}
+
+/** Signature, location, source and callers/callees of the node clicked on the canvas. */
+export function DetailsPanel({ details, onSelect, onClose, readSnippet, openInEditor }: Props) {
+  const { node, incoming, outgoing } = details;
+  const [loaded, setLoaded] = useState<ForNode<Snippet> | null>(null);
+  const [editorFailure, setEditorFailure] = useState<ForNode<string> | null>(null);
+  const [startLine, endLine] = node.lineRange;
+  // Answers about a previously shown node never show here.
+  const snippet: Snippet = loaded?.nodeId === node.id ? loaded.value : { status: "loading" };
+  const editorError = editorFailure?.nodeId === node.id ? editorFailure.value : null;
+
+  // Read on demand, per node; a late answer for a previous node is dropped.
+  useEffect(() => {
+    let cancelled = false;
+    const nodeId = node.id;
+    readSnippet(node.filePath, [startLine, endLine]).then(
+      (text) => !cancelled && setLoaded({ nodeId, value: { status: "ready", text } }),
+      (e) => !cancelled && setLoaded({ nodeId, value: { status: "error", message: String(e) } }),
+    );
+    return () => {
+      cancelled = true;
+    };
+  }, [node.id, node.filePath, startLine, endLine, readSnippet]);
+
+  function openEditor() {
+    const nodeId = node.id;
+    setEditorFailure(null);
+    openInEditor(node.filePath, startLine).catch((e) => setEditorFailure({ nodeId, value: String(e) }));
+  }
+
+  return (
+    <aside className="details-panel" aria-label="Node details">
+      <header className="details-header">
+        <div className="details-title">
+          <span className="details-kind">{node.kind}</span>
+          <span className="details-label">{node.label}</span>
+        </div>
+        <button type="button" className="details-close" onClick={onClose} aria-label="Close details">
+          ×
+        </button>
+      </header>
+
+      <code className="details-signature">
+        {snippet.status === "ready" ? signatureOf(snippet.text) : node.label}
+      </code>
+      <div className="details-location">
+        <span title={node.id}>
+          {node.filePath}:{startLine}
+        </span>
+        <button type="button" className="toolbar-button" onClick={openEditor}>
+          Open in VS Code
+        </button>
+      </div>
+      {editorError && <div className="details-error">{editorError}</div>}
+
+      <h2>Source</h2>
+      {snippet.status === "loading" && <div className="details-muted">Reading…</div>}
+      {snippet.status === "error" && <div className="details-error">{snippet.message}</div>}
+      {snippet.status === "ready" && <SourceView text={snippet.text} firstLine={startLine} />}
+
+      <CallList title="Called by" calls={incoming} empty="No callers in this view." onSelect={onSelect} />
+      <CallList title="Calls" calls={outgoing} empty="No calls in this view." onSelect={onSelect} />
+    </aside>
+  );
+}
+
+function SourceView({ text, firstLine }: { text: string; firstLine: number }) {
+  return (
+    <pre className="details-source">
+      {text.split("\n").map((line, i) => (
+        <div key={i} className="source-line">
+          <span className="source-line-number">{firstLine + i}</span>
+          {line || " "}
+        </div>
+      ))}
+    </pre>
+  );
+}
+
+function CallList({
+  title,
+  calls,
+  empty,
+  onSelect,
+}: {
+  title: string;
+  calls: NeighbourCall[];
+  empty: string;
+  onSelect: (nodeId: string) => void;
+}) {
+  return (
+    <>
+      <h2>
+        {title} <span className="details-count">{calls.length}</span>
+      </h2>
+      {calls.length === 0 ? (
+        <div className="details-muted">{empty}</div>
+      ) : (
+        <ul className="entry-list">
+          {calls.map(({ node, orders }) => (
+            <li key={node.id}>
+              <button type="button" className="entry" onClick={() => onSelect(node.id)} title={node.id}>
+                <span className="entry-kind">{orders.join(", ")}</span>
+                <span>{node.label}</span>
+                <span className="entry-file">
+                  {node.filePath}:{node.lineRange[0]}
+                </span>
+              </button>
+            </li>
+          ))}
+        </ul>
+      )}
+    </>
+  );
+}

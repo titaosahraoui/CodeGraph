@@ -5,7 +5,9 @@
 use codegraph_core::walk::SkippedFile;
 use codegraph_core::{Analysis, CodeNode, GraphData, HeuristicResolver};
 use serde::Serialize;
-use std::path::Path;
+use crate::editor;
+use std::ffi::OsStr;
+use std::path::{Component, Path, PathBuf};
 use std::sync::{Mutex, MutexGuard};
 
 /// The currently open project. Opening another one replaces it.
@@ -82,6 +84,65 @@ pub fn get_workflow(
 /// Every node and edge of the open project.
 pub fn get_full_graph(state: &AppState) -> Result<GraphData, String> {
     with_analysis(state, |a| Ok(a.graph.full()))
+}
+
+/// Lines `line_range` (1-based, inclusive) of the project file `file_path`.
+/// Only files inside the open project can be read.
+pub fn read_snippet(
+    state: &AppState,
+    file_path: &str,
+    line_range: (usize, usize),
+) -> Result<String, String> {
+    let (start, end) = line_range;
+    if start == 0 || start > end {
+        return Err(format!("invalid line range {start}-{end}"));
+    }
+    with_analysis(state, |a| {
+        let path = project_file(&a.project.root, file_path)?;
+        let text = std::fs::read_to_string(&path)
+            .map_err(|e| format!("cannot read {file_path}: {e}"))?;
+        Ok(text
+            .lines()
+            .skip(start - 1)
+            .take(end - start + 1)
+            .collect::<Vec<_>>()
+            .join("\n"))
+    })
+}
+
+/// `file_path` (repo-relative) resolved inside `root`, refusing any path
+/// that would leave it, through `..`, an absolute path or a symlink.
+fn project_file(root: &Path, file_path: &str) -> Result<PathBuf, String> {
+    let relative = Path::new(file_path);
+    if !relative.components().all(|c| matches!(c, Component::Normal(_))) {
+        return Err(format!("not a project file: {file_path}"));
+    }
+    let not_found = |e: std::io::Error| format!("cannot read {file_path}: {e}");
+    let canonical_root = root.canonicalize().map_err(not_found)?;
+    let path = root.join(relative);
+    if !path.canonicalize().map_err(not_found)?.starts_with(&canonical_root) {
+        return Err(format!("not a project file: {file_path}"));
+    }
+    // Not the canonical form: on Windows that is a `\?\` path editors reject.
+    Ok(path)
+}
+
+/// Opens the project file `file_path` at `line` in VS Code (`code -g file:line`).
+pub fn open_in_editor(state: &AppState, file_path: &str, line: usize) -> Result<(), String> {
+    let path_var = std::env::var_os("PATH").unwrap_or_default();
+    open_in_editor_with(state, file_path, line, &path_var)
+}
+
+/// [`open_in_editor`], looking for `code` in `path_var` instead of `PATH`.
+pub fn open_in_editor_with(
+    state: &AppState,
+    file_path: &str,
+    line: usize,
+    path_var: &OsStr,
+) -> Result<(), String> {
+    // Resolve under the lock, launch after releasing it: `code` may take a moment.
+    let path = with_analysis(state, |a| project_file(&a.project.root, file_path))?;
+    editor::open_at_line(&path, line, path_var)
 }
 
 fn entry_points_of(analysis: &Analysis) -> Vec<CodeNode> {

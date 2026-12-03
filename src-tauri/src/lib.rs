@@ -1,6 +1,7 @@
 //! CodeGraph desktop shell: a thin IPC layer over `codegraph-core`.
 
 pub mod commands;
+mod editor;
 
 use codegraph_core::{CodeNode, GraphData};
 use commands::{AppState, ProjectSummary};
@@ -53,6 +54,30 @@ fn get_full_graph(state: State<'_, AppState>) -> Result<GraphData, String> {
     commands::get_full_graph(&state)
 }
 
+/// Reads the file on a blocking-task thread, off the IPC thread.
+#[tauri::command]
+async fn read_snippet(
+    app: AppHandle,
+    file_path: String,
+    line_range: (usize, usize),
+) -> Result<String, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        commands::read_snippet(&app.state::<AppState>(), &file_path, line_range)
+    })
+    .await
+    .map_err(|e| format!("reading the snippet failed: {e}"))?
+}
+
+/// Waits for the `code` launcher on a blocking-task thread.
+#[tauri::command]
+async fn open_in_editor(app: AppHandle, file_path: String, line: usize) -> Result<(), String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        commands::open_in_editor(&app.state::<AppState>(), &file_path, line)
+    })
+    .await
+    .map_err(|e| format!("opening the editor failed: {e}"))?
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()
@@ -63,7 +88,9 @@ pub fn run() {
             list_entry_points,
             search_nodes,
             get_workflow,
-            get_full_graph
+            get_full_graph,
+            read_snippet,
+            open_in_editor
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");

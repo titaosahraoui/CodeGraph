@@ -23,6 +23,7 @@ code-graph/
 └── src/                            # React + TypeScript UI
     ├── types/graph.ts              # mirrors the IR
     ├── layout/elkLayout.ts         # ELK layered, direction RIGHT, compound groups
+    ├── details/                    # details panel: callers/callees, signature
     ├── sidebar/entryGroups.ts      # entry points filtered + grouped language → kind
     ├── components/{Sidebar,FlowNode,GraphCanvas,DetailsPanel}.tsx
     └── App.tsx
@@ -135,7 +136,7 @@ The graph lives in Tauri managed state; only subgraphs cross IPC.
 - **Canvas:** React Flow + ELK `layered`, `elk.direction: RIGHT`. Edge label = step number; dashed = conditional; dotted = dispatch; badges ⟳ loop, ⏱ await, ↺ back-edge; heuristic edges visually de-emphasized.
 - **Depth:** slider, default 5 (or unlimited); truncation shown as "+N more" stub node.
 - **Grouping:** toolbar `none | file | class`; groups are ELK compound nodes; collapsed group = one summary node with aggregated edges, one per neighbour and direction (count badge on the summary node, no order labels; an all-back-edge aggregate is drawn as a ↺ return arc); double-click toggles. Class groups are the struct/trait/class/interface owning each method; free functions stay ungrouped.
-- **Details panel:** signature, file:line, source snippet, incoming/outgoing lists (clickable), "Open in VS Code".
+- **Details panel:** opens on node click. Signature (read from the snippet), file:line, source snippet (`read_snippet`, project files only), incoming/outgoing lists from the graph on the canvas (clickable: selects and centres the node, expanding its collapsed group), "Open in VS Code" (`code -g file:line`, clear error when `code` is not on PATH).
 - **Theme:** dark-first + light toggle. Colour by language; shape by kind (entry points: accent border + ▶; module: pill; class/struct/trait: rounded header).
 - **Project:** one at a time; opening another shuts down LSPs; recent-projects list in app-data.
 - **Export (Q29):** visible graph as SVG/PNG (`html-to-image`) and `GraphData` JSON.

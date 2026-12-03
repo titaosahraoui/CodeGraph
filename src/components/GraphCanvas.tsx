@@ -1,4 +1,4 @@
-import { Background, Controls, MiniMap, ReactFlow, useReactFlow, type Edge } from "@xyflow/react";
+import { Background, Controls, MiniMap, ReactFlow, useNodesInitialized, useReactFlow, type Edge } from "@xyflow/react";
 import { useEffect, useMemo } from "react";
 import type { GroupedNode } from "../layout/grouping";
 import { BackEdge } from "./BackEdge";
@@ -9,6 +9,12 @@ import { SummaryNode } from "./SummaryNode";
 
 const nodeTypes = { code: FlowNode, stub: StubNode, group: GroupNode, summary: SummaryNode };
 const edgeTypes = { back: BackEdge };
+
+/** A node to centre the viewport on; `trigger` increments per request. */
+export interface CenterRequest {
+  id: string;
+  trigger: number;
+}
 
 export interface CycleFocus {
   ids: string[];
@@ -24,6 +30,12 @@ interface Props {
   onStubClick: () => void;
   /** Double-click on a group or its summary node. */
   onToggleGroup: (groupId: string) => void;
+  /** The node shown in the details panel. */
+  selectedNodeId: string | null;
+  onSelectNode: (nodeId: string) => void;
+  centerRequest: CenterRequest | null;
+  /** The centre request was carried out, so it does not replay on the next remount. */
+  onCentered: () => void;
 }
 
 function CycleViewportFocus({ focusedCycle }: { focusedCycle: CycleFocus | null }) {
@@ -39,13 +51,48 @@ function CycleViewportFocus({ focusedCycle }: { focusedCycle: CycleFocus | null 
   return null;
 }
 
+/**
+ * Centres the viewport on a node at the current zoom once nodes are measured.
+ * A node not on the canvas yet (its group is being expanded) keeps the request
+ * pending until a re-laid-out canvas shows it.
+ */
+function NodeCenter({ request, onCentered }: { request: CenterRequest | null; onCentered: () => void }) {
+  const { getInternalNode, getZoom, setCenter, viewportInitialized } = useReactFlow();
+  const nodesInitialized = useNodesInitialized();
+  useEffect(() => {
+    if (!request || !viewportInitialized || !nodesInitialized) return;
+    const node = getInternalNode(request.id);
+    if (!node) return;
+    const { x, y } = node.internals.positionAbsolute;
+    const width = node.measured.width ?? 0;
+    const height = node.measured.height ?? 0;
+    void setCenter(x + width / 2, y + height / 2, { zoom: Math.max(getZoom(), 0.8), duration: 250 });
+    onCentered();
+  }, [request, viewportInitialized, nodesInitialized, getInternalNode, getZoom, setCenter, onCentered]);
+  return null;
+}
+
 /** Pan, zoom, fit-view (Controls) and a minimap over the laid-out workflow. */
-export function GraphCanvas({ nodes, edges, focusedCycle, onClearFocus, onStubClick, onToggleGroup }: Props) {
+export function GraphCanvas({
+  nodes,
+  edges,
+  focusedCycle,
+  onClearFocus,
+  onStubClick,
+  onToggleGroup,
+  selectedNodeId,
+  onSelectNode,
+  centerRequest,
+  onCentered,
+}: Props) {
   const displayNodes = useMemo(() => {
-    if (!focusedCycle) return nodes;
+    const selected = selectedNodeId
+      ? nodes.map((n): GroupedNode => (n.id === selectedNodeId ? { ...n, selected: true } : n))
+      : nodes;
+    if (!focusedCycle) return selected;
     const focused = new Set(focusedCycle.ids);
-    if (!nodes.some((n) => focused.has(n.id))) return nodes;
-    return nodes.map((n): GroupedNode => {
+    if (!nodes.some((n) => focused.has(n.id))) return selected;
+    return selected.map((n): GroupedNode => {
       if (n.type === "stub") {
         return { ...n, data: { ...n.data, dimmed: true } };
       }
@@ -55,7 +102,7 @@ export function GraphCanvas({ nodes, edges, focusedCycle, onClearFocus, onStubCl
         data: { ...n.data, focused: focused.has(n.id), dimmed: !focused.has(n.id) },
       };
     });
-  }, [nodes, focusedCycle]);
+  }, [nodes, focusedCycle, selectedNodeId]);
 
   return (
     <ReactFlow
@@ -74,12 +121,14 @@ export function GraphCanvas({ nodes, edges, focusedCycle, onClearFocus, onStubCl
       onPaneClick={onClearFocus}
       onNodeClick={(_event, node) => {
         if (node.type === "stub") onStubClick();
+        else if (node.type === "code") onSelectNode(node.id);
       }}
       onNodeDoubleClick={(_event, node) => {
         if (node.type === "group" || node.type === "summary") onToggleGroup(node.id);
       }}
     >
       <CycleViewportFocus focusedCycle={focusedCycle} />
+      <NodeCenter request={centerRequest} onCentered={onCentered} />
       <Background />
       <Controls showInteractive={false} />
       <MiniMap pannable zoomable />

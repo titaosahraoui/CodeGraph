@@ -1,0 +1,72 @@
+import { describe, expect, it } from "vitest";
+import type { CallEdge, CodeNode, GraphData } from "../types/graph";
+import { nodeDetails } from "./nodeDetails";
+
+function codeNode(id: string, line = 1): CodeNode {
+  return {
+    id,
+    label: id.split("::").pop()!,
+    kind: "function",
+    language: "rust",
+    filePath: id.split("::")[0],
+    lineRange: [line, line + 2],
+    isEntryPoint: false,
+  };
+}
+
+function edge(source: string, target: string, order: number): CallEdge {
+  return {
+    id: `${source}->${target}#${order}`,
+    source,
+    target,
+    order,
+    edgeKind: "call",
+    contexts: [],
+    isAwaited: false,
+    resolution: "heuristic",
+    isBackEdge: false,
+  };
+}
+
+// main → greet (1), main → name (2), main → greet (3); test → greet; greet → shout
+const graph: GraphData = {
+  nodes: [
+    codeNode("src/main.rs::main", 1),
+    codeNode("src/main.rs::greet", 5),
+    codeNode("src/main.rs::name", 9),
+    codeNode("src/main.rs::shout", 13),
+    codeNode("src/lib.rs::test_greet", 1),
+  ],
+  edges: [
+    edge("src/main.rs::main", "src/main.rs::greet", 1),
+    edge("src/main.rs::main", "src/main.rs::name", 2),
+    edge("src/main.rs::main", "src/main.rs::greet", 3),
+    edge("src/lib.rs::test_greet", "src/main.rs::greet", 1),
+    edge("src/main.rs::greet", "src/main.rs::shout", 1),
+  ],
+  cycles: [],
+};
+
+const ids = (calls: { node: CodeNode }[]) => calls.map((c) => c.node.id);
+
+describe("nodeDetails", () => {
+  it("lists callees in call order, with every step number of repeated calls", () => {
+    const details = nodeDetails(graph, "src/main.rs::main")!;
+    expect(details.outgoing.map((c) => [c.node.id, c.orders])).toEqual([
+      ["src/main.rs::greet", [1, 3]],
+      ["src/main.rs::name", [2]],
+    ]);
+    expect(details.incoming).toEqual([]);
+  });
+
+  it("lists callers once each, by file then line", () => {
+    const details = nodeDetails(graph, "src/main.rs::greet")!;
+    expect(ids(details.incoming)).toEqual(["src/lib.rs::test_greet", "src/main.rs::main"]);
+    expect(ids(details.outgoing)).toEqual(["src/main.rs::shout"]);
+    expect(details.node.id).toBe("src/main.rs::greet");
+  });
+
+  it("is undefined for a node that is not in the graph", () => {
+    expect(nodeDetails(graph, "src/main.rs::nope")).toBeUndefined();
+  });
+});

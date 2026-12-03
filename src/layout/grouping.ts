@@ -127,6 +127,14 @@ const RETURN_ARC = {
   style: { stroke: BACK_EDGE_COLOR },
 } as const;
 
+/** The id of the group `nodeId` is drawn in under `mode`, if any. */
+export function groupIdOf(graph: GraphData, nodeId: string, mode: GroupMode): string | undefined {
+  if (mode === "none") return undefined;
+  const codeById = new Map(graph.nodes.map((n) => [n.id, n]));
+  const node = codeById.get(nodeId);
+  return node && groupKey(node, mode, codeById)?.id;
+}
+
 /** Above this many nodes the full graph opens collapsed by file. */
 export const FULL_GRAPH_COLLAPSE_THRESHOLD = 1500;
 

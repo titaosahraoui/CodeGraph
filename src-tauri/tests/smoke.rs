@@ -127,3 +127,85 @@ fn full_graph_returns_every_node_and_edge_through_commands() {
     assert_eq!(full.edges.len(), 3);
     assert!(full.truncated.is_empty());
 }
+
+#[test]
+fn read_snippet_returns_the_node_source_lines() {
+    let state = AppState::default();
+    assert!(
+        commands::read_snippet(&state, "src/main.rs", (5, 7)).is_err(),
+        "no project open yet"
+    );
+
+    commands::analyze_project(&state, &fixture("hello"));
+    let snippet = commands::read_snippet(&state, "src/main.rs", (5, 7)).unwrap();
+    assert_eq!(snippet, "fn greet(who: String) {\n    shout(who);\n}");
+}
+
+#[test]
+fn read_snippet_refuses_files_outside_the_project() {
+    let state = AppState::default();
+    commands::analyze_project(&state, &fixture("hello"));
+    let outside = fixture("cycles").join("src/main.rs");
+    for path in ["../cycles/src/main.rs", outside.to_str().unwrap(), "src/missing.rs"] {
+        assert!(
+            commands::read_snippet(&state, path, (1, 1)).is_err(),
+            "{path} should be refused"
+        );
+    }
+}
+
+/// A fresh, empty directory to stand in for one `PATH` entry; removed on drop.
+struct ScratchDir(std::path::PathBuf);
+
+impl ScratchDir {
+    fn new(name: &str) -> Self {
+        let dir = std::env::temp_dir().join(format!("codegraph-smoke-{name}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        ScratchDir(dir)
+    }
+}
+
+impl Drop for ScratchDir {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.0);
+    }
+}
+
+/// Puts a `code` launcher that does nothing in `dir`.
+fn fake_code(dir: &Path) {
+    if cfg!(windows) {
+        std::fs::write(dir.join("code.cmd"), "@exit /b 0\r\n").unwrap();
+    } else {
+        let script = dir.join("code");
+        std::fs::write(&script, "#!/bin/sh\nexit 0\n").unwrap();
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            std::fs::set_permissions(&script, std::fs::Permissions::from_mode(0o755)).unwrap();
+        }
+    }
+}
+
+#[test]
+fn open_in_editor_explains_when_code_is_not_on_path() {
+    let state = AppState::default();
+    commands::analyze_project(&state, &fixture("hello"));
+    let empty = ScratchDir::new("no-code");
+    let err = commands::open_in_editor_with(&state, "src/main.rs", 5, empty.0.as_os_str()).unwrap_err();
+    assert!(err.contains("`code`") && err.contains("PATH"), "unclear error: {err}");
+    assert!(!err.contains("  ") && !err.contains('\n'), "stray whitespace: {err:?}");
+}
+
+#[test]
+fn open_in_editor_runs_code_from_path() {
+    let state = AppState::default();
+    commands::analyze_project(&state, &fixture("hello"));
+    let bin = ScratchDir::new("with-code");
+    fake_code(&bin.0);
+    commands::open_in_editor_with(&state, "src/main.rs", 5, bin.0.as_os_str()).unwrap();
+    assert!(
+        commands::open_in_editor_with(&state, "../cycles/src/main.rs", 1, bin.0.as_os_str()).is_err(),
+        "only project files open"
+    );
+}
