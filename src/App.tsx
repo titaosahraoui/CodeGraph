@@ -1,7 +1,7 @@
 import { open } from "@tauri-apps/plugin-dialog";
 import type { Edge } from "@xyflow/react";
 import { useRef, useState } from "react";
-import { analyzeProject, getWorkflow } from "./api";
+import { analyzeProject, getWorkflow, searchNodes } from "./api";
 import { GraphCanvas, type CycleFocus } from "./components/GraphCanvas";
 import { Sidebar } from "./components/Sidebar";
 import { layoutLeftToRight } from "./layout/elkLayout";
@@ -108,6 +108,7 @@ export default function App() {
         onOpenFolder={openFolder}
         onSelect={handleSelectEntry}
         onSelectCycle={focusCycle}
+        searchNodes={searchNodes}
       />
       <main className="canvas">
         <header className="toolbar">

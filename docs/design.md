@@ -23,6 +23,7 @@ code-graph/
 └── src/                            # React + TypeScript UI
     ├── types/graph.ts              # mirrors the IR
     ├── layout/elkLayout.ts         # ELK layered, direction RIGHT, compound groups
+    ├── sidebar/entryGroups.ts      # entry points filtered + grouped language → kind
     ├── components/{Sidebar,FlowNode,GraphCanvas,DetailsPanel}.tsx
     └── App.tsx
 ```
@@ -117,7 +118,7 @@ interface GraphData { nodes: CodeNode[]; edges: CallEdge[]; cycles: string[][]; 
 | event `analysis://edges-resolved` | Batches of upgraded/added/removed edges as LSP answers arrive |
 | `cancel_analysis(jobId)` | Cancel the job |
 | `list_entry_points() -> CodeNode[]` | From managed state |
-| `search_nodes(query) -> CodeNode[]` | "Use any function as root" |
+| `search_nodes(query, limit?) -> CodeNode[]` | "Use any function as root": functions/methods, exact label matches first, then prefix, then substring (default limit 50) |
 | `get_workflow(rootId, maxDepth?) -> GraphData` | Downstream subgraph from cached petgraph |
 | `get_full_graph() -> GraphData` | Full graph (UI collapses by file above ~1,500 nodes) |
 | `read_snippet(filePath, lineRange) -> string` | Details panel |

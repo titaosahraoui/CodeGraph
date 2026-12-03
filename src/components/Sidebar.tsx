@@ -1,4 +1,24 @@
-import type { CodeNode, ProjectSummary } from "../types/graph";
+import { useEffect, useMemo, useState } from "react";
+import {
+  DEFAULT_ENTRY_FILTER,
+  filterFunctionHits,
+  groupEntryPoints,
+  hiddenTestCount,
+  type EntryFilter,
+} from "../sidebar/entryGroups";
+import type { CodeNode, EntryKind, Language, ProjectSummary } from "../types/graph";
+
+const SEARCH_DEBOUNCE_MS = 150;
+
+const LANGUAGE_NAMES: Record<Language, string> = { rust: "Rust", python: "Python", typescript: "TypeScript" };
+const KIND_NAMES: Record<EntryKind, string> = {
+  main: "Main",
+  route: "Routes",
+  command: "Commands",
+  test: "Tests",
+  reactRoot: "React roots",
+  module: "Modules",
+};
 
 interface Props {
   project: ProjectSummary | null;
@@ -9,6 +29,8 @@ interface Props {
   onOpenFolder: () => void;
   onSelect: (node: CodeNode) => void;
   onSelectCycle: (cycle: string[]) => void;
+  /** Every function and method matching the query, to use as a root. */
+  searchNodes: (query: string) => Promise<CodeNode[]>;
 }
 
 function splitNodeId(id: string): [string, string] {
@@ -43,7 +65,66 @@ export function Sidebar({
   onOpenFolder,
   onSelect,
   onSelectCycle,
+  searchNodes,
 }: Props) {
+  const [filter, setFilter] = useState<EntryFilter>(DEFAULT_ENTRY_FILTER);
+  // null while a search is pending.
+  const [functionHits, setFunctionHits] = useState<CodeNode[] | null>(null);
+  const entryPoints = useMemo(() => project?.entryPoints ?? [], [project]);
+
+  const groups = useMemo(() => groupEntryPoints(entryPoints, filter), [entryPoints, filter]);
+  const languages = useMemo(() => [...new Set(entryPoints.map((e) => e.language))], [entryPoints]);
+  const hiddenTests = hiddenTestCount(entryPoints, filter);
+  const visibleHits = functionHits && filterFunctionHits(functionHits, filter);
+
+  function updateFilter(change: Partial<EntryFilter>) {
+    setFilter((prev) => ({ ...prev, ...change }));
+  }
+
+  // A new project may not have the chosen language.
+  useEffect(() => {
+    setFilter((prev) => ({ ...prev, language: "all" }));
+  }, [project]);
+
+  // Global function search, debounced; a newer query or project drops stale results.
+  const query = filter.query.trim();
+  useEffect(() => {
+    setFunctionHits(null);
+    if (!project || query === "") return;
+    let stale = false;
+    const timer = setTimeout(() => {
+      searchNodes(query)
+        .then((hits) => {
+          if (!stale) setFunctionHits(hits);
+        })
+        .catch(() => {
+          if (!stale) setFunctionHits([]);
+        });
+    }, SEARCH_DEBOUNCE_MS);
+    return () => {
+      stale = true;
+      clearTimeout(timer);
+    };
+  }, [project, query, searchNodes]);
+
+  function nodeButton(node: CodeNode, marker: string) {
+    return (
+      <li key={node.id}>
+        <button
+          className={node.id === selectedId ? "entry selected" : "entry"}
+          onClick={() => onSelect(node)}
+          title={`${node.filePath}:${node.lineRange[0]}`}
+        >
+          <span className="entry-kind">{marker}</span>
+          <span className="entry-label">{node.label}</span>
+          <span className="entry-file">
+            {node.filePath}:{node.lineRange[0]}
+          </span>
+        </button>
+      </li>
+    );
+  }
+
   return (
     <aside className="sidebar">
       <button className="open-button" onClick={onOpenFolder} disabled={busy}>
@@ -60,23 +141,68 @@ export function Sidebar({
             {project.skipped.length > 0 && ` · ${project.skipped.length} skipped`}
           </div>
 
+          <input
+            className="search-box"
+            type="search"
+            placeholder="Search entry points and functions…"
+            value={filter.query}
+            onChange={(e) => updateFilter({ query: e.target.value })}
+          />
+          <div className="filters">
+            <select
+              aria-label="Language"
+              value={filter.language}
+              onChange={(e) => updateFilter({ language: e.target.value as EntryFilter["language"] })}
+            >
+              <option value="all">All languages</option>
+              {languages.map((l) => (
+                <option key={l} value={l}>
+                  {LANGUAGE_NAMES[l]}
+                </option>
+              ))}
+            </select>
+            <label className="toggle">
+              <input
+                type="checkbox"
+                checked={filter.showTests}
+                onChange={(e) => updateFilter({ showTests: e.target.checked })}
+              />
+              <span>Show tests{hiddenTests > 0 && ` (${hiddenTests})`}</span>
+            </label>
+          </div>
+
           <h2>Entry points</h2>
-          {project.entryPoints.length === 0 && <p className="muted">No entry points found.</p>}
-          <ul className="entry-list">
-            {project.entryPoints.map((node) => (
-              <li key={node.id}>
-                <button
-                  className={node.id === selectedId ? "entry selected" : "entry"}
-                  onClick={() => onSelect(node)}
-                  title={`${node.filePath}:${node.lineRange[0]}`}
-                >
-                  <span className="entry-kind">{node.entryKind}</span>
-                  <span className="entry-label">{node.label}</span>
-                  <span className="entry-file">{node.filePath}</span>
-                </button>
-              </li>
-            ))}
-          </ul>
+          {groups.length === 0 && (
+            <p className="muted">
+              {project.entryPoints.length === 0 ? "No entry points found." : "No entry points match."}
+            </p>
+          )}
+          {groups.map((group) => (
+            <section key={group.language} className="entry-language">
+              <h3>{LANGUAGE_NAMES[group.language]}</h3>
+              {group.kinds.map(({ kind, entries }) => (
+                <div key={kind} className="entry-kind-group">
+                  <h4>
+                    {KIND_NAMES[kind]} <span className="count">{entries.length}</span>
+                  </h4>
+                  <ul className="entry-list">{entries.map((node) => nodeButton(node, "▶"))}</ul>
+                </div>
+              ))}
+            </section>
+          ))}
+
+          {query !== "" && (
+            <>
+              <h2>Functions</h2>
+              {visibleHits === null ? (
+                <p className="muted">Searching…</p>
+              ) : visibleHits.length === 0 ? (
+                <p className="muted">No other functions match.</p>
+              ) : (
+                <ul className="entry-list">{visibleHits.map((node) => nodeButton(node, "ƒ"))}</ul>
+              )}
+            </>
+          )}
 
           <h2>Cycles</h2>
           {!selectedId ? (

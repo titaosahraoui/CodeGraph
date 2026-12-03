@@ -98,6 +98,43 @@ impl CodeGraph {
         entries
     }
 
+    /// Functions and methods whose label contains `query` (case ignored),
+    /// at most `limit` of them: exact label matches first, then prefix
+    /// matches, then the rest; ties by file, line and id.
+    pub fn search_nodes(&self, query: &str, limit: usize) -> Vec<&CodeNode> {
+        let query = query.trim().to_lowercase();
+        if query.is_empty() {
+            return Vec::new();
+        }
+        let mut hits: Vec<(u8, &CodeNode)> = self
+            .graph
+            .node_weights()
+            .filter(|n| matches!(n.kind, NodeKind::Function | NodeKind::Method))
+            .filter_map(|n| {
+                let label = n.label.to_lowercase();
+                let rank = if label == query {
+                    0
+                } else if label.starts_with(&query) {
+                    1
+                } else if label.contains(&query) {
+                    2
+                } else {
+                    return None;
+                };
+                Some((rank, n))
+            })
+            .collect();
+        hits.sort_by(|(ra, a), (rb, b)| {
+            (ra, &a.file_path, a.line_range.0, &a.id).cmp(&(
+                rb,
+                &b.file_path,
+                b.line_range.0,
+                &b.id,
+            ))
+        });
+        hits.into_iter().take(limit).map(|(_, n)| n).collect()
+    }
+
     pub fn cycles(&self) -> &[Vec<String>] {
         &self.cycles
     }

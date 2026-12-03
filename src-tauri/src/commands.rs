@@ -48,6 +48,24 @@ pub fn list_entry_points(state: &AppState) -> Result<Vec<CodeNode>, String> {
     with_analysis(state, |a| Ok(entry_points_of(a)))
 }
 
+/// How many search results come back when the caller names no limit.
+pub const DEFAULT_SEARCH_LIMIT: usize = 50;
+
+/// Functions and methods matching `query`, best matches first.
+pub fn search_nodes(
+    state: &AppState,
+    query: &str,
+    limit: Option<usize>,
+) -> Result<Vec<CodeNode>, String> {
+    with_analysis(state, |a| {
+        Ok(a.graph
+            .search_nodes(query, limit.unwrap_or(DEFAULT_SEARCH_LIMIT))
+            .into_iter()
+            .cloned()
+            .collect())
+    })
+}
+
 /// The downstream workflow from `root_id`, up to `max_depth` hops.
 pub fn get_workflow(
     state: &AppState,

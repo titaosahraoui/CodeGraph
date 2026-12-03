@@ -593,3 +593,52 @@ fn self_analysis_of_the_engine_is_connected_and_fast() {
     assert!(analysis.project.skipped.is_empty());
     assert!(elapsed.as_secs_f64() < 5.0, "took {elapsed:?}");
 }
+
+fn search_ids(analysis: &Analysis, query: &str, limit: usize) -> Vec<String> {
+    analysis
+        .graph
+        .search_nodes(query, limit)
+        .into_iter()
+        .map(|n| n.id.clone())
+        .collect()
+}
+
+#[test]
+fn search_nodes_ranks_exact_label_matches_before_partial_ones() {
+    let dir = project(&[
+        ("src/a.rs", b"fn load_user() {}\nfn reload() {}\n"),
+        (
+            "src/b.rs",
+            b"struct Cache;\nimpl Cache {\n    fn load(&self) {}\n}\nfn load() {}\n",
+        ),
+    ]);
+    let analysis = run(dir.path());
+    assert_eq!(
+        search_ids(&analysis, "load", 10),
+        [
+            "src/b.rs::Cache.load",
+            "src/b.rs::load",
+            "src/a.rs::load_user",
+            "src/a.rs::reload",
+        ]
+    );
+}
+
+#[test]
+fn search_nodes_respects_the_limit_ignores_case_and_finds_only_functions_and_methods() {
+    let dir = project(&[(
+        "src/main.rs",
+        b"struct Parser;\ntrait ParseExt {}\nimpl Parser {\n    fn parse(&self) {}\n}\nfn Parse_all() {}\nfn parser_config() {}\n",
+    )]);
+    let analysis = run(dir.path());
+    assert_eq!(
+        search_ids(&analysis, "PARSE", 10),
+        [
+            "src/main.rs::Parser.parse",
+            "src/main.rs::Parse_all",
+            "src/main.rs::parser_config",
+        ]
+    );
+    assert_eq!(search_ids(&analysis, "parse", 2).len(), 2);
+    assert!(search_ids(&analysis, "  ", 10).is_empty());
+}

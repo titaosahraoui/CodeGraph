@@ -83,3 +83,22 @@ fn workflow_depth_limit_and_truncations_round_trip_through_commands() {
         serde_json::json!([{ "nodeId": "src/main.rs::greet", "hiddenCount": 1 }])
     );
 }
+
+#[test]
+fn search_nodes_finds_any_function_to_use_as_a_root() {
+    let state = AppState::default();
+    assert!(
+        commands::search_nodes(&state, "greet", None).is_err(),
+        "no project open yet"
+    );
+
+    commands::analyze_project(&state, &fixture("hello"));
+    let hits = commands::search_nodes(&state, "greet", None).unwrap();
+    let ids: Vec<_> = hits.iter().map(|n| n.id.as_str()).collect();
+    assert_eq!(ids, ["src/main.rs::greet"]);
+    assert!(commands::get_workflow(&state, &hits[0].id, None).is_ok());
+    assert_eq!(
+        commands::search_nodes(&state, "s", Some(1)).unwrap().len(),
+        1
+    );
+}
