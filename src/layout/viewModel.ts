@@ -30,7 +30,8 @@ export type WorkflowEdge = CallFlowEdge | StubFlowEdge;
 const DASHED = { strokeDasharray: "6 4" };
 /** Heuristic edges are guesses by name: drawn fainter than confirmed ones. */
 const FAINT = { opacity: 0.55 };
-export const BACK_EDGE_COLOR = "#e5994b";
+/** Readable on both the dark and the light background (`--back-edge` in App.css). */
+export const BACK_EDGE_COLOR = "#d9822b";
 /** Node kinds that hold methods: the classes of class grouping. */
 export const CONTAINER_KINDS = new Set<NodeKind>(["struct", "trait", "class", "interface"]);
 

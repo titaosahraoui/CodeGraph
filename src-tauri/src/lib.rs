@@ -2,10 +2,11 @@
 
 pub mod commands;
 mod editor;
+mod export;
 mod recent;
 
 use codegraph_core::{CodeNode, GraphData};
-use commands::{AppState, JobEvent, JobId, JobRequest};
+use commands::{AppState, ExportContents, JobEvent, JobId, JobRequest};
 use std::path::PathBuf;
 use tauri::{AppHandle, Emitter, Manager, State};
 
@@ -100,6 +101,36 @@ async fn open_in_editor(app: AppHandle, file_path: String, line: usize) -> Resul
     .map_err(|e| format!("opening the editor failed: {e}"))?
 }
 
+/// Asks where to save `file_name` (offering its extension) and writes
+/// `contents` there. The dialog runs here, so the page cannot pick a path
+/// on its own. Resolves to the chosen path, or `None` when the user cancels.
+#[tauri::command]
+async fn save_export(
+    app: AppHandle,
+    file_name: String,
+    contents: ExportContents,
+) -> Result<Option<String>, String> {
+    use tauri_plugin_dialog::DialogExt;
+    tauri::async_runtime::spawn_blocking(move || {
+        let mut dialog = app
+            .dialog()
+            .file()
+            .set_title("Export graph")
+            .set_file_name(&file_name);
+        if let Some((label, ext)) = commands::export_filter(&file_name) {
+            dialog = dialog.add_filter(label, &[ext.as_str()]);
+        }
+        let Some(chosen) = dialog.blocking_save_file() else {
+            return Ok(None);
+        };
+        let path = chosen.into_path().map_err(|e| e.to_string())?;
+        commands::write_export(&path, contents)?;
+        Ok(Some(path.display().to_string()))
+    })
+    .await
+    .map_err(|e| format!("export failed: {e}"))?
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()
@@ -116,6 +147,7 @@ pub fn run() {
             reanalyze,
             cancel_analysis,
             list_recent_projects,
+            save_export,
             list_entry_points,
             search_nodes,
             get_workflow,

@@ -1,6 +1,17 @@
-import { Background, Controls, MiniMap, ReactFlow, useNodesInitialized, useReactFlow, type Edge } from "@xyflow/react";
-import { useEffect, useMemo } from "react";
+import {
+  Background,
+  Controls,
+  MiniMap,
+  ReactFlow,
+  useNodesInitialized,
+  useReactFlow,
+  useReactFlowStoreApi,
+  type Edge,
+} from "@xyflow/react";
+import { useEffect, useMemo, type RefObject } from "react";
+import { renderImage, type ExportContents, type ImageFormat } from "../export/exportGraph";
 import type { GroupedNode } from "../layout/grouping";
+import type { Theme } from "../theme/theme";
 import { BackEdge } from "./BackEdge";
 import { FlowNode } from "./FlowNode";
 import { GroupNode } from "./GroupNode";
@@ -22,7 +33,13 @@ export interface CycleFocus {
   trigger: number;
 }
 
+/** Renders the whole graph on the canvas as an image. */
+export type CanvasExporter = (format: ImageFormat) => Promise<ExportContents>;
+
 interface Props {
+  theme: Theme;
+  /** Set while the canvas is mounted. */
+  exporterRef: RefObject<CanvasExporter | null>;
   nodes: GroupedNode[];
   edges: Edge[];
   focusedCycle: CycleFocus | null;
@@ -72,8 +89,29 @@ function NodeCenter({ request, onCentered }: { request: CenterRequest | null; on
   return null;
 }
 
+/** Hands the parent a way to render this canvas's nodes as an image. */
+function ExportBridge({ exporterRef }: { exporterRef: RefObject<CanvasExporter | null> }) {
+  const { getNodes, getNodesBounds } = useReactFlow();
+  const store = useReactFlowStoreApi();
+  useEffect(() => {
+    exporterRef.current = (format) => {
+      const viewport = store.optionsStore.getState().domNode?.querySelector<HTMLElement>(".react-flow__viewport");
+      if (!viewport) return Promise.reject(new Error("the canvas is not ready"));
+      // The page background of the current theme.
+      const background = getComputedStyle(document.documentElement).getPropertyValue("--bg").trim();
+      return renderImage(viewport, getNodesBounds(getNodes()), format, background);
+    };
+    return () => {
+      exporterRef.current = null;
+    };
+  }, [exporterRef, getNodes, getNodesBounds, store]);
+  return null;
+}
+
 /** Pan, zoom, fit-view (Controls) and a minimap over the laid-out workflow. */
 export function GraphCanvas({
+  theme,
+  exporterRef,
   nodes,
   edges,
   focusedCycle,
@@ -112,7 +150,7 @@ export function GraphCanvas({
       edges={edges}
       nodeTypes={nodeTypes}
       edgeTypes={edgeTypes}
-      forceColorMode="dark"
+      forceColorMode={theme}
       fitView
       nodesConnectable={false}
       minZoom={0.05}
@@ -129,6 +167,7 @@ export function GraphCanvas({
     >
       <CycleViewportFocus focusedCycle={focusedCycle} />
       <NodeCenter request={centerRequest} onCentered={onCentered} />
+      <ExportBridge exporterRef={exporterRef} />
       <Background />
       <Controls showInteractive={false} />
       <MiniMap pannable zoomable />

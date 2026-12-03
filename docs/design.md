@@ -126,6 +126,7 @@ interface GraphData { nodes: CodeNode[]; edges: CallEdge[]; cycles: string[][]; 
 | `get_full_graph() -> GraphData` | Full graph (UI collapses by file above ~1,500 nodes) |
 | `read_snippet(filePath, lineRange) -> string` | Details panel |
 | `open_in_editor(filePath, line)` | `code -g file:line` |
+| `save_export(fileName, contents) -> string \| null` | Save dialog (opened in Rust, so the page cannot choose a path itself), then writes `{ text }` or `{ base64 }`; null when cancelled |
 | `reanalyze() -> JobId` | Re-parse files whose mtime changed (Q27), as a job with the same events |
 | `list_recent_projects() -> string[]` | Project roots opened before, most recent first (`recent-projects.json` in app data, 10 kept) |
 
@@ -140,9 +141,9 @@ The graph lives in Tauri managed state; only subgraphs cross IPC.
 - **Depth:** slider, default 5 (or unlimited); truncation shown as "+N more" stub node.
 - **Grouping:** toolbar `none | file | class`; groups are ELK compound nodes; collapsed group = one summary node with aggregated edges, one per neighbour and direction (count badge on the summary node, no order labels; an all-back-edge aggregate is drawn as a ↺ return arc); double-click toggles. Class groups are the struct/trait/class/interface owning each method; free functions stay ungrouped.
 - **Details panel:** opens on node click. Signature (read from the snippet), file:line, source snippet (`read_snippet`, project files only), incoming/outgoing lists from the graph on the canvas (clickable: selects and centres the node, expanding its collapsed group), "Open in VS Code" (`code -g file:line`, clear error when `code` is not on PATH).
-- **Theme:** dark-first + light toggle. Colour by language; shape by kind (entry points: accent border + ▶; module: pill; class/struct/trait: rounded header).
+- **Theme:** dark-first + light toggle, remembered in `localStorage` (first run follows the system). Colour by language; shape by kind (entry points: accent border + ▶; module: pill; class/struct/trait: rounded header).
 - **Project:** one at a time; opening another shuts down LSPs; recent-projects list in app-data.
-- **Export (Q29):** visible graph as SVG/PNG (`html-to-image`) and `GraphData` JSON.
+- **Export (Q29):** visible graph as SVG/PNG (`html-to-image`, framed on all its nodes, longest side capped at 8000 px) and `GraphData` JSON, named `<project>-<root>.<ext>`.
 
 ---
 

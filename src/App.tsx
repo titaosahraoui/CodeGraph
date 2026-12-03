@@ -1,6 +1,6 @@
 import { open } from "@tauri-apps/plugin-dialog";
 import type { Edge } from "@xyflow/react";
-import { useCallback, useEffect, useMemo, useReducer, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useReducer, useRef, useState } from "react";
 import {
   analyzeProject,
   cancelAnalysis,
@@ -11,16 +11,19 @@ import {
   openInEditor,
   readSnippet,
   reanalyze,
+  saveExport,
   searchNodes,
 } from "./api";
 import { DetailsPanel } from "./components/DetailsPanel";
-import { GraphCanvas, type CenterRequest, type CycleFocus } from "./components/GraphCanvas";
+import { GraphCanvas, type CanvasExporter, type CenterRequest, type CycleFocus } from "./components/GraphCanvas";
 import { Sidebar } from "./components/Sidebar";
 import { nodeDetails } from "./details/nodeDetails";
+import { exportFileName, graphJson, type ExportFormat } from "./export/exportGraph";
 import { IDLE, jobReducer, type JobKind } from "./jobs/analysisJob";
 import { layoutLeftToRight } from "./layout/elkLayout";
 import { fullGraphGrouping, groupElements, groupIdOf, type GroupedNode, type GroupMode } from "./layout/grouping";
 import { toFlowElements } from "./layout/viewModel";
+import { browserStorage, loadTheme, saveTheme, type Theme } from "./theme/theme";
 import type { CodeNode, GraphData, ProjectSummary } from "./types/graph";
 import "./App.css";
 
@@ -60,6 +63,23 @@ export default function App() {
   const [recentProjects, setRecentProjects] = useState<string[]>([]);
   const [error, setError] = useState<string | null>(null);
   const [heuristicNoticeDismissed, setHeuristicNoticeDismissed] = useState(false);
+  const [theme, setTheme] = useState<Theme>(() =>
+    loadTheme(browserStorage(), window.matchMedia("(prefers-color-scheme: light)").matches),
+  );
+  const exporterRef = useRef<CanvasExporter | null>(null);
+  const [exporting, setExporting] = useState(false);
+
+  const otherTheme: Theme = theme === "dark" ? "light" : "dark";
+
+  // Before the first paint, so a light theme does not flash dark at start-up.
+  useLayoutEffect(() => {
+    document.documentElement.dataset.theme = theme;
+  }, [theme]);
+
+  function toggleTheme() {
+    setTheme(otherTheme);
+    saveTheme(browserStorage(), otherTheme);
+  }
 
   const effectiveDepth = unlimited ? undefined : depthLimit;
   const fullGraphShown = view !== null && view.rootId === undefined;
@@ -155,6 +175,29 @@ export default function App() {
       setView(null);
       setSelectedId(null);
       setPanelNodeId(null);
+    }
+  }
+
+  /** Saves the graph on the canvas: as drawn (SVG, PNG) or as its data (JSON). */
+  async function exportGraph(format: ExportFormat) {
+    if (!view || !project) return;
+    const rootLabel =
+      view.rootId === undefined ? null : (view.graph.nodes.find((n) => n.id === view.rootId)?.label ?? "workflow");
+    setExporting(true);
+    try {
+      let contents;
+      if (format === "json") {
+        contents = { text: graphJson(view.graph) };
+      } else {
+        const exporter = exporterRef.current;
+        if (!exporter) throw new Error("the graph is still being laid out");
+        contents = await exporter(format);
+      }
+      await saveExport(exportFileName(project.rootPath, rootLabel, format), contents);
+    } catch (e) {
+      setError(`Export failed: ${e instanceof Error ? e.message : String(e)}`);
+    } finally {
+      setExporting(false);
     }
   }
 
@@ -319,6 +362,30 @@ export default function App() {
           >
             Re-analyze
           </button>
+          <select
+            className="toolbar-select"
+            aria-label="Export"
+            value=""
+            disabled={flow.nodes.length === 0 || exporting}
+            onChange={(e) => void exportGraph(e.target.value as ExportFormat)}
+            title="Save the graph on the canvas"
+          >
+            <option value="" disabled>
+              {exporting ? "Exporting…" : "Export…"}
+            </option>
+            <option value="svg">Image (SVG)</option>
+            <option value="png">Image (PNG)</option>
+            <option value="json">Graph data (JSON)</option>
+          </select>
+          <button
+            type="button"
+            className="toolbar-button theme-toggle"
+            onClick={toggleTheme}
+            aria-label={`Switch to ${otherTheme} theme`}
+            title={`Switch to ${otherTheme} theme`}
+          >
+            {otherTheme === "light" ? "☀ Light" : "☾ Dark"}
+          </button>
         </header>
         <div className="canvas-body">
           <div className="banners">
@@ -349,6 +416,8 @@ export default function App() {
           </div>
           {flow.nodes.length > 0 ? (
             <GraphCanvas
+              theme={theme}
+              exporterRef={exporterRef}
               nodes={flow.nodes}
               edges={flow.edges}
               focusedCycle={focusedCycle}

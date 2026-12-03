@@ -2,6 +2,7 @@
 
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
+import type { ExportContents } from "./export/exportGraph";
 import type { JobEvent } from "./jobs/analysisJob";
 import type { CodeNode, GraphData } from "./types/graph";
 
@@ -17,6 +18,11 @@ export function reanalyze(): Promise<number> {
 
 export function cancelAnalysis(jobId: number): Promise<void> {
   return invoke("cancel_analysis", { jobId });
+}
+
+/** Asks where to save `fileName` and writes `contents` there; resolves to the path, or null if cancelled. */
+export function saveExport(fileName: string, contents: ExportContents): Promise<string | null> {
+  return invoke("save_export", { fileName, contents });
 }
 
 /** Project roots opened before, most recent first. */
