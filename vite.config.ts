@@ -8,6 +8,11 @@ const host = process.env.TAURI_DEV_HOST;
 export default defineConfig(() => ({
   plugins: [react()],
 
+  build: {
+    // The Explorer's ~1,250 file icons stay separate files, loaded when drawn, not inlined into the bundle.
+    assetsInlineLimit: (file: string) => (file.includes("material-icon-theme") ? false : undefined),
+  },
+
   // Vite options tailored for Tauri development and only applied in `tauri dev` or `tauri build`
   //
   // 1. prevent Vite from obscuring rust errors
