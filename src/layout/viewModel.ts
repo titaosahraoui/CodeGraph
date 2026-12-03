@@ -31,14 +31,15 @@ const DASHED = { strokeDasharray: "6 4" };
 /** Heuristic edges are guesses by name: drawn fainter than confirmed ones. */
 const FAINT = { opacity: 0.55 };
 export const BACK_EDGE_COLOR = "#e5994b";
-const CONTAINER_KINDS = new Set<NodeKind>(["struct", "trait", "class", "interface"]);
+/** Node kinds that hold methods: the classes of class grouping. */
+export const CONTAINER_KINDS = new Set<NodeKind>(["struct", "trait", "class", "interface"]);
 
 /**
  * Unpositioned flow elements; `layoutLeftToRight` assigns positions.
  * Parallel call sites between the same pair become one edge labelled with
  * all their step numbers ("1, 4, 7"). Truncated callers get "+N more" stub nodes.
- * Unconnected container nodes (struct/trait/class/interface) are hidden until
- * class grouping is active, unless they are the workflow root.
+ * Unconnected container nodes (struct/trait/class/interface) are hidden unless
+ * they are the workflow root; under class grouping their group box stands for them.
  */
 export function toFlowElements(
   graph: GraphData,

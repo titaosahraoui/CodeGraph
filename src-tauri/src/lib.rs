@@ -48,6 +48,11 @@ fn get_workflow(
     commands::get_workflow(&state, &root_id, max_depth)
 }
 
+#[tauri::command]
+fn get_full_graph(state: State<'_, AppState>) -> Result<GraphData, String> {
+    commands::get_full_graph(&state)
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()
@@ -57,7 +62,8 @@ pub fn run() {
             analyze_project,
             list_entry_points,
             search_nodes,
-            get_workflow
+            get_workflow,
+            get_full_graph
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");
