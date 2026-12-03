@@ -18,16 +18,16 @@ export function browserStorage(): ThemeStorage {
   }
 }
 
-/** The theme the user picked last, else the system's (`prefersLight`). */
-export function loadTheme(storage: ThemeStorage, prefersLight: boolean): Theme {
+/** The theme the user picked last, else dark: the default whatever the OS prefers. */
+export function loadTheme(storage: ThemeStorage): Theme {
   let stored: string | null = null;
   try {
     stored = storage.getItem(THEME_KEY);
   } catch {
-    // Storage disabled: fall back to the system theme.
+    // Storage disabled: fall back to the default.
   }
   if (stored === "dark" || stored === "light") return stored;
-  return prefersLight ? "light" : "dark";
+  return "dark";
 }
 
 /** Remembers `theme`; a storage that refuses only loses the memory. */

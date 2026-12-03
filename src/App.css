@@ -9,6 +9,8 @@
   --muted: #8a92a3;
   --accent: #5b9cff;
   --rust: #dea584;
+  --python: #6fa8dc;
+  --typescript: #4fc1b0;
   --back-edge: #d9822b;
   --hover: #252a33;
   --error-bg: #5c1f24;
@@ -28,6 +30,8 @@
   --muted: #5f6878;
   --accent: #2f6fdb;
   --rust: #b5653a;
+  --python: #2f6ea8;
+  --typescript: #1d8a7c;
   --hover: #eceff4;
   --error-bg: #fbe0e2;
   --info-bg: #dde9fb;
@@ -324,12 +328,50 @@ body,
 
 /* Size comes from NODE_WIDTH × NODE_HEIGHT in layout/elkLayout.ts. */
 .flow-node {
+  --lang: var(--rust);
   padding: 6px 10px;
   border: 1px solid var(--border);
-  border-left: 3px solid var(--rust);
+  border-left: 3px solid var(--lang);
   border-radius: 6px;
   background: var(--panel);
   color: var(--text);
+}
+
+/* Colored by language: the left stripe, the module pill's border, the class header. */
+.flow-node.lang-rust {
+  --lang: var(--rust);
+}
+
+.flow-node.lang-python {
+  --lang: var(--python);
+}
+
+.flow-node.lang-typescript {
+  --lang: var(--typescript);
+}
+
+/* Shaped by kind: a module is a pill. */
+.flow-node.kind-module {
+  border: 1px solid var(--lang);
+  border-radius: 999px;
+  padding-inline: 16px;
+}
+
+/* Class, struct, trait and interface: a rounded box with a colored header. */
+.flow-node.kind-container {
+  padding: 0;
+  border: 1px solid var(--lang);
+  border-radius: 10px;
+  overflow: hidden;
+}
+
+.flow-node.kind-container .flow-node-label {
+  padding: 3px 10px;
+  background: color-mix(in srgb, var(--lang) 28%, var(--panel));
+}
+
+.flow-node.kind-container .flow-node-file {
+  padding: 2px 10px;
 }
 
 .flow-node.entry-point {

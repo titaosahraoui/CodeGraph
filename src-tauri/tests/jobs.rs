@@ -59,13 +59,17 @@ fn an_analysis_job_reports_progress_then_a_snapshot_and_opens_the_project() {
     );
     let all = events.all();
     assert!(all.iter().all(|(_, json)| json["jobId"] == id));
-    let phases: Vec<_> = all
+    let mut phases: Vec<_> = all
         .iter()
         .filter(|(n, _)| n == "analysis://progress")
         .map(|(_, json)| json["phase"].as_str().unwrap().to_string())
         .collect();
-    assert_eq!(phases.first().unwrap(), "walking");
-    assert_eq!(phases.last().unwrap(), "done");
+    phases.dedup();
+    assert_eq!(
+        phases,
+        ["walking", "parsing", "indexing", "resolving", "done"],
+        "every phase arrives, in order"
+    );
 
     let snapshot = &all.last().unwrap().1;
     assert_eq!(snapshot["project"]["fileCount"], 1);

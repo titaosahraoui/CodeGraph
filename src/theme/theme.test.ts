@@ -22,24 +22,23 @@ describe("theme", () => {
   it("is remembered between sessions", () => {
     const storage = memoryStorage();
     saveTheme(storage, "light");
-    expect(loadTheme(storage, false)).toBe("light");
+    expect(loadTheme(storage)).toBe("light");
     saveTheme(storage, "dark");
-    expect(loadTheme(storage, true)).toBe("dark");
+    expect(loadTheme(storage)).toBe("dark");
   });
 
-  it("follows the system until the user picks one", () => {
-    expect(loadTheme(memoryStorage(), true)).toBe("light");
-    expect(loadTheme(memoryStorage(), false)).toBe("dark");
+  it("is dark until the user picks light", () => {
+    expect(loadTheme(memoryStorage())).toBe("dark");
   });
 
   it("ignores a stored value it does not know", () => {
     const storage = memoryStorage();
     storage.setItem("codegraph.theme", "sepia");
-    expect(loadTheme(storage, false)).toBe("dark");
+    expect(loadTheme(storage)).toBe("dark");
   });
 
   it("still works when storage is unavailable", () => {
-    expect(loadTheme(broken, true)).toBe("light");
+    expect(loadTheme(broken)).toBe("dark");
     expect(() => saveTheme(broken, "dark")).not.toThrow();
   });
 });
