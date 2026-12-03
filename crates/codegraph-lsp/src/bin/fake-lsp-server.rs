@@ -13,7 +13,9 @@
 //!   "implementations": { "src/main.rs:1:7": [ ... ] },
 //!   "hangDefinitions": false,
 //!   "crashAfterDefinitions": 2,
-//!   "record": "C:/tmp/received.json"
+//!   "record": "C:/tmp/received.json",
+//!   "recordOpened": "C:/tmp/opened.txt",
+//!   "loadOnOpen": 300
 //! }
 //! ```
 //!
@@ -21,7 +23,10 @@
 //! `path` relative to the workspace root. Location paths are relative to
 //! the root too (`../elsewhere.rs` lands outside it). A key with no entry
 //! answers `null`. `record` names a file the `initialize` params are
-//! written to.
+//! written to; `recordOpened` one that gets a `path languageId` line per
+//! opened document. With `loadOnOpen` (ms), the first opened document
+//! starts a project load (progress begin, then end that much later), and
+//! definitions asked during it answer `null`, as tsserver's do.
 
 use lsp_types::Url;
 use serde_json::{Value, json};
@@ -47,7 +52,9 @@ fn main() {
         serde_json::from_str(&std::fs::read_to_string(script_path).expect("readable script"))
             .expect("JSON script");
     let mut input = BufReader::new(std::io::stdin().lock());
-    let mut out = std::io::stdout().lock();
+    // Not locked for good: the loading thread writes too.
+    let mut out = std::io::stdout();
+    let mut loaded_at: Option<std::time::Instant> = None;
     let mut root = PathBuf::new();
     let mut definitions = 0usize;
 
@@ -100,13 +107,53 @@ fn main() {
                     "implementations"
                 };
                 let key = position_key(&root, &msg["params"]);
+                let loading = loaded_at.is_some_and(|t| std::time::Instant::now() < t);
                 let answer = match script[table].get(&key) {
+                    _ if loading => Value::Null,
                     Some(Value::Array(locs)) => {
                         Value::Array(locs.iter().map(|l| location(&root, l)).collect())
                     }
                     _ => Value::Null,
                 };
                 reply(&mut out, id, answer);
+            }
+            "textDocument/didOpen" => {
+                if let Some(ms) = script["loadOnOpen"].as_u64()
+                    && loaded_at.is_none()
+                {
+                    let load = std::time::Duration::from_millis(ms);
+                    loaded_at = Some(std::time::Instant::now() + load);
+                    let progress = |value| json!({ "token": "fake/load", "value": value });
+                    notify(
+                        &mut out,
+                        "$/progress",
+                        progress(json!({ "kind": "begin", "title": "Loading" })),
+                    );
+                    std::thread::spawn(move || {
+                        std::thread::sleep(load);
+                        notify(
+                            &mut std::io::stdout(),
+                            "$/progress",
+                            progress(json!({ "kind": "end" })),
+                        );
+                    });
+                }
+                if let Some(record) = script["recordOpened"].as_str() {
+                    let doc = &msg["params"]["textDocument"];
+                    let key = position_key(&root, &json!({ "textDocument": doc, "position": {} }));
+                    let path = key.split(':').next().unwrap_or_default().to_string();
+                    let language_id = doc["languageId"].as_str().unwrap_or_default();
+                    let line = format!(
+                        "{path} {language_id}
+"
+                    );
+                    let mut file = std::fs::OpenOptions::new()
+                        .create(true)
+                        .append(true)
+                        .open(record)
+                        .unwrap();
+                    file.write_all(line.as_bytes()).unwrap();
+                }
             }
             "shutdown" => reply(&mut out, id, Value::Null),
             "exit" => std::process::exit(0),

@@ -2,20 +2,49 @@
 //! servers (installed into Cargo's test tmpdir when not on PATH):
 //! `cargo test -p codegraph-lsp --test real_servers -- --ignored`.
 
-use codegraph_core::{EdgeKind, Language, Resolution, analyze};
-use codegraph_lsp::{LspOptions, LspResolver, RUST_ANALYZER, Servers, install, locate};
+use codegraph_core::{EdgeKind, Resolution, analyze};
+use codegraph_lsp::{
+    LspOptions, LspResolver, RUST_ANALYZER, ServerKind, Servers, TYPESCRIPT_LANGUAGE_SERVER,
+    install, locate,
+};
 use std::collections::BTreeSet;
 use std::path::Path;
 use tempfile::TempDir;
 
-fn rust_analyzer() -> Servers {
+/// `kind`, from PATH or Cargo's test tmpdir, installed there if missing.
+fn server(kind: &ServerKind) -> Servers {
     let path = std::env::var_os("PATH").unwrap_or_default();
     let app_data = Path::new(env!("CARGO_TARGET_TMPDIR")).join("lsp-servers");
-    let launch = locate(&RUST_ANALYZER, &path, &app_data).unwrap_or_else(|| {
-        install(&RUST_ANALYZER, &path, &app_data, &|_| {}).expect("rust-analyzer installs");
-        locate(&RUST_ANALYZER, &path, &app_data).expect("installed rust-analyzer is found")
+    let launch = locate(kind, &path, &app_data).unwrap_or_else(|| {
+        install(kind, &path, &app_data, &|_| {}).expect("the server installs");
+        locate(kind, &path, &app_data).expect("the installed server is found")
     });
-    Servers::only(Language::Rust, launch)
+    Servers::only(kind.language, launch)
+}
+
+fn rust_analyzer() -> Servers {
+    server(&RUST_ANALYZER)
+}
+
+fn write_files(root: &Path, files: &[(&str, &str)]) {
+    for (rel, text) in files {
+        let path = root.join(rel);
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(path, text).unwrap();
+    }
+}
+
+fn edge_set(a: &codegraph_core::Analysis) -> BTreeSet<(String, Resolution, EdgeKind)> {
+    a.graph
+        .edges()
+        .map(|e| {
+            (
+                format!("{}->{}", e.source, e.target),
+                e.resolution,
+                e.edge_kind,
+            )
+        })
+        .collect()
 }
 
 const MAIN: &str = r#"mod store;
@@ -99,5 +128,86 @@ fn rust_analyzer_resolves_typed_receivers_and_dispatch() {
     assert!(
         !edges.iter().any(|(id, ..)| id.contains("len")),
         "std's `len` is external: {edges:#?}"
+    );
+}
+
+const TS_MAIN: &str = r#"import { createRoot } from "react-dom/client";
+import { App } from "@/App";
+createRoot(document.body).render(<App />);
+"#;
+
+const TS_APP: &str = r#"import { useState } from "react";
+import { Store } from "@/store";
+export function App() {
+  const [n, setN] = useState(0);
+  const store = new Store();
+  setN(store.count());
+  return <Panel />;
+}
+function Panel() { return <div />; }
+"#;
+
+const TS_STORE: &str = r#"export class Store {
+  constructor() {}
+  count(): number { return 1; }
+}
+"#;
+
+#[test]
+#[ignore = "needs typescript-language-server (installs it with npm if missing)"]
+fn typescript_language_server_resolves_aliases_jsx_and_constructors() {
+    let dir = TempDir::new().unwrap();
+    write_files(
+        dir.path(),
+        &[
+            (
+                "tsconfig.json",
+                r#"{ "compilerOptions": { "jsx": "react-jsx", "baseUrl": ".", "paths": { "@/*": ["src/*"] } } }"#,
+            ),
+            ("src/main.tsx", TS_MAIN),
+            ("src/App.tsx", TS_APP),
+            ("src/store.ts", TS_STORE),
+        ],
+    );
+    let resolver = LspResolver::new(
+        dir.path(),
+        false,
+        server(&TYPESCRIPT_LANGUAGE_SERVER),
+        LspOptions::default(),
+    );
+
+    let a = analyze(dir.path(), &resolver);
+    resolver.shutdown();
+
+    let edges = edge_set(&a);
+    let lsp = |from: &str, to: &str, kind| (format!("{from}->{to}"), Resolution::Lsp, kind);
+    for expected in [
+        lsp(
+            "src/main.tsx::<module>",
+            "src/App.tsx::App",
+            EdgeKind::Render,
+        ),
+        lsp(
+            "src/App.tsx::App",
+            "src/store.ts::Store.constructor",
+            EdgeKind::Instantiate,
+        ),
+        lsp(
+            "src/App.tsx::App",
+            "src/store.ts::Store.count",
+            EdgeKind::Call,
+        ),
+        lsp("src/App.tsx::App", "src/App.tsx::Panel", EdgeKind::Render),
+    ] {
+        assert!(
+            edges.contains(&expected),
+            "missing {expected:?} in {edges:#?}"
+        );
+    }
+    assert!(
+        !edges
+            .iter()
+            .any(|(id, ..)| id == "src/App.tsx::App->src/App.tsx::App"),
+        "the local setter is no call to App: {edges:#?}"
     );
 }

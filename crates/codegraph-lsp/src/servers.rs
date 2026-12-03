@@ -67,7 +67,9 @@ pub const TYPESCRIPT_LANGUAGE_SERVER: ServerKind = ServerKind {
     check_version: false,
     open_documents: true,
     language_id: "typescript",
-    install: Install::Npm(&["typescript-language-server", "typescript"]),
+    // TypeScript 7 is the native port, without the `tsserver.js` the server
+    // drives: the last JavaScript line it is.
+    install: Install::Npm(&["typescript-language-server", "typescript@6"]),
 };
 
 pub const SERVER_KINDS: [&ServerKind; 3] = [&RUST_ANALYZER, &PYRIGHT, &TYPESCRIPT_LANGUAGE_SERVER];
@@ -122,8 +124,14 @@ impl Servers {
     }
 }
 
-/// `initializationOptions` for `kind` serving the project at `root`.
-pub(crate) fn initialization_options(kind: &ServerKind, root: &Path, trusted: bool) -> Value {
+/// `initializationOptions` for `kind`, started by `launch`, serving the
+/// project at `root`.
+pub(crate) fn initialization_options(
+    kind: &ServerKind,
+    launch: &ServerLaunch,
+    root: &Path,
+    trusted: bool,
+) -> Value {
     match kind.language {
         // Build scripts and proc macros run the project's code: only when trusted.
         // Checking runs build scripts too, so it stays off.
@@ -138,14 +146,42 @@ pub(crate) fn initialization_options(kind: &ServerKind, root: &Path, trusted: bo
             "diagnostics": { "enable": false },
             "files": { "watcher": "server" },
         }),
-        // No tsserver plugins either way; automatic type acquisition
-        // downloads packages, so only for trusted projects.
-        Language::Typescript => json!({
-            "plugins": [],
-            "disableAutomaticTypingAcquisition": !trusted,
-        }),
+        // No global plugins. The TypeScript installed beside the server
+        // runs, so tsconfig plugins (found next to the TypeScript that runs)
+        // and the project's own TypeScript run only when trusted, and then
+        // before ours. Automatic type acquisition downloads packages: only
+        // for trusted projects too.
+        Language::Typescript => {
+            let mut options = json!({
+                "plugins": [],
+                "disableAutomaticTypingAcquisition": !trusted,
+            });
+            if let Some(tsserver) = bundled_tsserver(launch) {
+                let key = if trusted { "fallbackPath" } else { "path" };
+                options["tsserver"] = json!({ key: tsserver.display().to_string() });
+            }
+            options
+        }
         Language::Python => Value::Null,
     }
+}
+
+/// The `tsserver.js` of the `typescript` package installed with the
+/// server: beside it in `node_modules` (`node_modules/.bin/<server>`), in
+/// the `node_modules` next to a global npm shim (Windows), or in
+/// `lib/node_modules` beside a global `bin` (Unix).
+fn bundled_tsserver(launch: &ServerLaunch) -> Option<PathBuf> {
+    let dir = launch.program.parent()?;
+    let tsserver = |modules: &Path| modules.join("typescript").join("lib").join("tsserver.js");
+    [
+        dir.parent().map(tsserver),
+        Some(tsserver(&dir.join("node_modules"))),
+        dir.parent()
+            .map(|prefix| tsserver(&prefix.join("lib").join("node_modules"))),
+    ]
+    .into_iter()
+    .flatten()
+    .find(|p| p.is_file())
 }
 
 /// Every top-level `Cargo.toml` under `root`: those with no `Cargo.toml` in

@@ -1,7 +1,7 @@
 //! Lookup tables over every symbol defined in a project.
 
 use crate::analyzers::{DefinedSymbol, ImportBinding};
-use crate::model::NodeKind;
+use crate::model::{Language, NodeKind};
 use crate::walk::ProjectAnalysis;
 use std::collections::{HashMap, HashSet};
 
@@ -34,6 +34,8 @@ pub struct SymbolIndex {
 pub(crate) struct FileScope {
     pub module: ModuleKey,
     pub imports: Vec<ImportBinding>,
+    /// TS/JS: the local name the file's default export refers to.
+    pub default_export: Option<String>,
 }
 
 impl SymbolIndex {
@@ -52,17 +54,21 @@ impl SymbolIndex {
         };
         for file in &project.files {
             let module = file_module(&file.file_path);
-            index.add_module(&module);
-            index
-                .files_of
-                .entry(module.clone())
-                .or_default()
-                .push(file.file_path.clone());
+            // Modules and crates are Rust's: other languages stay out of them.
+            if file.language == Language::Rust {
+                index.add_module(&module);
+                index
+                    .files_of
+                    .entry(module.clone())
+                    .or_default()
+                    .push(file.file_path.clone());
+            }
             index.files.insert(
                 file.file_path.clone(),
                 FileScope {
                     module,
                     imports: file.imports.clone(),
+                    default_export: file.default_export.clone(),
                 },
             );
         }
@@ -98,7 +104,7 @@ impl SymbolIndex {
                 .entry((s.node.file_path.clone(), s.name.clone()))
                 .or_default()
                 .push(i);
-            if s.enclosing_fn.is_none() {
+            if s.enclosing_fn.is_none() && s.node.language == Language::Rust {
                 let module = self.module_of(&s);
                 self.add_module(&module);
                 self.by_module_name
@@ -144,6 +150,30 @@ impl SymbolIndex {
             .max_by_key(|s| (s.node.line_range.0, std::cmp::Reverse(s.node.line_range.1)))
     }
 
+    /// The member `name` declared in the body of the node `parent_id` (a
+    /// class's method), if there is exactly one.
+    pub fn member(&self, parent_id: &str, name: &str) -> Option<&DefinedSymbol> {
+        let mut found = self
+            .by_name(name)
+            .into_iter()
+            .filter(|s| s.node.parent_id.as_deref() == Some(parent_id));
+        match (found.next(), found.next()) {
+            (Some(one), None) => Some(one),
+            _ => None,
+        }
+    }
+
+    /// What `new` on `target` runs: a class's constructor when it has one,
+    /// else the class (or whatever else `target` is).
+    pub fn instantiated<'a>(&'a self, target: &'a DefinedSymbol) -> &'a DefinedSymbol {
+        if target.node.kind == NodeKind::Class {
+            self.member(&target.node.id, "constructor")
+                .unwrap_or(target)
+        } else {
+            target
+        }
+    }
+
     /// Every symbol named `name`, any owner, any file.
     pub(crate) fn by_name(&self, name: &str) -> Vec<&DefinedSymbol> {
         self.by_name
@@ -187,6 +217,11 @@ impl SymbolIndex {
             .get(module)
             .into_iter()
             .flat_map(|fs| fs.iter().map(String::as_str))
+    }
+
+    /// Whether `file` (repo-relative) was analyzed.
+    pub(crate) fn has_file(&self, file: &str) -> bool {
+        self.files.contains_key(file)
     }
 
     pub(crate) fn file_scope(&self, file: &str) -> Option<&FileScope> {

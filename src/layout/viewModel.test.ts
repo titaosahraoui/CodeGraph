@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { CallEdge, CodeNode, GraphData } from "../types/graph";
-import { toFlowElements, type CallFlowEdge } from "./viewModel";
+import { BACK_EDGE_COLOR, RENDER_EDGE_COLOR, toFlowElements, type CallFlowEdge } from "./viewModel";
 import { layoutLeftToRight } from "./elkLayout";
 
 function codeNode(id: string, extra: Partial<CodeNode> = {}): CodeNode {
@@ -136,6 +136,7 @@ describe("edge flags and merging", () => {
       orders: [1],
       conditional: false,
       dispatch: false,
+      render: false,
       loop: false,
       awaited: false,
       heuristic: false,
@@ -181,6 +182,26 @@ describe("edge flags and merging", () => {
     const conditionalDispatch = flowEdgeFor(edge(A, B, 1, { edgeKind: "dispatch", contexts: ["conditional"] }));
     expect(conditionalDispatch.style?.strokeDasharray).toBeDefined();
     expect([conditional, dispatch.style?.strokeDasharray]).not.toContain(conditionalDispatch.style?.strokeDasharray);
+  });
+
+  it("colours render edges so a component tree differs from calls, keeping the dash patterns", () => {
+    const render = flowEdgeFor(edge(A, B, 1, { edgeKind: "render", resolution: "lsp" }));
+    expect(render.data?.render).toBe(true);
+    expect(render.style?.stroke).toBe(RENDER_EDGE_COLOR);
+    expect(render.style?.strokeDasharray).toBeUndefined();
+    expect(flowEdgeFor(edge(A, B, 1)).style?.stroke).toBeUndefined();
+
+    const conditionalRender = flowEdgeFor(edge(A, B, 1, { edgeKind: "render", contexts: ["conditional"] }));
+    expect(conditionalRender.style?.stroke).toBe(RENDER_EDGE_COLOR);
+    expect(conditionalRender.style?.strokeDasharray).toBeDefined();
+
+    const mixed = flowEdgesFor([edge(A, B, 1, { edgeKind: "render" }), edge(A, B, 2)])[0];
+    expect(mixed.data?.render).toBe(false);
+  });
+
+  it("draws a render back-edge in the back-edge colour", () => {
+    const e = flowEdgeFor(edge(A, B, 1, { edgeKind: "render", isBackEdge: true }));
+    expect(e.style?.stroke).toBe(BACK_EDGE_COLOR);
   });
 
   it("dots a merged edge only when every call is a dispatch", () => {

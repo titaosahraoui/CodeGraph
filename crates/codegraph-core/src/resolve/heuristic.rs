@@ -6,7 +6,7 @@
 use super::index::ModuleKey;
 use super::{CallResolver, ResolvedCall, SymbolIndex};
 use crate::analyzers::{CallSite, CalleeExpr, DefinedSymbol, Receiver};
-use crate::model::{NodeKind, Resolution};
+use crate::model::{Language, NodeKind, Resolution};
 use crate::walk::ProjectAnalysis;
 
 pub struct HeuristicResolver;
@@ -15,8 +15,12 @@ impl CallResolver for HeuristicResolver {
     fn resolve(&self, project: &ProjectAnalysis, index: &SymbolIndex) -> Vec<ResolvedCall> {
         let mut out = Vec::new();
         for (file_idx, file) in project.files.iter().enumerate() {
+            let resolve = match file.language {
+                Language::Typescript => super::typescript::resolve_site,
+                _ => resolve_site,
+            };
             for (site_idx, site) in file.call_sites.iter().enumerate() {
-                if let Some(target_id) = resolve_site(site, index) {
+                if let Some(target_id) = resolve(site, index) {
                     out.push(ResolvedCall {
                         file_idx,
                         site_idx,
@@ -53,6 +57,8 @@ fn resolve_site(site: &CallSite, index: &SymbolIndex) -> Option<String> {
         CalleeExpr::StructLiteral { type_name } => {
             caller.plain(type_name, |s| s.node.kind == NodeKind::Struct)
         }
+        // Only front-end code invokes commands.
+        CalleeExpr::Command { .. } => None,
     };
     target.map(|t| t.node.id.clone())
 }
@@ -270,6 +276,7 @@ impl<'a> Caller<'a> {
             .by_name(name)
             .into_iter()
             .filter(|s| s.owner.is_none() && s.enclosing_fn.is_none())
+            .filter(|s| s.node.language == Language::Rust)
             .filter(|s| s.node.file_path != self.file())
             .collect();
         self.pick(accepted(global))
@@ -286,7 +293,7 @@ impl<'a> Caller<'a> {
             .index
             .by_name(name)
             .into_iter()
-            .filter(|s| s.owner.is_some())
+            .filter(|s| s.owner.is_some() && s.node.language == Language::Rust)
             .collect();
         let declarations: Vec<_> = methods
             .iter()
@@ -388,7 +395,7 @@ impl<'a> Caller<'a> {
             .index
             .traits_of(owner)
             .flat_map(|t| self.index.methods_of(t, name))
-            .filter(|m| m.trait_name.is_none())
+            .filter(|m| m.trait_name.is_none() && m.node.language == Language::Rust)
             .collect();
         self.pick(from_traits)
     }
@@ -410,7 +417,7 @@ impl<'a> Caller<'a> {
             .index
             .by_name(owner)
             .into_iter()
-            .filter(|s| is_type(s))
+            .filter(|s| is_type(s) && s.node.language == Language::Rust)
             .collect();
         self.pick(types)
     }
@@ -597,7 +604,11 @@ fn methods_of_type<'a>(
     type_id: Option<&str>,
     name: &str,
 ) -> Vec<&'a DefinedSymbol> {
-    let methods = index.methods_of(type_name, name);
+    let methods: Vec<_> = index
+        .methods_of(type_name, name)
+        .into_iter()
+        .filter(|m| m.node.language == Language::Rust)
+        .collect();
     let Some(type_id) = type_id else {
         return methods;
     };
