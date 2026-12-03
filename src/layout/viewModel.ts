@@ -1,9 +1,9 @@
 // View-model transform: engine graph data → React Flow nodes and edges.
 
-import type { Edge, Node } from "@xyflow/react";
+import { MarkerType, type Edge, type Node } from "@xyflow/react";
 import type { CallEdge, CodeNode, GraphData } from "../types/graph";
 
-export type CodeFlowNode = Node<{ node: CodeNode }, "code">;
+export type CodeFlowNode = Node<{ node: CodeNode; focused?: boolean; dimmed?: boolean }, "code">;
 
 /** What a drawn edge stands for: one or more call sites from source to target. */
 export interface CallFlowData extends Record<string, unknown> {
@@ -15,11 +15,14 @@ export interface CallFlowData extends Record<string, unknown> {
   loop: boolean;
   /** Some call site is awaited. */
   awaited: boolean;
+  /** Some call site is a DFS back-edge returning up a cycle. */
+  backEdge: boolean;
 }
 
 export type CallFlowEdge = Edge<CallFlowData>;
 
 const DASHED = { strokeDasharray: "6 4" };
+export const BACK_EDGE_COLOR = "#e5994b";
 
 /**
  * Unpositioned flow elements; `layoutLeftToRight` assigns positions.
@@ -49,18 +52,27 @@ function mergeParallelEdges(calls: CallEdge[]): CallFlowEdge[] {
       conditional: group.every((c) => c.contexts.includes("conditional")),
       loop: group.some((c) => c.contexts.includes("loop")),
       awaited: group.some((c) => c.isAwaited),
+      backEdge: group.some((c) => c.isBackEdge),
+    };
+    const style = {
+      ...(data.conditional && DASHED),
+      ...(data.backEdge && { stroke: BACK_EDGE_COLOR }),
     };
     return {
       id,
       source: group[0].source,
       target: group[0].target,
+      ...(data.backEdge && {
+        type: "back",
+        markerEnd: { type: MarkerType.ArrowClosed, color: BACK_EDGE_COLOR },
+      }),
       label: edgeLabel(data),
       data,
-      ...(data.conditional && { style: DASHED }),
+      ...(Object.keys(style).length > 0 && { style }),
     };
   });
 }
 
-function edgeLabel({ orders, loop, awaited }: CallFlowData): string {
-  return [orders.join(", "), loop && "⟳", awaited && "⏱"].filter(Boolean).join(" ");
+function edgeLabel({ orders, loop, awaited, backEdge }: CallFlowData): string {
+  return [orders.join(", "), loop && "⟳", awaited && "⏱", backEdge && "↺"].filter(Boolean).join(" ");
 }

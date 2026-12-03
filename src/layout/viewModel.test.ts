@@ -69,7 +69,8 @@ describe("edge flags and merging", () => {
     const e = flowEdgeFor(edge(A, B, 1));
     expect(e.label).toBe("1");
     expect(e.style?.strokeDasharray).toBeUndefined();
-    expect(e.data).toEqual({ orders: [1], conditional: false, loop: false, awaited: false });
+    expect(e.type).toBeUndefined();
+    expect(e.data).toEqual({ orders: [1], conditional: false, loop: false, awaited: false, backEdge: false });
   });
 
   it("dashes conditional calls, including ones nested in a loop", () => {
@@ -106,11 +107,41 @@ describe("edge flags and merging", () => {
     const allConditionalEdge = flowEdgesFor([edge(A, B, 1, { contexts: ["conditional"] }), edge(A, B, 2, { contexts: ["loop", "conditional"] })])[0];
     expect(allConditionalEdge.style?.strokeDasharray).toBeDefined();
   });
+
+  it("marks back-edges as return arrows with a ↺ badge", () => {
+    const back = flowEdgeFor(edge(B, A, 2, { isBackEdge: true, contexts: ["loop"] }));
+    expect(back.type).toBe("back");
+    expect(back.data?.backEdge).toBe(true);
+    expect(back.label).toBe("2 ⟳ ↺");
+    expect(back.markerEnd).toBeDefined();
+  });
 });
 
 describe("layoutLeftToRight", () => {
   it("places callers left of their callees", async () => {
     const { nodes, edges } = toFlowElements(graph);
+    const laid = await layoutLeftToRight(nodes, edges);
+    const x = Object.fromEntries(laid.map((n) => [n.id, n.position.x]));
+    expect(x["src/main.rs::main"]).toBeLessThan(x["src/main.rs::a"]);
+    expect(x["src/main.rs::a"]).toBeLessThan(x["src/main.rs::b"]);
+  });
+
+  it("excludes back-edges from ELK layering so cycles stay left to right", async () => {
+    const cyclic: GraphData = {
+      nodes: [
+        codeNode("src/main.rs::main", { isEntryPoint: true, entryKind: "main" }),
+        codeNode("src/main.rs::a"),
+        codeNode("src/main.rs::b"),
+      ],
+      edges: [
+        edge("src/main.rs::main", "src/main.rs::a", 1),
+        edge("src/main.rs::a", "src/main.rs::b", 1),
+        edge("src/main.rs::b", "src/main.rs::a", 1, { isBackEdge: true }),
+        edge("src/main.rs::b", "src/main.rs::b", 2, { isBackEdge: true }),
+      ],
+      cycles: [["src/main.rs::a", "src/main.rs::b"]],
+    };
+    const { nodes, edges } = toFlowElements(cyclic);
     const laid = await layoutLeftToRight(nodes, edges);
     const x = Object.fromEntries(laid.map((n) => [n.id, n.position.x]));
     expect(x["src/main.rs::main"]).toBeLessThan(x["src/main.rs::a"]);

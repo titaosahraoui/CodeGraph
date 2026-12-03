@@ -19,13 +19,28 @@ impl CodeGraph {
             if max_depth.is_some_and(|max| depth >= max) {
                 continue;
             }
-            for next in self.graph.neighbors_directed(node, Direction::Outgoing) {
+            for edge in self.graph.edges_directed(node, Direction::Outgoing) {
+                if edge.weight().is_back_edge {
+                    continue;
+                }
+                let next = edge.target();
                 if included.insert(next) {
                     order.push(next);
                     queue.push_back((next, depth + 1));
                 }
             }
         }
+
+        let included_ids: HashSet<&str> = included
+            .iter()
+            .map(|&i| self.graph[i].id.as_str())
+            .collect();
+        let cycles = self
+            .cycles
+            .iter()
+            .filter(|cycle| cycle.iter().all(|id| included_ids.contains(id.as_str())))
+            .cloned()
+            .collect();
 
         let edges = self
             .graph
@@ -36,7 +51,7 @@ impl CodeGraph {
         Some(GraphData {
             nodes: order.iter().map(|&i| self.graph[i].clone()).collect(),
             edges,
-            cycles: Vec::new(),
+            cycles,
             truncated: Vec::new(),
         })
     }
