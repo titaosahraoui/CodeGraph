@@ -748,3 +748,84 @@ fn an_untrusted_project_is_not_served_by_its_own_typescript() {
         "trusted may use the project's"
     );
 }
+
+/// A resolver whose Python server is the fake one, running `script`.
+fn py_resolver(fx: &Fixture, script: Value) -> LspResolver {
+    LspResolver::new(
+        &fx.root(),
+        false,
+        Servers::only(Language::Python, fx.launch(script)),
+        fast_options(),
+    )
+}
+
+#[test]
+fn python_files_open_as_python_and_the_server_starts_rooted_at_the_project() {
+    let fx = Fixture::new(&[
+        ("app/a.py", "def a():\n    f()\n"),
+        ("app/b.py", "def b():\n    f()\n"),
+    ]);
+    let opened = fx.dir.path().join("opened.txt");
+    let script = json!({
+        "recordOpened": opened.display().to_string(),
+        "record": fx.record_path(),
+    });
+
+    analyze(&fx.root(), &py_resolver(&fx, script));
+
+    let mut lines: Vec<String> = std::fs::read_to_string(&opened)
+        .unwrap()
+        .lines()
+        .map(String::from)
+        .collect();
+    lines.sort();
+    assert_eq!(lines, ["app/a.py python", "app/b.py python"]);
+    let params: Value =
+        serde_json::from_str(&std::fs::read_to_string(fx.record_path()).unwrap()).unwrap();
+    // No interpreter or virtualenv is configured: pyright finds its own.
+    assert!(params["initializationOptions"].is_null());
+    let root = params["rootUri"].as_str().unwrap();
+    assert!(root.ends_with("/project/"), "{root}");
+}
+
+#[test]
+fn pyright_answers_upgrade_python_edges_and_unanswered_calls_stay_heuristic() {
+    let src = "class Store:\n    def __init__(self):\n        pass\n\n    def save(self):\n        pass\n\ndef make():\n    pass\n\ndef run(x):\n    s = Store()\n    s.save()\n    x.save()\n    make()\n";
+    let fx = Fixture::new(&[("a.py", src)]);
+    // pyright knows `s` is a `Store`, cannot infer `x`, and sees `make`.
+    let script = json!({ "definitions": {
+        at("a.py", src, "Store()"): loc("a.py", 0),
+        at("a.py", src, "save()\n    x"): loc("a.py", 4),
+    }});
+
+    let a = analyze(&fx.root(), &py_resolver(&fx, script));
+
+    assert_eq!(
+        edges(&a),
+        BTreeSet::from([
+            // The class: its `__init__` is what runs.
+            (
+                "a.py::run->a.py::Store.__init__#1".into(),
+                Resolution::Lsp,
+                EdgeKind::Instantiate
+            ),
+            (
+                "a.py::run->a.py::Store.save#2".into(),
+                Resolution::Lsp,
+                EdgeKind::Call
+            ),
+            // Unanswered: `x.save()` falls to the unique-method heuristic,
+            // `make()` to the same-file scope.
+            (
+                "a.py::run->a.py::Store.save#3".into(),
+                Resolution::Heuristic,
+                EdgeKind::Call
+            ),
+            (
+                "a.py::run->a.py::make#4".into(),
+                Resolution::Heuristic,
+                EdgeKind::Call
+            ),
+        ])
+    );
+}
