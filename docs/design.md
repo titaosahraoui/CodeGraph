@@ -80,7 +80,7 @@ interface GraphData { nodes: CodeNode[]; edges: CallEdge[]; cycles: string[][]; 
 - **Edge kinds (Q7, Q21, Q23):** `instantiate` for `Foo()` / `new Foo` / `Foo::new`-style construction (target = constructor, else the class/struct node). `render` for JSX elements resolving to in-repo components. `dispatch` for trait/interface method calls: edge goes to the declaration; if ≤5 implementations (`textDocument/implementation`), add a `dispatch` edge to each.
 - **Externals (Q2):** dropped by default; optionally kept as `external` nodes grouped by module behind a UI toggle (off). Macros ignored in v1.
 - **Module nodes (Q22):** every file with top-level calls gets a synthetic `relpath::<module>` node of kind `module`.
-- **Cycles (Q9):** `cycles` = Tarjan SCCs (size > 1 or self-loop). Back-edges (DFS from entry points) are marked `isBackEdge` so traversal stops and ELK layout stays left-to-right.
+- **Cycles (Q9):** `cycles` = Tarjan SCCs (size > 1 or self-loop). Back-edges (DFS from entry points) are marked `isBackEdge` so ELK layout stays left-to-right; a workflow re-marks them by a DFS from its own root, so one started inside a cycle still reaches the whole cycle and what it leads to.
 
 ---
 
