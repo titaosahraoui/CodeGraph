@@ -1,0 +1,81 @@
+import { describe, expect, it } from "vitest";
+import {
+  back,
+  breadcrumbs,
+  canBack,
+  canForward,
+  currentView,
+  forward,
+  initialHistory,
+  push,
+  toggleExpanded,
+  type View,
+} from "./history";
+
+const file = (path: string): View => ({ kind: "file", path });
+
+describe("history", () => {
+  it("starts at the overview with nothing to go back or forward to", () => {
+    const h = initialHistory();
+    expect(currentView(h)).toEqual({ kind: "overview", expanded: [] });
+    expect([canBack(h), canForward(h)]).toEqual([false, false]);
+  });
+
+  it("goes back and forward over pushed views", () => {
+    let h = push(initialHistory(), { kind: "folder", path: "src" });
+    h = push(h, file("src/a.ts"));
+    expect(currentView(h)).toEqual(file("src/a.ts"));
+    h = back(h);
+    expect(currentView(h)).toEqual({ kind: "folder", path: "src" });
+    expect(canForward(h)).toBe(true);
+    expect(currentView(forward(h))).toEqual(file("src/a.ts"));
+  });
+
+  it("drops the forward history when a new view is pushed after going back", () => {
+    let h = push(push(initialHistory(), file("a.ts")), file("b.ts"));
+    h = push(back(h), file("c.ts"));
+    expect(h.entries.map((v) => (v.kind === "file" ? v.path : v.kind))).toEqual(["overview", "a.ts", "c.ts"]);
+    expect(canForward(h)).toBe(false);
+  });
+
+  it("ignores pushing the view already shown, and back/forward at the ends", () => {
+    const h = push(initialHistory(), file("a.ts"));
+    expect(push(h, file("a.ts"))).toBe(h);
+    expect(back(back(h)).index).toBe(0);
+    expect(forward(h)).toBe(h);
+  });
+
+  it("expands and collapses in place without adding a step", () => {
+    let h = toggleExpanded(initialHistory(), "dir:a");
+    h = toggleExpanded(h, "file:b.ts");
+    expect(currentView(h)).toEqual({ kind: "overview", expanded: ["dir:a", "file:b.ts"] });
+    h = toggleExpanded(h, "dir:a");
+    expect(currentView(h)).toEqual({ kind: "overview", expanded: ["file:b.ts"] });
+    expect(h.entries).toHaveLength(1);
+  });
+
+  it("does not expand outside the overview", () => {
+    const h = push(initialHistory(), file("a.ts"));
+    expect(toggleExpanded(h, "dir:a")).toBe(h);
+  });
+});
+
+describe("breadcrumbs", () => {
+  it("climbs from the overview through folders to a file and a trace", () => {
+    const crumbs = breadcrumbs({ kind: "workflow", rootId: "server/controllers/admin.controller.ts::list" });
+    expect(crumbs.map((c) => c.label)).toEqual([
+      "Overview",
+      "server/",
+      "controllers/",
+      "admin.controller.ts",
+      "trace: list()",
+    ]);
+    expect(crumbs[2].view).toEqual({ kind: "folder", path: "server/controllers" });
+    expect(crumbs[3].view).toEqual({ kind: "file", path: "server/controllers/admin.controller.ts" });
+  });
+
+  it("is just the overview for the overview and the folder chain for a folder", () => {
+    expect(breadcrumbs({ kind: "overview", expanded: ["dir:x"] }).map((c) => c.label)).toEqual(["Overview"]);
+    expect(breadcrumbs({ kind: "folder", path: "a/b" }).map((c) => c.label)).toEqual(["Overview", "a/", "b/"]);
+  });
+});

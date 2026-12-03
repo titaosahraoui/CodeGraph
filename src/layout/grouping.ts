@@ -1,6 +1,7 @@
 // Grouping: wrap flow nodes in file or class groups (ELK compound nodes).
 
 import { MarkerType, type Edge, type Node } from "@xyflow/react";
+import type { MapFlowNode } from "../map/mapElements";
 import type { CodeNode, GraphData } from "../types/graph";
 import { BACK_EDGE_COLOR, CONTAINER_KINDS, type CallFlowData, type WorkflowEdge, type WorkflowNode } from "./viewModel";
 
@@ -17,7 +18,7 @@ export interface GroupData extends Record<string, unknown> {
 export type GroupFlowNode = Node<GroupData, "group">;
 /** A collapsed group: one node standing for all its members. */
 export type SummaryFlowNode = Node<GroupData, "summary">;
-export type GroupedNode = WorkflowNode | GroupFlowNode | SummaryFlowNode;
+export type GroupedNode = WorkflowNode | GroupFlowNode | SummaryFlowNode | MapFlowNode;
 
 /** Call sites crossing a collapsed group's border, merged per neighbour. */
 export interface AggregatedData extends Record<string, unknown> {

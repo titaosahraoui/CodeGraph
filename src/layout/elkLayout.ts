@@ -14,6 +14,9 @@ export const STUB_HEIGHT = 34;
 
 export const SUMMARY_WIDTH = 220;
 export const SUMMARY_HEIGHT = 56;
+/** File and folder nodes of the structural views. */
+export const FILE_WIDTH = 210;
+export const FILE_HEIGHT = 56;
 /** Room above a group's members for its header. */
 export const GROUP_HEADER = 32;
 
@@ -21,6 +24,9 @@ const NODE_DIMENSIONS: Record<string, { width: number; height: number }> = {
   code: { width: NODE_WIDTH, height: NODE_HEIGHT },
   stub: { width: STUB_WIDTH, height: STUB_HEIGHT },
   summary: { width: SUMMARY_WIDTH, height: SUMMARY_HEIGHT },
+  file: { width: FILE_WIDTH, height: FILE_HEIGHT },
+  folder: { width: FILE_WIDTH, height: FILE_HEIGHT },
+  more: { width: STUB_WIDTH, height: STUB_HEIGHT },
 };
 
 const layoutOptions = {
@@ -49,14 +55,25 @@ export async function layoutLeftToRight<N extends Node>(nodes: N[], edges: Edge[
     if (siblings) siblings.push(n);
     else childrenOf.set(n.parentId, [n]);
   }
+  // A role (or file-view side) puts a top-level node in a fixed left-to-right column: ELK partitions.
+  const columnOf = (n: N): number | undefined => {
+    const column = (n.data as { column?: unknown } | undefined)?.column;
+    return n.parentId === undefined && typeof column === "number" ? column : undefined;
+  };
+  const partitioned = nodes.some((n) => columnOf(n) !== undefined);
   const toElk = (n: N): ElkNode => {
+    const column = columnOf(n);
+    const partition: Record<string, string> =
+      column === undefined ? {} : { "elk.partitioning.partition": String(column) };
     const children = childrenOf.get(n.id);
-    if (children) return { id: n.id, layoutOptions: groupLayoutOptions, children: children.map(toElk) };
-    return { id: n.id, ...(NODE_DIMENSIONS[n.type ?? "code"] ?? NODE_DIMENSIONS.code) };
+    if (children) {
+      return { id: n.id, layoutOptions: { ...groupLayoutOptions, ...partition }, children: children.map(toElk) };
+    }
+    return { id: n.id, layoutOptions: partition, ...(NODE_DIMENSIONS[n.type ?? "code"] ?? NODE_DIMENSIONS.code) };
   };
   const laid = await elk.layout({
     id: "root",
-    layoutOptions,
+    layoutOptions: partitioned ? { ...layoutOptions, "elk.partitioning.activate": "true" } : layoutOptions,
     children: (childrenOf.get(undefined) ?? []).map(toElk),
     edges: layoutEdges.map((e) => ({ id: e.id, sources: [e.source], targets: [e.target] })),
   });

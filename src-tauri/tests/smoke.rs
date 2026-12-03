@@ -222,3 +222,47 @@ fn open_in_editor_runs_code_from_path() {
         "only project files open"
     );
 }
+
+#[test]
+fn structural_views_round_trip_through_commands() {
+    let state = AppState::default();
+    assert!(
+        commands::get_overview(&state, &[]).is_err(),
+        "no project open yet"
+    );
+    commands::analyze_project(&state, &fixture("hello")).unwrap();
+
+    let overview = commands::get_overview(&state, &[]).unwrap();
+    assert_eq!(overview.nodes[0].id, "file:src/main.rs");
+    let json = serde_json::to_value(&overview).unwrap();
+    assert_eq!(json["nodes"][0]["kind"], "file");
+    assert_eq!(json["nodes"][0]["role"], "entry");
+
+    let file = commands::get_file_view(&state, "src/main.rs").unwrap();
+    assert!(file.nodes.iter().any(|n| n.label == "greet"));
+    assert!(
+        commands::get_folder_view(&state, "src")
+            .unwrap()
+            .nodes
+            .len()
+            == 1
+    );
+    let tree = commands::get_project_tree(&state).unwrap();
+    assert!(
+        tree.iter()
+            .any(|e| e.path == "src/main.rs" && e.is_source && e.reached)
+    );
+    assert_eq!(
+        commands::get_file_details(&state, "src/main.rs")
+            .unwrap()
+            .path,
+        "src/main.rs"
+    );
+    assert!(commands::get_file_details(&state, "nope.rs").is_err());
+    assert_eq!(
+        commands::get_folder_details(&state, "src")
+            .unwrap()
+            .file_count,
+        1
+    );
+}

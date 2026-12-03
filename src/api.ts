@@ -5,6 +5,7 @@ import { listen } from "@tauri-apps/api/event";
 import type { ExportContents } from "./export/exportGraph";
 import type { JobEvent } from "./jobs/analysisJob";
 import type { CodeNode, GraphData, InstallProgress, Language, ServerInfo } from "./types/graph";
+import type { FileDetails, FileView, FolderDetails, MapView, TreeEntry } from "./types/structure";
 
 /** Starts analyzing a folder; progress and the outcome arrive as job events. Resolves to the job id. */
 export function analyzeProject(rootPath: string): Promise<number> {
@@ -94,4 +95,32 @@ export function readSnippet(filePath: string, lineRange: [number, number]): Prom
 /** Runs `code -g file:line`; rejects with a readable message if `code` is not on PATH. */
 export function openInEditor(filePath: string, line: number): Promise<void> {
   return invoke("open_in_editor", { filePath, line });
+}
+
+/** The overview: entry files and what they directly import; `expanded` holds the node ids the user opened. */
+export function getOverview(expanded: string[]): Promise<MapView> {
+  return invoke("get_overview", { expanded });
+}
+
+/** One folder's files, the imports among them and its boundary. */
+export function getFolderView(path: string): Promise<MapView> {
+  return invoke("get_folder_view", { path });
+}
+
+/** One file's definitions, internal calls and one-hop neighbours. */
+export function getFileView(path: string): Promise<FileView> {
+  return invoke("get_file_view", { path });
+}
+
+/** Every listed file and folder of the open project, with roles. */
+export function getProjectTree(): Promise<TreeEntry[]> {
+  return invoke("get_project_tree");
+}
+
+export function getFileDetails(path: string): Promise<FileDetails> {
+  return invoke("get_file_details", { path });
+}
+
+export function getFolderDetails(path: string): Promise<FolderDetails> {
+  return invoke("get_folder_details", { path });
 }

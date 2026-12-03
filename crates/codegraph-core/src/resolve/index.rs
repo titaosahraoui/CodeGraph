@@ -1,5 +1,6 @@
 //! Lookup tables over every symbol defined in a project.
 
+use super::tsconfig::PathAliases;
 use crate::analyzers::{DefinedSymbol, ImportBinding};
 use crate::model::{Language, NodeKind};
 use crate::walk::ProjectAnalysis;
@@ -28,6 +29,8 @@ pub struct SymbolIndex {
     files_of: HashMap<ModuleKey, Vec<String>>,
     /// Type name → the traits implemented for it (`impl Trait for Type`).
     traits_of: HashMap<String, HashSet<String>>,
+    /// tsconfig/jsconfig path aliases.
+    aliases: PathAliases,
 }
 
 /// Where a file sits in its crate, and what it imports.
@@ -51,6 +54,7 @@ impl SymbolIndex {
             files: HashMap::new(),
             traits_of: HashMap::new(),
             files_of: HashMap::new(),
+            aliases: PathAliases::load(&project.root, &project.files),
         };
         for file in &project.files {
             let module = file_module(&file.file_path);
@@ -225,6 +229,10 @@ impl SymbolIndex {
     /// Whether `file` (repo-relative) was analyzed.
     pub(crate) fn has_file(&self, file: &str) -> bool {
         self.files.contains_key(file)
+    }
+
+    pub(crate) fn aliases(&self) -> &PathAliases {
+        &self.aliases
     }
 
     pub(crate) fn file_scope(&self, file: &str) -> Option<&FileScope> {

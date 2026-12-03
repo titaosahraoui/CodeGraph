@@ -10,6 +10,17 @@ import {
   type EntryFilter,
 } from "../sidebar/entryGroups";
 import type { CodeNode, EntryKind, InstallProgress, Language, ProjectSummary, ServerInfo } from "../types/graph";
+import type { TreeEntry } from "../types/structure";
+import { Explorer, type RevealRequest } from "./Explorer";
+
+export type SidebarTab = "explorer" | "entries" | "cycles" | "servers";
+
+const TABS: { id: SidebarTab; glyph: string; title: string }[] = [
+  { id: "explorer", glyph: "▤", title: "Explorer" },
+  { id: "entries", glyph: "▶", title: "Entry points & search" },
+  { id: "cycles", glyph: "↺", title: "Cycles" },
+  { id: "servers", glyph: "⚙", title: "Language servers" },
+];
 
 const SEARCH_DEBOUNCE_MS = 150;
 
@@ -48,6 +59,14 @@ interface Props {
   /** Installs are off while an analysis runs (it would restart the servers). */
   canInstall: boolean;
   onInstallServer: (language: Language) => void;
+  /** The project's files and folders for the Explorer tab. */
+  tree: TreeEntry[];
+  /** The file or folder whose view is open, or selected on the canvas. */
+  highlightPath: string | null;
+  reveal: RevealRequest | null;
+  onOpenFolderView: (path: string) => void;
+  onOpenFile: (path: string) => void;
+  onOpenInEditor: (path: string) => void;
 }
 
 function splitNodeId(id: string): [string, string] {
@@ -91,7 +110,14 @@ export function Sidebar({
   installing,
   canInstall,
   onInstallServer,
+  tree,
+  highlightPath,
+  reveal,
+  onOpenFolderView,
+  onOpenFile,
+  onOpenInEditor,
 }: Props) {
+  const [tab, setTab] = useState<SidebarTab>("explorer");
   const [filter, setFilter] = useState<EntryFilter>(DEFAULT_ENTRY_FILTER);
   // null while a search is pending.
   const [functionHits, setFunctionHits] = useState<CodeNode[] | null>(null);
@@ -150,16 +176,33 @@ export function Sidebar({
     );
   }
 
+  const missingServers = servers.filter((s) => !s.path).length;
+
   return (
     <aside className="sidebar">
+      <nav className="activity-bar" aria-label="Sidebar tabs">
+        {TABS.map(({ id, glyph, title }) => (
+          <button
+            key={id}
+            type="button"
+            className={tab === id ? "activity-tab active" : "activity-tab"}
+            title={title}
+            aria-label={title}
+            aria-pressed={tab === id}
+            onClick={() => setTab(id)}
+          >
+            {glyph}
+            {id === "servers" && missingServers > 0 && <span className="activity-badge">{missingServers}</span>}
+          </button>
+        ))}
+      </nav>
+      <div className="sidebar-body">
       <button className="open-button" onClick={onOpenFolder}>
         Open folder…
       </button>
 
       {job && <JobProgress job={job} onCancel={onCancelJob} />}
       {!job && resolution && !resolution.finished && <ResolutionProgress resolution={resolution} onCancel={onCancelJob} />}
-
-      <LanguageServers servers={servers} installing={installing} canInstall={canInstall} onInstall={onInstallServer} />
 
       <RecentProjects
         // Open while no project is, collapsed once one is.
@@ -168,6 +211,10 @@ export function Sidebar({
         open={!project}
         onOpen={onOpenRecent}
       />
+
+      {tab === "servers" && (
+        <LanguageServers servers={servers} installing={installing} canInstall={canInstall} onInstall={onInstallServer} />
+      )}
 
       {project && (
         <>
@@ -179,6 +226,19 @@ export function Sidebar({
             {project.skipped.length > 0 && ` · ${project.skipped.length} skipped`}
           </div>
 
+          {tab === "explorer" && (
+            <Explorer
+              entries={tree}
+              highlightPath={highlightPath}
+              reveal={reveal}
+              onOpenFolder={onOpenFolderView}
+              onOpenFile={onOpenFile}
+              onOpenInEditor={onOpenInEditor}
+            />
+          )}
+
+          {tab === "entries" && (
+            <>
           <input
             className="search-box"
             type="search"
@@ -241,7 +301,11 @@ export function Sidebar({
               )}
             </>
           )}
+            </>
+          )}
 
+          {tab === "cycles" && (
+            <>
           <h2>Cycles</h2>
           {!selectedId ? (
             <p className="muted">Select an entry point to inspect cycles.</p>
@@ -264,8 +328,11 @@ export function Sidebar({
               ))}
             </ul>
           )}
+            </>
+          )}
         </>
       )}
+      </div>
     </aside>
   );
 }
@@ -319,7 +386,7 @@ function LanguageServers({
   if (servers.length === 0) return null;
   const missing = servers.filter((s) => !s.path).length;
   return (
-    <details className="language-servers" open={missing > 0 || installing !== null}>
+    <details className="language-servers" open>
       <summary>
         Language servers{missing > 0 && <span className="server-missing-count"> · {missing} missing</span>}
       </summary>

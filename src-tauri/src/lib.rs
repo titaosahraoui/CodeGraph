@@ -129,6 +129,53 @@ fn get_full_graph(state: State<'_, AppState>) -> Result<GraphData, String> {
     commands::get_full_graph(&state)
 }
 
+#[tauri::command]
+fn get_overview(
+    state: State<'_, AppState>,
+    expanded: Vec<String>,
+) -> Result<codegraph_core::structure::MapView, String> {
+    commands::get_overview(&state, &expanded)
+}
+
+#[tauri::command]
+fn get_folder_view(
+    state: State<'_, AppState>,
+    path: String,
+) -> Result<codegraph_core::structure::MapView, String> {
+    commands::get_folder_view(&state, &path)
+}
+
+#[tauri::command]
+fn get_file_view(
+    state: State<'_, AppState>,
+    path: String,
+) -> Result<codegraph_core::structure::FileView, String> {
+    commands::get_file_view(&state, &path)
+}
+
+#[tauri::command]
+fn get_project_tree(
+    state: State<'_, AppState>,
+) -> Result<Vec<codegraph_core::structure::TreeEntry>, String> {
+    commands::get_project_tree(&state)
+}
+
+#[tauri::command]
+fn get_file_details(
+    state: State<'_, AppState>,
+    path: String,
+) -> Result<codegraph_core::structure::FileDetails, String> {
+    commands::get_file_details(&state, &path)
+}
+
+#[tauri::command]
+fn get_folder_details(
+    state: State<'_, AppState>,
+    path: String,
+) -> Result<codegraph_core::structure::FolderDetails, String> {
+    commands::get_folder_details(&state, &path)
+}
+
 /// Reads the file on a blocking-task thread, off the IPC thread.
 #[tauri::command]
 async fn read_snippet(
@@ -204,6 +251,12 @@ pub fn run() {
             search_nodes,
             get_workflow,
             get_full_graph,
+            get_overview,
+            get_folder_view,
+            get_file_view,
+            get_project_tree,
+            get_file_details,
+            get_folder_details,
             read_snippet,
             open_in_editor
         ])

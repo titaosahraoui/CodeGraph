@@ -550,7 +550,7 @@ fn typescript_files_open_with_the_language_id_of_their_extension() {
 }
 
 #[test]
-fn a_path_alias_import_resolves_through_the_server() {
+fn a_path_alias_import_resolves_heuristically_and_the_server_confirms_it() {
     let main = "import { helper } from '@/lib/helper';\nexport function run() { helper(); }\n";
     let fx = Fixture::new(&[
         ("src/main.ts", main),
@@ -565,8 +565,8 @@ fn a_path_alias_import_resolves_through_the_server() {
             .graph
             .edges()
             .count(),
-        0,
-        "the heuristic leaves aliases to the server"
+        1,
+        "the heuristic reads tsconfig path aliases"
     );
     let script = json!({ "definitions": {
         at("src/main.ts", main, "helper();"): loc("src/lib/helper.ts", 0),

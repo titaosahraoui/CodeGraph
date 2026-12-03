@@ -8,6 +8,7 @@ pub mod graph;
 pub mod job;
 pub mod model;
 pub mod resolve;
+pub mod structure;
 pub mod walk;
 
 pub use analyzers::default_analyzers;
@@ -30,6 +31,8 @@ pub struct Analysis {
     /// What the resolver the analysis ran with found, before any answers.
     pub resolved: Arc<Vec<ResolvedCall>>,
     pub graph: CodeGraph,
+    /// TS/JS import edges; other languages' come from `graph` per query.
+    pub imports: Arc<structure::StaticImports>,
 }
 
 impl Analysis {
@@ -43,6 +46,7 @@ impl Analysis {
             index: Arc::clone(&self.index),
             resolved: Arc::clone(&self.resolved),
             graph: CodeGraph::build(&self.project, &resolved),
+            imports: Arc::clone(&self.imports),
         }
     }
 }
@@ -102,6 +106,7 @@ fn finish_job(
     job.report(Phase::Resolving, 1, 1);
     job.check()?;
     let graph = CodeGraph::build(&project, &resolved);
+    let imports = structure::static_edges(&project, &index);
     let files = project.files.len();
     job.report(Phase::Done, files, files);
     Ok(Analysis {
@@ -109,5 +114,6 @@ fn finish_job(
         index: Arc::new(index),
         resolved: Arc::new(resolved),
         graph,
+        imports: Arc::new(imports),
     })
 }

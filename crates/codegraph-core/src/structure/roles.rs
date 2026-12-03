@@ -1,0 +1,188 @@
+//! Roles: what part a file or folder plays in the architecture, guessed from
+//! names alone. A role decides only colour and column; it never creates or
+//! hides an edge.
+
+use serde::{Deserialize, Serialize};
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum Role {
+    Entry,
+    Middleware,
+    Router,
+    Controller,
+    Registry,
+    Service,
+    Repository,
+    Model,
+    Util,
+    Page,
+    Layout,
+    Component,
+    Hook,
+    Store,
+    Api,
+    /// A source file whose name matches no role.
+    Other,
+    /// A folder whose name matches no role and whose files share none.
+    Mixed,
+}
+
+impl Role {
+    /// Left-to-right layer of the role: backend runs Entry → Middleware →
+    /// Router → Controller → Registry → Service → Repository/Model → Util,
+    /// frontend Entry → Page → Layout → Component → Hook → Store → Service/API
+    /// → Util. `None` for Other and Mixed, which the layout places itself.
+    pub fn column(self) -> Option<u8> {
+        Some(match self {
+            Role::Entry => 0,
+            Role::Middleware | Role::Page => 1,
+            Role::Router | Role::Layout => 2,
+            Role::Controller | Role::Component => 3,
+            Role::Registry | Role::Hook => 4,
+            Role::Service | Role::Store => 5,
+            Role::Repository | Role::Model | Role::Api => 6,
+            Role::Util => 7,
+            Role::Other | Role::Mixed => return None,
+        })
+    }
+}
+
+/// `(name, role)`: file-name suffixes (`admin.controller.ts`, `AdminController.ts`).
+const SUFFIXES: &[(&str, Role)] = &[
+    ("controller", Role::Controller),
+    ("service", Role::Service),
+    ("registry", Role::Registry),
+    ("router", Role::Router),
+    ("routes", Role::Router),
+    ("route", Role::Router),
+    ("middleware", Role::Middleware),
+    ("repository", Role::Repository),
+    ("repo", Role::Repository),
+    ("model", Role::Model),
+    ("entity", Role::Model),
+    ("hook", Role::Hook),
+    ("store", Role::Store),
+    ("context", Role::Store),
+    ("api", Role::Api),
+    ("utils", Role::Util),
+    ("util", Role::Util),
+    ("helpers", Role::Util),
+    ("helper", Role::Util),
+    ("page", Role::Page),
+    ("layout", Role::Layout),
+];
+
+/// Folder names, plural or singular.
+const FOLDERS: &[(&str, Role)] = &[
+    ("controllers", Role::Controller),
+    ("controller", Role::Controller),
+    ("services", Role::Service),
+    ("service", Role::Service),
+    ("registries", Role::Registry),
+    ("registry", Role::Registry),
+    ("routers", Role::Router),
+    ("router", Role::Router),
+    ("routes", Role::Router),
+    ("route", Role::Router),
+    ("middlewares", Role::Middleware),
+    ("middleware", Role::Middleware),
+    ("repositories", Role::Repository),
+    ("repository", Role::Repository),
+    ("repos", Role::Repository),
+    ("models", Role::Model),
+    ("model", Role::Model),
+    ("entities", Role::Model),
+    ("hooks", Role::Hook),
+    ("stores", Role::Store),
+    ("store", Role::Store),
+    ("contexts", Role::Store),
+    ("context", Role::Store),
+    ("state", Role::Store),
+    ("api", Role::Api),
+    ("apis", Role::Api),
+    ("utils", Role::Util),
+    ("util", Role::Util),
+    ("helpers", Role::Util),
+    ("pages", Role::Page),
+    ("page", Role::Page),
+    ("views", Role::Page),
+    ("screens", Role::Page),
+    ("layouts", Role::Layout),
+    ("layout", Role::Layout),
+    ("components", Role::Component),
+    ("component", Role::Component),
+];
+
+/// The role of the source file at `path` (repo-relative, `/` separators):
+/// from its name first, else its nearest enclosing folder with a role name.
+/// Entry files are decided by the caller (they come from the graph).
+pub fn classify_file(path: &str) -> Role {
+    let mut parts: Vec<&str> = path.split('/').collect();
+    let file = parts.pop().unwrap_or_default();
+    if let Some(role) = from_file_name(file) {
+        return role;
+    }
+    parts
+        .iter()
+        .rev()
+        .find_map(|dir| from_folder_name(dir))
+        .unwrap_or(Role::Other)
+}
+
+/// The role of a folder: its own name first, else the role all its source
+/// files (`files`, already classified) share, else [`Role::Mixed`].
+pub fn classify_folder(path: &str, files: &[Role]) -> Role {
+    let name = path.rsplit('/').next().unwrap_or(path);
+    if let Some(role) = from_folder_name(name) {
+        return role;
+    }
+    match files.split_first() {
+        Some((first, rest)) if *first != Role::Other && rest.iter().all(|r| r == first) => *first,
+        _ => Role::Mixed,
+    }
+}
+
+fn from_folder_name(name: &str) -> Option<Role> {
+    let name = name.to_lowercase();
+    FOLDERS.iter().find(|(n, _)| *n == name).map(|(_, r)| *r)
+}
+
+fn from_file_name(file: &str) -> Option<Role> {
+    let stem = file.split('.').next().unwrap_or(file);
+    let dotted: Vec<String> = file.split('.').skip(1).map(str::to_lowercase).collect();
+    // `admin.controller.ts`: a middle part names the role.
+    let inner = &dotted[..dotted.len().saturating_sub(1)];
+    for part in inner.iter().rev() {
+        if let Some((_, role)) = SUFFIXES.iter().find(|(n, _)| n == part) {
+            return Some(*role);
+        }
+    }
+    // `useAuth.ts` is a hook, `use-auth.ts` too.
+    if let Some(rest) = stem.strip_prefix("use")
+        && rest
+            .chars()
+            .next()
+            .is_some_and(|c| c.is_uppercase() || c == '-' || c == '_')
+    {
+        return Some(Role::Hook);
+    }
+    // `AdminController.ts`, `admin_service.py`, `auth-middleware.ts`.
+    let lower = stem.to_lowercase();
+    if lower.len() > 3 {
+        for (name, role) in SUFFIXES {
+            if lower.ends_with(name) && lower.len() > name.len() && name.len() >= 4 {
+                let boundary = stem.len() - name.len();
+                let before = stem[..boundary].chars().last();
+                let camel = stem[boundary..]
+                    .chars()
+                    .next()
+                    .is_some_and(char::is_uppercase);
+                if camel || matches!(before, Some('-' | '_')) {
+                    return Some(*role);
+                }
+            }
+        }
+    }
+    None
+}

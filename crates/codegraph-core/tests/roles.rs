@@ -1,0 +1,62 @@
+use codegraph_core::structure::{Role, classify_file, classify_folder};
+
+#[test]
+fn files_get_roles_from_names_then_folders() {
+    let cases = [
+        ("src/admin.controller.ts", Role::Controller),
+        ("src/AdminController.ts", Role::Controller),
+        ("src/x/admin.registry.ts", Role::Registry),
+        ("src/api/admin.routes.ts", Role::Router),
+        ("src/auth_middleware.py", Role::Middleware),
+        ("src/hooks/useAuth.ts", Role::Hook),
+        ("src/useAuth.ts", Role::Hook),
+        ("src/string.utils.ts", Role::Util),
+        ("src/pages/Home.tsx", Role::Page),
+        ("src/components/Button.tsx", Role::Component),
+        ("src/services/mail.ts", Role::Service),
+        ("src/services/index.ts", Role::Service),
+        ("src/misc/thing.ts", Role::Other),
+        ("src/user.model.ts", Role::Model),
+        // The file name beats the folder.
+        ("src/services/admin.controller.ts", Role::Controller),
+        ("src/user.ts", Role::Other),
+    ];
+    for (path, role) in cases {
+        assert_eq!(classify_file(path), role, "{path}");
+    }
+}
+
+#[test]
+fn folders_take_their_name_then_their_files_role_else_mixed() {
+    assert_eq!(
+        classify_folder("src/controllers", &[Role::Other]),
+        Role::Controller
+    );
+    assert_eq!(
+        classify_folder("src/admin", &[Role::Service, Role::Service]),
+        Role::Service
+    );
+    assert_eq!(
+        classify_folder("src/admin", &[Role::Service, Role::Router]),
+        Role::Mixed
+    );
+    assert_eq!(
+        classify_folder("src/admin", &[Role::Other, Role::Other]),
+        Role::Mixed
+    );
+    assert_eq!(classify_folder("src/admin", &[]), Role::Mixed);
+}
+
+#[test]
+fn roles_have_the_documented_columns() {
+    assert!(Role::Entry.column() < Role::Middleware.column());
+    assert!(Role::Router.column() < Role::Controller.column());
+    assert!(Role::Controller.column() < Role::Registry.column());
+    assert!(Role::Registry.column() < Role::Service.column());
+    assert!(Role::Service.column() < Role::Repository.column());
+    assert!(Role::Repository.column() < Role::Util.column());
+    assert!(Role::Page.column() < Role::Component.column());
+    assert!(Role::Component.column() < Role::Hook.column());
+    assert_eq!(Role::Other.column(), None);
+    assert_eq!(Role::Mixed.column(), None);
+}

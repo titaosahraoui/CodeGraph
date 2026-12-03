@@ -3,10 +3,12 @@
 mod heuristic;
 mod index;
 mod python;
+mod tsconfig;
 mod typescript;
 
 pub use heuristic::HeuristicResolver;
 pub use index::SymbolIndex;
+pub(crate) use typescript::{defining_file, resolve_specifier};
 
 use crate::model::Resolution;
 use crate::walk::ProjectAnalysis;
