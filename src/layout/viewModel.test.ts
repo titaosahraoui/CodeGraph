@@ -66,10 +66,30 @@ describe("edge flags and merging", () => {
   const flowEdgeFor = (call: CallEdge) => flowEdgesFor([call])[0];
 
   it("draws sequential calls solid and without badges", () => {
-    const e = flowEdgeFor(edge(A, B, 1));
+    const e = flowEdgeFor(edge(A, B, 1, { resolution: "lsp" }));
     expect(e.label).toBe("1");
     expect(e.style?.strokeDasharray).toBeUndefined();
-    expect(e.data).toEqual({ orders: [1], conditional: false, loop: false, awaited: false });
+    expect(e.data).toEqual({ orders: [1], conditional: false, loop: false, awaited: false, heuristic: false });
+  });
+
+  it("de-emphasizes heuristic edges and draws language-server edges at full strength", () => {
+    const guessed = flowEdgeFor(edge(A, B, 1, { resolution: "heuristic" }));
+    expect(guessed.data?.heuristic).toBe(true);
+    expect(guessed.style?.opacity).toBeLessThan(1);
+    const confirmed = flowEdgeFor(edge(A, B, 1, { resolution: "lsp" }));
+    expect(confirmed.style?.opacity).toBeUndefined();
+  });
+
+  it("keeps dashes on de-emphasized conditional edges", () => {
+    const e = flowEdgeFor(edge(A, B, 1, { contexts: ["conditional"], resolution: "heuristic" }));
+    expect(e.style?.strokeDasharray).toBeDefined();
+    expect(e.style?.opacity).toBeLessThan(1);
+  });
+
+  it("de-emphasizes a merged edge only when every call was resolved heuristically", () => {
+    const mixed = flowEdgesFor([edge(A, B, 1, { resolution: "heuristic" }), edge(A, B, 2, { resolution: "lsp" })])[0];
+    expect(mixed.data?.heuristic).toBe(false);
+    expect(mixed.style?.opacity).toBeUndefined();
   });
 
   it("dashes conditional calls, including ones nested in a loop", () => {

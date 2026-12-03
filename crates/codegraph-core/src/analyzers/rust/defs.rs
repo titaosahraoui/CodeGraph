@@ -1,26 +1,28 @@
 //! Definitions: functions, methods and type containers, with qualified ids.
 
-use crate::analyzers::DefinedSymbol;
+use crate::analyzers::{DefinedSymbol, TraitImpl};
 use crate::model::{CodeNode, EntryKind, Language, NodeKind};
 use std::collections::HashSet;
 use tree_sitter::Node;
 
-/// Each defined symbol, in source order, with the syntax node that defines it.
+/// Each defined symbol, in source order, with the syntax node that defines
+/// it; and every `impl Trait for Type` in the file.
 pub(super) fn collect<'t>(
     rel_path: &str,
     source: &str,
     root: Node<'t>,
-) -> Vec<(DefinedSymbol, Node<'t>)> {
+) -> (Vec<(DefinedSymbol, Node<'t>)>, Vec<TraitImpl>) {
     let mut collector = Collector {
         rel_path,
         source,
         out: Vec::new(),
         prefixes: Vec::new(),
         used_ids: HashSet::new(),
+        trait_impls: Vec::new(),
     };
     collector.items(root, &Scope::default());
     collector.link_methods_to_types();
-    collector.out
+    (collector.out, collector.trait_impls)
 }
 
 /// Where an item sits.
@@ -34,6 +36,8 @@ struct Scope {
     trait_name: Option<String>,
     /// Id of the enclosing function, for items nested in a function body.
     enclosing_fn: Option<String>,
+    /// Inline `mod` names enclosing the item, outermost first.
+    module: Vec<String>,
 }
 
 impl Scope {
@@ -45,6 +49,7 @@ impl Scope {
             owner: None,
             trait_name: None,
             enclosing_fn: self.enclosing_fn.clone(),
+            module: self.module.clone(),
         }
     }
 }
@@ -56,6 +61,7 @@ struct Collector<'s, 't> {
     /// Scope prefix each symbol in `out` was defined in (parallel to `out`).
     prefixes: Vec<Vec<String>>,
     used_ids: HashSet<String>,
+    trait_impls: Vec<TraitImpl>,
 }
 
 impl<'s, 't> Collector<'s, 't> {
@@ -150,6 +156,12 @@ impl<'s, 't> Collector<'s, 't> {
         };
         let owner = self.type_name(ty);
         let trait_name = item.child_by_field_name("trait").map(|t| self.type_name(t));
+        if let Some(t) = &trait_name {
+            self.trait_impls.push(TraitImpl {
+                type_name: owner.clone(),
+                trait_name: t.clone(),
+            });
+        }
         let segment = match &trait_name {
             Some(t) => format!("{owner}<{t}>"),
             None => owner.clone(),
@@ -163,7 +175,9 @@ impl<'s, 't> Collector<'s, 't> {
     fn module(&mut self, item: Node<'t>, scope: &Scope) {
         // `mod foo;` has no body: its items live in another file.
         if let (Some(name), Some(body)) = (self.name_of(item), item.child_by_field_name("body")) {
-            self.items(body, &scope.nested(name.to_string()));
+            let mut inner = scope.nested(name.to_string());
+            inner.module.push(name.to_string());
+            self.items(body, &inner);
         }
     }
 
@@ -240,6 +254,8 @@ impl<'s, 't> Collector<'s, 't> {
             name: name.to_string(),
             owner: scope.owner.clone(),
             trait_name: scope.trait_name.clone(),
+            module: scope.module.clone(),
+            enclosing_fn: scope.enclosing_fn.clone(),
         };
         self.out.push((symbol, item));
         self.prefixes.push(scope.prefix.clone());
