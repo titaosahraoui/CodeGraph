@@ -145,8 +145,62 @@ body,
 }
 
 .canvas {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-width: 0;
+}
+
+.toolbar {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  padding: 8px 14px;
+  background: var(--panel);
+  border-bottom: 1px solid var(--border);
+  font-size: 13px;
+}
+
+.depth-control,
+.unlimited-toggle {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.toolbar-label {
+  color: var(--muted);
+  font-size: 12px;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+}
+
+.depth-control input[type="range"] {
+  width: 130px;
+  accent-color: var(--accent);
+}
+
+.depth-value {
+  min-width: 20px;
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+  color: var(--text);
+}
+
+.unlimited-toggle {
+  cursor: pointer;
+  user-select: none;
+  color: var(--text);
+}
+
+.unlimited-toggle input {
+  accent-color: var(--accent);
+}
+
+.canvas-body {
   position: relative;
   flex: 1;
+  min-height: 0;
 }
 
 .empty-state {
@@ -188,7 +242,8 @@ body,
   box-shadow: 0 0 0 2px rgba(229, 153, 75, 0.35);
 }
 
-.flow-node.cycle-dimmed {
+.flow-node.cycle-dimmed,
+.stub-node.cycle-dimmed {
   opacity: 0.45;
 }
 
@@ -209,4 +264,30 @@ body,
   white-space: nowrap;
   font-size: 11px;
   color: var(--muted);
+}
+
+/* Size comes from STUB_WIDTH × STUB_HEIGHT in layout/elkLayout.ts. */
+.stub-node {
+  border: 1px dashed var(--accent);
+  border-radius: 999px;
+  background: var(--panel);
+  color: var(--accent);
+}
+
+.stub-node:hover {
+  background: var(--border);
+}
+
+.stub-node-button {
+  width: 100%;
+  height: 100%;
+  padding: 0 12px;
+  border: 0;
+  border-radius: inherit;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
 }

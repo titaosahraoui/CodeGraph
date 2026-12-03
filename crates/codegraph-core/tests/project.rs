@@ -74,6 +74,106 @@ fn workflow_of_unknown_root_is_none() {
 }
 
 #[test]
+fn depth_limit_truncates_with_distinct_hidden_callee_counts() {
+    use codegraph_core::Truncation;
+    let dir = project(&[(
+        "src/main.rs",
+        b"fn main() { a(); d(); }\nfn a() { b(); b(); e(); d(); }\nfn b() { c(); }\nfn c() {}\nfn d() {}\nfn e() {}\n",
+    )]);
+    let analysis = run(dir.path());
+
+    let wf0 = analysis
+        .graph
+        .workflow("src/main.rs::main", Some(0))
+        .unwrap();
+    assert_eq!(
+        wf0.nodes.iter().map(|n| n.id.as_str()).collect::<Vec<_>>(),
+        ["src/main.rs::main"]
+    );
+    assert!(wf0.edges.is_empty());
+    assert_eq!(
+        wf0.truncated,
+        [Truncation {
+            node_id: "src/main.rs::main".into(),
+            hidden_count: 2,
+        }]
+    );
+
+    let wf1 = analysis
+        .graph
+        .workflow("src/main.rs::main", Some(1))
+        .unwrap();
+    let d1_nodes: BTreeSet<&str> = wf1.nodes.iter().map(|n| n.id.as_str()).collect();
+    assert_eq!(
+        d1_nodes,
+        BTreeSet::from(["src/main.rs::main", "src/main.rs::a", "src/main.rs::d"])
+    );
+    assert_eq!(
+        wf1.truncated,
+        [Truncation {
+            node_id: "src/main.rs::a".into(),
+            hidden_count: 2,
+        }]
+    );
+
+    let wf_all = analysis.graph.workflow("src/main.rs::main", None).unwrap();
+    assert_eq!(wf_all.nodes.len(), 6);
+    assert!(wf_all.truncated.is_empty());
+}
+
+#[test]
+fn workflow_includes_ancestor_containers_and_does_not_truncate_back_edges() {
+    let dir = project(&[(
+        "src/main.rs",
+        b"trait Store { fn save(&self); }\nstruct Repo;\nimpl Repo {\n    fn new() -> Self { Self {} }\n    fn work(&self) { fn nested() {} nested(); }\n}\nfn main(r: Repo, s: &dyn Store) { r.work(); s.save(); }\nfn ping() { pong(); }\nfn pong() { ping(); }\n",
+    )]);
+    let analysis = run(dir.path());
+
+    let wf_main = analysis
+        .graph
+        .workflow("src/main.rs::main", Some(1))
+        .unwrap();
+    let nodes: BTreeSet<&str> = wf_main.nodes.iter().map(|n| n.id.as_str()).collect();
+    assert_eq!(
+        nodes,
+        BTreeSet::from([
+            "src/main.rs::main",
+            "src/main.rs::Repo.work",
+            "src/main.rs::Store.save",
+            "src/main.rs::Repo",
+            "src/main.rs::Store",
+        ])
+    );
+    assert!(!nodes.contains("src/main.rs::Repo.new"));
+    assert_eq!(wf_main.truncated.len(), 1);
+    assert_eq!(wf_main.truncated[0].node_id, "src/main.rs::Repo.work");
+    assert_eq!(wf_main.truncated[0].hidden_count, 1);
+
+    // Multi-hop parent_id chain: nested -> Repo.work -> Repo.
+    let wf_nested = analysis
+        .graph
+        .workflow("src/main.rs::Repo.work.nested", Some(0))
+        .unwrap();
+    let nested_nodes: BTreeSet<&str> = wf_nested.nodes.iter().map(|n| n.id.as_str()).collect();
+    assert_eq!(
+        nested_nodes,
+        BTreeSet::from([
+            "src/main.rs::Repo.work.nested",
+            "src/main.rs::Repo.work",
+            "src/main.rs::Repo",
+        ])
+    );
+    assert!(wf_nested.truncated.is_empty());
+
+    // A back-edge at the depth limit is never expanded, so it must not report truncation.
+    let wf_pong = analysis
+        .graph
+        .workflow("src/main.rs::pong", Some(0))
+        .unwrap();
+    assert!(wf_pong.truncated.is_empty());
+}
+
+#[test]
 fn always_skip_dirs_are_skipped_without_any_gitignore() {
     let mut files: Vec<(String, &[u8])> = vec![("src/a.rs".into(), b"fn a() {}")];
     for dir in [

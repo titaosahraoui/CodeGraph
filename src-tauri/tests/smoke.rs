@@ -69,3 +69,17 @@ fn workflow_cycles_and_back_edges_round_trip_through_commands() {
         .expect("back-edge in workflow");
     assert_eq!(back["id"], "src/main.rs::pong->src/main.rs::ping#1");
 }
+
+#[test]
+fn workflow_depth_limit_and_truncations_round_trip_through_commands() {
+    let state = AppState::default();
+    commands::analyze_project(&state, &fixture("hello"));
+    let wf = commands::get_workflow(&state, "src/main.rs::main", Some(1)).unwrap();
+    let json = serde_json::to_value(&wf).unwrap();
+    let nodes: Vec<_> = wf.nodes.iter().map(|n| n.id.as_str()).collect();
+    assert!(!nodes.contains(&"src/main.rs::shout"));
+    assert_eq!(
+        json["truncated"],
+        serde_json::json!([{ "nodeId": "src/main.rs::greet", "hiddenCount": 1 }])
+    );
+}
