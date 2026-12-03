@@ -434,3 +434,135 @@ body,
   text-align: center;
   font-variant-numeric: tabular-nums;
 }
+
+.details-panel {
+  width: 360px;
+  flex-shrink: 0;
+  padding: 12px;
+  overflow-y: auto;
+  background: var(--panel);
+  border-left: 1px solid var(--border);
+}
+
+.details-panel h2 {
+  margin: 16px 0 8px;
+  font-size: 12px;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  color: var(--muted);
+}
+
+.details-header {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.details-title {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.details-kind {
+  font-size: 11px;
+  color: var(--accent);
+}
+
+.details-label {
+  overflow-wrap: anywhere;
+  font-size: 16px;
+  font-weight: 600;
+}
+
+.details-close {
+  padding: 0 6px;
+  border: none;
+  background: transparent;
+  color: var(--muted);
+  font-size: 20px;
+  line-height: 1;
+  cursor: pointer;
+}
+
+.details-close:hover {
+  color: var(--text);
+}
+
+.details-signature {
+  display: block;
+  margin-top: 10px;
+  padding: 8px;
+  border-radius: 6px;
+  background: var(--bg);
+  font-size: 12px;
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+
+.details-location {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-top: 8px;
+  font-size: 12px;
+  color: var(--muted);
+}
+
+.details-location span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.details-error {
+  margin-top: 8px;
+  padding: 6px 8px;
+  border-radius: 6px;
+  background: #5c1f24;
+  font-size: 12px;
+}
+
+.details-muted {
+  font-size: 12px;
+  color: var(--muted);
+}
+
+.details-count {
+  margin-left: 4px;
+  color: var(--text);
+}
+
+.details-source {
+  max-height: 320px;
+  margin: 0;
+  padding: 8px 0;
+  overflow: auto;
+  border-radius: 6px;
+  background: var(--bg);
+  font-family: "Cascadia Code", Consolas, monospace;
+  font-size: 12px;
+  line-height: 1.5;
+}
+
+.source-line {
+  padding-right: 8px;
+  white-space: pre;
+}
+
+.source-line-number {
+  display: inline-block;
+  width: 3.5em;
+  margin-right: 10px;
+  padding-right: 6px;
+  color: var(--muted);
+  text-align: right;
+  user-select: none;
+}
+
+.react-flow__node.selected .flow-node {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 2px rgba(91, 156, 255, 0.35);
+}
