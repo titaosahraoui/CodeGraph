@@ -30,11 +30,14 @@ impl LanguageAnalyzer for RustAnalyzer {
             symbols: Vec::new(),
             call_sites: Vec::new(),
             imports: Vec::new(),
+            trait_impls: Vec::new(),
         };
         let Some(tree) = parser.parse(source, None) else {
             return analysis;
         };
-        for (symbol, item) in defs::collect(rel_path, source, tree.root_node()) {
+        let (definitions, trait_impls) = defs::collect(rel_path, source, tree.root_node());
+        analysis.trait_impls = trait_impls;
+        for (symbol, item) in definitions {
             if matches!(symbol.node.kind, NodeKind::Function | NodeKind::Method) {
                 calls::collect(&symbol.node.id, source, item, &mut analysis.call_sites);
             }

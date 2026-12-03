@@ -15,11 +15,15 @@ export interface CallFlowData extends Record<string, unknown> {
   loop: boolean;
   /** Some call site is awaited. */
   awaited: boolean;
+  /** Every call site was resolved by name heuristics, not a language server. */
+  heuristic: boolean;
 }
 
 export type CallFlowEdge = Edge<CallFlowData>;
 
 const DASHED = { strokeDasharray: "6 4" };
+/** Heuristic edges are guesses by name: drawn fainter than confirmed ones. */
+const FAINT = { opacity: 0.55 };
 
 /**
  * Unpositioned flow elements; `layoutLeftToRight` assigns positions.
@@ -49,14 +53,16 @@ function mergeParallelEdges(calls: CallEdge[]): CallFlowEdge[] {
       conditional: group.every((c) => c.contexts.includes("conditional")),
       loop: group.some((c) => c.contexts.includes("loop")),
       awaited: group.some((c) => c.isAwaited),
+      heuristic: group.every((c) => c.resolution === "heuristic"),
     };
+    const style = { ...(data.conditional && DASHED), ...(data.heuristic && FAINT) };
     return {
       id,
       source: group[0].source,
       target: group[0].target,
       label: edgeLabel(data),
       data,
-      ...(data.conditional && { style: DASHED }),
+      ...(Object.keys(style).length > 0 && { style }),
     };
   });
 }
