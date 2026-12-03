@@ -1,5 +1,6 @@
 //! The project call graph and its queries.
 
+mod cycles;
 mod workflow;
 
 use crate::model::{CallEdge, CodeNode, GraphData};
@@ -11,6 +12,7 @@ use std::collections::HashMap;
 pub struct CodeGraph {
     graph: DiGraph<CodeNode, CallEdge>,
     index_of: HashMap<String, NodeIndex>,
+    cycles: Vec<Vec<String>>,
 }
 
 impl CodeGraph {
@@ -44,7 +46,19 @@ impl CodeGraph {
                 },
             );
         }
-        Self { graph, index_of }
+        let mut code_graph = Self {
+            graph,
+            index_of,
+            cycles: Vec::new(),
+        };
+        let entry_seeds: Vec<NodeIndex> = code_graph
+            .entry_points()
+            .into_iter()
+            .map(|n| code_graph.index_of[&n.id])
+            .collect();
+        cycles::mark_back_edges(&mut code_graph.graph, entry_seeds);
+        code_graph.cycles = cycles::find_cycles(&code_graph.graph);
+        code_graph
     }
 
     pub fn node(&self, id: &str) -> Option<&CodeNode> {
@@ -59,14 +73,26 @@ impl CodeGraph {
             .filter(|n| n.is_entry_point)
             .collect();
         entries.sort_by(|a, b| {
-            (a.language, a.entry_kind, &a.file_path, a.line_range.0).cmp(&(
-                b.language,
-                b.entry_kind,
-                &b.file_path,
-                b.line_range.0,
-            ))
+            (
+                a.language,
+                a.entry_kind,
+                &a.file_path,
+                a.line_range.0,
+                &a.id,
+            )
+                .cmp(&(
+                    b.language,
+                    b.entry_kind,
+                    &b.file_path,
+                    b.line_range.0,
+                    &b.id,
+                ))
         });
         entries
+    }
+
+    pub fn cycles(&self) -> &[Vec<String>] {
+        &self.cycles
     }
 
     /// The whole graph.
@@ -74,7 +100,7 @@ impl CodeGraph {
         GraphData {
             nodes: self.graph.node_weights().cloned().collect(),
             edges: self.graph.edge_weights().cloned().collect(),
-            cycles: Vec::new(),
+            cycles: self.cycles.clone(),
             truncated: Vec::new(),
         }
     }

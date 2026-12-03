@@ -9,6 +9,7 @@
   --muted: #8a92a3;
   --accent: #5b9cff;
   --rust: #dea584;
+  --back-edge: #e5994b;
   font-family: Inter, "Segoe UI", system-ui, sans-serif;
   font-size: 14px;
   color: var(--text);
@@ -79,13 +80,15 @@ body,
   font-size: 12px;
 }
 
-.entry-list {
+.entry-list,
+.cycle-list {
   margin: 0;
   padding: 0;
   list-style: none;
 }
 
-.entry {
+.entry,
+.cycle {
   display: grid;
   grid-template-columns: auto 1fr;
   gap: 0 8px;
@@ -100,12 +103,17 @@ body,
   cursor: pointer;
 }
 
-.entry:hover {
+.entry:hover,
+.cycle:hover {
   background: #252a33;
 }
 
 .entry.selected {
   border-color: var(--accent);
+}
+
+.cycle.selected {
+  border-color: var(--back-edge);
 }
 
 .entry-kind {
@@ -115,10 +123,23 @@ body,
   color: var(--accent);
 }
 
-.entry-file {
+.cycle-badge {
+  grid-row: span 2;
+  align-self: center;
+  font-size: 13px;
+  color: var(--back-edge);
+}
+
+.entry-file,
+.cycle-label,
+.cycle-meta {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+.entry-file,
+.cycle-meta {
   font-size: 11px;
   color: var(--muted);
 }
@@ -159,6 +180,16 @@ body,
 .flow-node.entry-point {
   border-color: var(--accent);
   border-left-color: var(--accent);
+}
+
+.flow-node.cycle-focused {
+  border-color: var(--back-edge);
+  border-left-color: var(--back-edge);
+  box-shadow: 0 0 0 2px rgba(229, 153, 75, 0.35);
+}
+
+.flow-node.cycle-dimmed {
+  opacity: 0.45;
 }
 
 .entry-marker {

@@ -3,8 +3,10 @@
 use codegraph_app_lib::commands::{self, AppState};
 use std::path::Path;
 
-fn fixture() -> &'static Path {
-    Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/tests/fixtures/hello"))
+fn fixture(name: &str) -> std::path::PathBuf {
+    Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("tests/fixtures")
+        .join(name)
 }
 
 #[test]
@@ -15,7 +17,7 @@ fn analyze_then_follow_main_through_the_command_layer() {
         "no project open yet"
     );
 
-    let summary = commands::analyze_project(&state, fixture());
+    let summary = commands::analyze_project(&state, &fixture("hello"));
     assert_eq!(summary.file_count, 1);
     assert!(summary.skipped.is_empty());
     let entries: Vec<_> = summary.entry_points.iter().map(|n| n.id.as_str()).collect();
@@ -41,10 +43,29 @@ fn analyze_then_follow_main_through_the_command_layer() {
 #[test]
 fn summary_serializes_camel_case_for_the_front_end() {
     let state = AppState::default();
-    let summary = commands::analyze_project(&state, fixture());
+    let summary = commands::analyze_project(&state, &fixture("hello"));
     let json = serde_json::to_value(&summary).unwrap();
     assert_eq!(json["fileCount"], 1);
     assert!(json["rootPath"].as_str().unwrap().ends_with("hello"));
     assert_eq!(json["entryPoints"][0]["entryKind"], "main");
     assert_eq!(json["skipped"], serde_json::json!([]));
+}
+
+#[test]
+fn workflow_cycles_and_back_edges_round_trip_through_commands() {
+    let state = AppState::default();
+    commands::analyze_project(&state, &fixture("cycles"));
+    let wf = commands::get_workflow(&state, "src/main.rs::main", None).unwrap();
+    let json = serde_json::to_value(&wf).unwrap();
+    assert_eq!(
+        json["cycles"],
+        serde_json::json!([["src/main.rs::ping", "src/main.rs::pong"]])
+    );
+    let back = json["edges"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|e| e["isBackEdge"] == true)
+        .expect("back-edge in workflow");
+    assert_eq!(back["id"], "src/main.rs::pong->src/main.rs::ping#1");
 }

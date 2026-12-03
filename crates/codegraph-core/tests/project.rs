@@ -330,6 +330,112 @@ fn edges_carry_contexts_and_await_from_their_call_sites() {
     );
 }
 
+#[test]
+fn self_recursion_is_a_cycle_with_a_back_edge() {
+    let dir = project(&[("src/main.rs", b"fn main() { r(); }\nfn r() { r(); }\n")]);
+    let analysis = run(dir.path());
+    let expected = vec![vec!["src/main.rs::r".to_string()]];
+    assert_eq!(analysis.graph.cycles(), expected.as_slice());
+
+    let full = analysis.graph.full();
+    assert_eq!(full.cycles, expected);
+    let back: Vec<&str> = full
+        .edges
+        .iter()
+        .filter(|e| e.is_back_edge)
+        .map(|e| e.id.as_str())
+        .collect();
+    assert_eq!(back, ["src/main.rs::r->src/main.rs::r#1"]);
+}
+
+#[test]
+fn mutual_recursion_and_seeding_order_pick_one_back_edge_per_cycle_and_sort_sccs() {
+    let dir = project(&[
+        (
+            "src/main.rs",
+            b"fn main() { z(); d(); }\nfn z() { a(); }\nfn a() { z(); }\nfn d() { e(); }\nfn e() { a(); }\n",
+        ),
+        ("src/orphan.rs", b"fn z() { a(); }\nfn a() { z(); }\n"),
+    ]);
+    let analysis = run(dir.path());
+    assert_eq!(
+        analysis.graph.cycles(),
+        [
+            vec!["src/main.rs::a".to_string(), "src/main.rs::z".to_string()],
+            vec![
+                "src/orphan.rs::a".to_string(),
+                "src/orphan.rs::z".to_string(),
+            ],
+        ]
+    );
+
+    let full = analysis.graph.full();
+    let back: BTreeSet<&str> = full
+        .edges
+        .iter()
+        .filter(|e| e.is_back_edge)
+        .map(|e| e.id.as_str())
+        .collect();
+    // From entry point `main`, `z` is entered before `a`, so `a -> z` is the back-edge (and `e -> a` is a cross-edge).
+    // In `orphan.rs` (unreached by entry points), nodes seed in id order so `a` precedes `z`, making `z -> a` the back-edge.
+    assert_eq!(
+        back,
+        BTreeSet::from([
+            "src/main.rs::a->src/main.rs::z#1",
+            "src/orphan.rs::z->src/orphan.rs::a#1",
+        ])
+    );
+}
+
+#[test]
+fn workflow_never_expands_back_edges_and_filters_cycles_to_included_nodes() {
+    let dir = project(&[
+        (
+            "src/main.rs",
+            b"fn main() { a(); }\nfn a() { b(); }\nfn b() { a(); }\n",
+        ),
+        ("src/orphan.rs", b"fn x() { x(); }\n"),
+    ]);
+    let analysis = run(dir.path());
+
+    let wf_main = analysis.graph.workflow("src/main.rs::main", None).unwrap();
+    let main_nodes: BTreeSet<&str> = wf_main.nodes.iter().map(|n| n.id.as_str()).collect();
+    assert_eq!(
+        main_nodes,
+        BTreeSet::from(["src/main.rs::main", "src/main.rs::a", "src/main.rs::b"])
+    );
+    assert!(
+        wf_main
+            .edges
+            .iter()
+            .any(|e| e.id == "src/main.rs::b->src/main.rs::a#1" && e.is_back_edge)
+    );
+    assert_eq!(
+        wf_main.cycles,
+        [vec![
+            "src/main.rs::a".to_string(),
+            "src/main.rs::b".to_string()
+        ]]
+    );
+
+    let wf_b = analysis.graph.workflow("src/main.rs::b", None).unwrap();
+    let b_nodes: Vec<&str> = wf_b.nodes.iter().map(|n| n.id.as_str()).collect();
+    assert_eq!(b_nodes, ["src/main.rs::b"]);
+    assert!(wf_b.edges.is_empty());
+    assert!(wf_b.cycles.is_empty());
+
+    let wf_depth1 = analysis
+        .graph
+        .workflow("src/main.rs::main", Some(1))
+        .unwrap();
+    let d1_nodes: BTreeSet<&str> = wf_depth1.nodes.iter().map(|n| n.id.as_str()).collect();
+    assert_eq!(
+        d1_nodes,
+        BTreeSet::from(["src/main.rs::main", "src/main.rs::a"])
+    );
+    assert!(wf_depth1.cycles.is_empty());
+}
+
 fn fixture(name: &str) -> std::path::PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("tests/fixtures")

@@ -4,10 +4,18 @@ import type { CodeFlowNode } from "../layout/viewModel";
 
 /** A function or method on the canvas. Entry points get an accent border and ▶. */
 export function FlowNode({ data }: NodeProps<CodeFlowNode>) {
-  const { node } = data;
+  const { node, focused, dimmed } = data;
+  const className = [
+    "flow-node",
+    node.isEntryPoint && "entry-point",
+    focused && "cycle-focused",
+    dimmed && "cycle-dimmed",
+  ]
+    .filter(Boolean)
+    .join(" ");
   return (
     <div
-      className={node.isEntryPoint ? "flow-node entry-point" : "flow-node"}
+      className={className}
       style={{ width: NODE_WIDTH, height: NODE_HEIGHT }}
       title={node.id}
     >
