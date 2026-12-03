@@ -1,10 +1,12 @@
 //! Language analyzer contract: one analyzer per language turns a source file
 //! into a [`FileAnalysis`] (symbols, call sites, imports).
 
+mod python;
 mod rust;
 pub(crate) mod text;
 mod typescript;
 
+pub use python::PythonAnalyzer;
 pub use rust::RustAnalyzer;
 pub use typescript::TypeScriptAnalyzer;
 
@@ -148,5 +150,9 @@ impl AnalyzerSet {
 
 /// The analyzers shipped with the engine.
 pub fn default_analyzers() -> AnalyzerSet {
-    AnalyzerSet::new(vec![Box::new(RustAnalyzer), Box::new(TypeScriptAnalyzer)])
+    AnalyzerSet::new(vec![
+        Box::new(RustAnalyzer),
+        Box::new(TypeScriptAnalyzer),
+        Box::new(PythonAnalyzer),
+    ])
 }

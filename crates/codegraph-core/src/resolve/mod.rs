@@ -2,6 +2,7 @@
 
 mod heuristic;
 mod index;
+mod python;
 mod typescript;
 
 pub use heuristic::HeuristicResolver;

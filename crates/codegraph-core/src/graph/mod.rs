@@ -3,7 +3,7 @@
 mod cycles;
 mod workflow;
 
-use crate::model::{CallEdge, CodeNode, EdgeKind, GraphData, NodeKind};
+use crate::model::{CallEdge, CodeNode, EdgeKind, GraphData, Language, NodeKind};
 use crate::resolve::ResolvedCall;
 use crate::walk::ProjectAnalysis;
 use petgraph::graph::{DiGraph, NodeIndex};
@@ -78,6 +78,12 @@ impl CodeGraph {
             // through it, is a dynamic dispatch.
             let edge_kind = if graph[to].kind == NodeKind::Struct {
                 EdgeKind::Instantiate
+            } else if site.edge_kind == EdgeKind::Instantiate
+                && graph[from].language == Language::Python
+                && !(graph[to].kind == NodeKind::Class || graph[to].label == "__init__")
+            {
+                // A capitalized name that is no class: a plain call.
+                EdgeKind::Call
             } else if call.dispatch || is_trait_method(&graph, &index_of, to) {
                 EdgeKind::Dispatch
             } else {

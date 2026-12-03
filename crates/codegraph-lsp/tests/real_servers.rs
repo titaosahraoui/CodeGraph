@@ -4,8 +4,8 @@
 
 use codegraph_core::{EdgeKind, Resolution, analyze};
 use codegraph_lsp::{
-    LspOptions, LspResolver, RUST_ANALYZER, ServerKind, Servers, TYPESCRIPT_LANGUAGE_SERVER,
-    install, locate,
+    LspOptions, LspResolver, PYRIGHT, RUST_ANALYZER, ServerKind, Servers,
+    TYPESCRIPT_LANGUAGE_SERVER, install, locate,
 };
 use std::collections::BTreeSet;
 use std::path::Path;
@@ -209,5 +209,90 @@ fn typescript_language_server_resolves_aliases_jsx_and_constructors() {
             .iter()
             .any(|(id, ..)| id == "src/App.tsx::App->src/App.tsx::App"),
         "the local setter is no call to App: {edges:#?}"
+    );
+}
+
+const PY_SERVICE: &str = r#"class Store:
+    def __init__(self):
+        self.rows = []
+
+    def size(self):
+        return len(self.rows)
+
+def make_store():
+    return Store()
+"#;
+
+const PY_MAIN: &str = r#"from service import make_store
+
+def report(thing):
+    return thing.size()
+
+def main():
+    store = make_store()
+    store.size()
+    report(store)
+
+if __name__ == "__main__":
+    main()
+"#;
+
+#[test]
+#[ignore = "needs pyright (installs it with npm if missing)"]
+fn pyright_resolves_inferred_receivers_and_leaves_duck_typing_heuristic() {
+    let dir = TempDir::new().unwrap();
+    write_files(
+        dir.path(),
+        &[("service.py", PY_SERVICE), ("main.py", PY_MAIN)],
+    );
+    let resolver = LspResolver::new(dir.path(), false, server(&PYRIGHT), LspOptions::default());
+
+    let a = analyze(dir.path(), &resolver);
+    resolver.shutdown();
+
+    let edges = edge_set(&a);
+    let edge = |from: &str, to: &str, resolution, kind| (format!("{from}->{to}"), resolution, kind);
+    for expected in [
+        edge(
+            "main.py::<module>",
+            "main.py::main",
+            Resolution::Lsp,
+            EdgeKind::Call,
+        ),
+        edge(
+            "main.py::main",
+            "service.py::make_store",
+            Resolution::Lsp,
+            EdgeKind::Call,
+        ),
+        // `store` is inferred from `make_store()`'s return type.
+        edge(
+            "main.py::main",
+            "service.py::Store.size",
+            Resolution::Lsp,
+            EdgeKind::Call,
+        ),
+        edge(
+            "service.py::make_store",
+            "service.py::Store.__init__",
+            Resolution::Lsp,
+            EdgeKind::Instantiate,
+        ),
+    ] {
+        assert!(
+            edges.contains(&expected),
+            "missing {expected:?} in {edges:#?}"
+        );
+    }
+    // `thing` has no annotation: pyright cannot say what it is, and the
+    // call keeps the heuristic answer (the only `size` method).
+    assert!(
+        edges.contains(&edge(
+            "main.py::report",
+            "service.py::Store.size",
+            Resolution::Heuristic,
+            EdgeKind::Call,
+        )),
+        "{edges:#?}"
     );
 }

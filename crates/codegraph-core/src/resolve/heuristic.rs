@@ -17,6 +17,7 @@ impl CallResolver for HeuristicResolver {
         for (file_idx, file) in project.files.iter().enumerate() {
             let resolve = match file.language {
                 Language::Typescript => super::typescript::resolve_site,
+                Language::Python => super::python::resolve_site,
                 _ => resolve_site,
             };
             for (site_idx, site) in file.call_sites.iter().enumerate() {

@@ -163,12 +163,15 @@ impl SymbolIndex {
         }
     }
 
-    /// What `new` on `target` runs: a class's constructor when it has one,
-    /// else the class (or whatever else `target` is).
+    /// What `new` on `target` runs: a class's constructor (`__init__` in
+    /// Python) when it has one, else the class (or whatever else `target` is).
     pub fn instantiated<'a>(&'a self, target: &'a DefinedSymbol) -> &'a DefinedSymbol {
         if target.node.kind == NodeKind::Class {
-            self.member(&target.node.id, "constructor")
-                .unwrap_or(target)
+            let constructor = match target.node.language {
+                Language::Python => "__init__",
+                _ => "constructor",
+            };
+            self.member(&target.node.id, constructor).unwrap_or(target)
         } else {
             target
         }
