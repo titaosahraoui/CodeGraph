@@ -1,7 +1,7 @@
 //! Downstream workflow subgraph from a chosen root.
 
-use super::CodeGraph;
-use crate::model::{GraphData, Truncation};
+use super::{CodeGraph, cycles};
+use crate::model::{CallEdge, GraphData, Truncation};
 use petgraph::Direction;
 use petgraph::graph::NodeIndex;
 use petgraph::visit::EdgeRef;
@@ -9,7 +9,9 @@ use std::collections::{HashSet, VecDeque};
 
 impl CodeGraph {
     /// Every node reachable from `root_id` (depth 0) within `max_depth` hops
-    /// (`None` = unlimited), with the edges between them. `None` if the root
+    /// (`None` = unlimited), with the edges between them. Back-edges are
+    /// re-marked by a DFS from the root, so a workflow started inside a cycle
+    /// still reaches the whole cycle and what it leads to. `None` if the root
     /// is unknown.
     pub fn workflow(&self, root_id: &str, max_depth: Option<usize>) -> Option<GraphData> {
         let root = *self.index_of.get(root_id)?;
@@ -23,9 +25,6 @@ impl CodeGraph {
                 continue;
             }
             for edge in self.graph.edges_directed(node, Direction::Outgoing) {
-                if edge.weight().is_back_edge {
-                    continue;
-                }
                 let next = edge.target();
                 if included.insert(next) {
                     order.push(next);
@@ -48,18 +47,34 @@ impl CodeGraph {
             .cloned()
             .collect();
 
-        let edges = self
-            .graph
-            .edge_references()
-            .filter(|e| included.contains(&e.source()) && included.contains(&e.target()))
-            .map(|e| e.weight().clone())
-            .collect();
         Some(GraphData {
             nodes: order.iter().map(|&i| self.graph[i].clone()).collect(),
-            edges,
+            edges: self.edges_from(root, &included),
             cycles,
             truncated,
         })
+    }
+
+    /// The edges among `included`, back-edges marked as seen from `root`.
+    fn edges_from(&self, root: NodeIndex, included: &HashSet<NodeIndex>) -> Vec<CallEdge> {
+        // `filter_map` keeps node order, so the root's new index is its rank.
+        let root_in_sub = NodeIndex::new(
+            self.graph
+                .node_indices()
+                .filter(|i| included.contains(i) && *i < root)
+                .count(),
+        );
+        let mut sub = self.graph.filter_map(
+            |i, node| included.contains(&i).then(|| node.clone()),
+            |_, edge| {
+                Some(CallEdge {
+                    is_back_edge: false,
+                    ..edge.clone()
+                })
+            },
+        );
+        cycles::mark_back_edges(&mut sub, vec![root_in_sub]);
+        sub.edge_weights().cloned().collect()
     }
 
     fn add_ancestors(&self, order: &mut Vec<NodeIndex>, included: &mut HashSet<NodeIndex>) {
@@ -89,7 +104,7 @@ impl CodeGraph {
                 let hidden: HashSet<NodeIndex> = self
                     .graph
                     .edges_directed(node, Direction::Outgoing)
-                    .filter(|e| !e.weight().is_back_edge && !included.contains(&e.target()))
+                    .filter(|e| !included.contains(&e.target()))
                     .map(|e| e.target())
                     .collect();
                 (!hidden.is_empty()).then(|| Truncation {

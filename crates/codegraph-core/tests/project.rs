@@ -165,11 +165,14 @@ fn workflow_includes_ancestor_containers_and_does_not_truncate_back_edges() {
     );
     assert!(wf_nested.truncated.is_empty());
 
-    // A back-edge at the depth limit is never expanded, so it must not report truncation.
+    // At the depth limit, the edge closing the cycle back into the root hides
+    // nothing, so it must not report truncation.
     let wf_pong = analysis
         .graph
-        .workflow("src/main.rs::pong", Some(0))
+        .workflow("src/main.rs::pong", Some(1))
         .unwrap();
+    let pong_nodes: Vec<&str> = wf_pong.nodes.iter().map(|n| n.id.as_str()).collect();
+    assert_eq!(pong_nodes, ["src/main.rs::pong", "src/main.rs::ping"]);
     assert!(wf_pong.truncated.is_empty());
 }
 
@@ -488,11 +491,11 @@ fn mutual_recursion_and_seeding_order_pick_one_back_edge_per_cycle_and_sort_sccs
 }
 
 #[test]
-fn workflow_never_expands_back_edges_and_filters_cycles_to_included_nodes() {
+fn workflow_follows_cycles_from_any_root_and_marks_back_edges_from_that_root() {
     let dir = project(&[
         (
             "src/main.rs",
-            b"fn main() { a(); }\nfn a() { b(); }\nfn b() { a(); }\n",
+            b"fn main() { a(); }\nfn a() { b(); c(); }\nfn b() { a(); }\nfn c() {}\n",
         ),
         ("src/orphan.rs", b"fn x() { x(); }\n"),
     ]);
@@ -502,7 +505,12 @@ fn workflow_never_expands_back_edges_and_filters_cycles_to_included_nodes() {
     let main_nodes: BTreeSet<&str> = wf_main.nodes.iter().map(|n| n.id.as_str()).collect();
     assert_eq!(
         main_nodes,
-        BTreeSet::from(["src/main.rs::main", "src/main.rs::a", "src/main.rs::b"])
+        BTreeSet::from([
+            "src/main.rs::main",
+            "src/main.rs::a",
+            "src/main.rs::b",
+            "src/main.rs::c"
+        ])
     );
     assert!(
         wf_main
@@ -518,11 +526,34 @@ fn workflow_never_expands_back_edges_and_filters_cycles_to_included_nodes() {
         ]]
     );
 
+    // Started inside the cycle, the workflow still reaches everything `b`
+    // leads to, and the edge that closes the cycle is the one back into `b`.
     let wf_b = analysis.graph.workflow("src/main.rs::b", None).unwrap();
     let b_nodes: Vec<&str> = wf_b.nodes.iter().map(|n| n.id.as_str()).collect();
-    assert_eq!(b_nodes, ["src/main.rs::b"]);
-    assert!(wf_b.edges.is_empty());
-    assert!(wf_b.cycles.is_empty());
+    assert_eq!(
+        b_nodes,
+        ["src/main.rs::b", "src/main.rs::a", "src/main.rs::c"]
+    );
+    let edges: BTreeSet<(&str, bool)> = wf_b
+        .edges
+        .iter()
+        .map(|e| (e.id.as_str(), e.is_back_edge))
+        .collect();
+    assert_eq!(
+        edges,
+        BTreeSet::from([
+            ("src/main.rs::b->src/main.rs::a#1", false),
+            ("src/main.rs::a->src/main.rs::b#1", true),
+            ("src/main.rs::a->src/main.rs::c#2", false),
+        ])
+    );
+    assert_eq!(
+        wf_b.cycles,
+        [vec![
+            "src/main.rs::a".to_string(),
+            "src/main.rs::b".to_string()
+        ]]
+    );
 
     let wf_depth1 = analysis
         .graph
