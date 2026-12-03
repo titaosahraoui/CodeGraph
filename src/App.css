@@ -291,3 +291,52 @@ body,
   font-weight: 600;
   cursor: pointer;
 }
+
+.search-box,
+.filters select {
+  width: 100%;
+  margin-top: 12px;
+  padding: 6px 8px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--bg);
+  color: inherit;
+  font: inherit;
+}
+
+.filters {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.filters select {
+  flex: 1;
+  margin-top: 8px;
+}
+
+.filters .toggle {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  margin-top: 8px;
+  font-size: 12px;
+  white-space: nowrap;
+}
+
+.sidebar h3 {
+  margin: 10px 0 4px;
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.sidebar h4 {
+  margin: 6px 0 2px;
+  font-size: 11px;
+  font-weight: 500;
+  color: var(--muted);
+}
+
+.sidebar h4 .count {
+  opacity: 0.7;
+}

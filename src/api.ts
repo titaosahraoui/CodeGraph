@@ -14,3 +14,8 @@ export function listEntryPoints(): Promise<CodeNode[]> {
 export function getWorkflow(rootId: string, maxDepth?: number): Promise<GraphData> {
   return invoke("get_workflow", { rootId, maxDepth: maxDepth ?? null });
 }
+
+/** Functions and methods matching `query`, exact label matches first. */
+export function searchNodes(query: string, limit?: number): Promise<CodeNode[]> {
+  return invoke("search_nodes", { query, limit: limit ?? null });
+}

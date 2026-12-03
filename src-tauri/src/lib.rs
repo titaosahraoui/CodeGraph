@@ -31,6 +31,15 @@ fn list_entry_points(state: State<'_, AppState>) -> Result<Vec<CodeNode>, String
 }
 
 #[tauri::command]
+fn search_nodes(
+    state: State<'_, AppState>,
+    query: String,
+    limit: Option<usize>,
+) -> Result<Vec<CodeNode>, String> {
+    commands::search_nodes(&state, &query, limit)
+}
+
+#[tauri::command]
 fn get_workflow(
     state: State<'_, AppState>,
     root_id: String,
@@ -47,6 +56,7 @@ pub fn run() {
         .invoke_handler(tauri::generate_handler![
             analyze_project,
             list_entry_points,
+            search_nodes,
             get_workflow
         ])
         .run(tauri::generate_context!())
