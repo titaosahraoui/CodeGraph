@@ -29,7 +29,17 @@ pub struct Analysis {
 /// Analyzes the project at `root` with the default analyzers, resolving
 /// calls with `resolver`.
 pub fn analyze(root: &Path, resolver: &dyn CallResolver) -> Analysis {
-    finish(walk::analyze_files(root, &default_analyzers()), resolver)
+    let never = CancelToken::default();
+    let quiet = JobControl {
+        cancel: &never,
+        progress: &|_| {},
+    };
+    finish_job(
+        walk::analyze_files(root, &default_analyzers()),
+        resolver,
+        &quiet,
+    )
+    .expect("a job that is never cancelled finishes")
 }
 
 /// [`analyze`] as a job: reports progress through every [`Phase`], stops
@@ -78,15 +88,4 @@ fn finish_job(
         index,
         graph,
     })
-}
-
-fn finish(project: ProjectAnalysis, resolver: &dyn CallResolver) -> Analysis {
-    let index = SymbolIndex::build(&project);
-    let resolved = resolver.resolve(&project, &index);
-    let graph = CodeGraph::build(&project, &resolved);
-    Analysis {
-        project,
-        index,
-        graph,
-    }
 }

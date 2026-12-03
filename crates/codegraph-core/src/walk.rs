@@ -85,7 +85,10 @@ pub fn analyze_files_job(
         let file_path = rel_path(root, &path);
         // Read the time before the contents: a write in between is caught next time.
         let time = std::fs::metadata(&path).and_then(|m| m.modified()).ok();
-        match (time, previous.and_then(|p| p.unchanged(&file_path, time))) {
+        match (
+            time,
+            previous.and_then(|p| p.earlier_result_if_unchanged(&file_path, time)),
+        ) {
             (Some(_), Some(earlier)) => results.push(earlier),
             _ => paths.push(path),
         }
@@ -135,7 +138,7 @@ pub fn analyze_files_job(
 
 impl ProjectAnalysis {
     /// The earlier result for `file_path`, if it was read at modified time `time`.
-    fn unchanged(
+    fn earlier_result_if_unchanged(
         &self,
         file_path: &str,
         time: Option<SystemTime>,
@@ -205,17 +208,20 @@ fn collect_source_files(
                 && ALWAYS_SKIP.iter().any(|skip| entry.file_name() == *skip))
         })
         .build()
-        .filter_map(Result::ok)
-        .filter(|entry| entry.file_type().is_some_and(|t| t.is_file()))
-        .map(|entry| entry.into_path())
-        .filter(|path| {
-            path.extension()
-                .and_then(|e| e.to_str())
-                .is_some_and(|e| extensions.contains(&e))
-        });
-    for path in walker {
+        .filter_map(Result::ok);
+    for entry in walker {
+        // Checked for every entry, so a tree of non-source files stops too.
         job.check()?;
-        paths.push(path);
+        let is_source = entry.file_type().is_some_and(|t| t.is_file())
+            && entry
+                .path()
+                .extension()
+                .and_then(|e| e.to_str())
+                .is_some_and(|e| extensions.contains(&e));
+        if !is_source {
+            continue;
+        }
+        paths.push(entry.into_path());
         if paths.len() % WALK_REPORT_EVERY == 0 {
             job.report(Phase::Walking, paths.len(), paths.len());
         }

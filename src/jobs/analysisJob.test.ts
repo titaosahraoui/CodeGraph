@@ -39,6 +39,17 @@ describe("jobReducer", () => {
     expect(state).toMatchObject({ phase: "indexing", result: null });
   });
 
+  it("never moves backwards within a phase when parallel reports arrive out of order", () => {
+    const state = apply([{ type: "start", kind: "open" }, { type: "started", jobId: 1 }, progress(1, "parsing", 6, 9), progress(1, "parsing", 5, 9)]);
+    expect(state).toMatchObject({ phase: "parsing", done: 6 });
+  });
+
+  it("ignores edge batches, which only matter once a language server resolves edges", () => {
+    const before = apply([{ type: "start", kind: "open" }, { type: "started", jobId: 1 }, progress(1, "resolving", 0, 1)]);
+    const after = jobReducer(before, { type: "event", event: { type: "edgesResolved", jobId: 1, upgraded: [], added: [], removed: [] } });
+    expect(after).toEqual(before);
+  });
+
   it("records how the job ended", () => {
     const started: JobAction[] = [{ type: "start", kind: "open" }, { type: "started", jobId: 1 }];
     expect(apply([...started, snapshot(1)])?.result).toEqual({ type: "snapshot", project });

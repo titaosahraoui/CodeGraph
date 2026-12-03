@@ -1,7 +1,7 @@
 // Tracks the one analysis job the UI runs at a time, from the `analysis://*`
 // events (src-tauri/src/commands.rs, `JobEvent`).
 
-import type { ProjectSummary } from "../types/graph";
+import type { CallEdge, ProjectSummary } from "../types/graph";
 
 export type Phase = "walking" | "parsing" | "indexing" | "resolving" | "done";
 
@@ -11,6 +11,8 @@ export type JobKind = "open" | "reanalyze";
 export type JobEvent =
   | { type: "progress"; jobId: number; phase: Phase; done: number; total: number }
   | { type: "snapshot"; jobId: number; project: ProjectSummary }
+  /** Sent once language servers upgrade edges; not emitted before that work lands. */
+  | { type: "edgesResolved"; jobId: number; upgraded: CallEdge[]; added: CallEdge[]; removed: string[] }
   | { type: "error"; jobId: number; message: string }
   | { type: "cancelled"; jobId: number };
 
@@ -68,7 +70,11 @@ function applyEvent(job: ActiveJob, event: JobEvent): ActiveJob {
   if (job.result !== null) return job;
   switch (event.type) {
     case "progress":
+      // Parsing reports come from parallel workers, so they can arrive out of order.
+      if (event.phase === job.phase && event.done < job.done) return job;
       return { ...job, phase: event.phase, done: event.done, total: event.total };
+    case "edgesResolved":
+      return job;
     case "snapshot":
       return { ...job, result: { type: "snapshot", project: event.project } };
     case "error":

@@ -113,18 +113,21 @@ interface GraphData { nodes: CodeNode[]; edges: CallEdge[]; cycles: string[][]; 
 
 | Command / event | Purpose |
 |---|---|
-| `analyze_project(rootPath, trusted) -> JobId` | Starts analysis in `spawn_blocking` (walk + rayon parse), then LSP resolution |
+| `analyze_project(rootPath, trusted) -> JobId` | Starts analysis in `spawn_blocking` (walk + rayon parse), then LSP resolution; returns at once. One job at a time: starting one cancels the running one. On success the project replaces the open one |
 | event `analysis://progress` | `{ jobId, phase: walking\|parsing\|indexing\|resolving\|done, done, total }` |
-| event `analysis://snapshot` | Initial graph summary: entry points + stats, heuristic edges available |
+| event `analysis://snapshot` | `{ jobId, project }`: entry points + stats (`fileCount`, `nodeCount`, `edgeCount`, `heuristicEdgeCount`), heuristic edges available |
 | event `analysis://edges-resolved` | Batches of upgraded/added/removed edges as LSP answers arrive |
-| `cancel_analysis(jobId)` | Cancel the job |
+| event `analysis://error` | `{ jobId, message }`: unreadable folder or failed analysis; the open project stays |
+| event `analysis://cancelled` | `{ jobId }`. A job ends with exactly one of snapshot, error, cancelled |
+| `cancel_analysis(jobId)` | Cancel the job (checked per walked entry, per parsed file and between phases) |
 | `list_entry_points() -> CodeNode[]` | From managed state |
 | `search_nodes(query, limit?) -> CodeNode[]` | "Use any function as root": functions/methods, exact label matches first, then prefix, then substring (default limit 50) |
 | `get_workflow(rootId, maxDepth?) -> GraphData` | Downstream subgraph from cached petgraph |
 | `get_full_graph() -> GraphData` | Full graph (UI collapses by file above ~1,500 nodes) |
 | `read_snippet(filePath, lineRange) -> string` | Details panel |
 | `open_in_editor(filePath, line)` | `code -g file:line` |
-| `reanalyze()` | Re-parse files whose mtime changed (Q27) |
+| `reanalyze() -> JobId` | Re-parse files whose mtime changed (Q27), as a job with the same events |
+| `list_recent_projects() -> string[]` | Project roots opened before, most recent first (`recent-projects.json` in app data, 10 kept) |
 
 The graph lives in Tauri managed state; only subgraphs cross IPC.
 

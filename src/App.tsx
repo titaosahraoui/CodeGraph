@@ -146,7 +146,9 @@ export default function App() {
     const request = ++latestRequest.current;
     try {
       const graph = view.rootId === undefined ? await getFullGraph() : await getWorkflow(view.rootId, effectiveDepth);
-      if (request === latestRequest.current) setView({ graph, rootId: view.rootId });
+      if (request !== latestRequest.current) return;
+      setView({ graph, rootId: view.rootId });
+      setFocusedCycle(null);
     } catch {
       // The root is gone from the project.
       if (request !== latestRequest.current) return;

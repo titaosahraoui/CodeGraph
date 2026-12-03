@@ -149,6 +149,9 @@ pub struct Job {
 
 /// Starts a job, cancelling the one running. Only one job runs at a time.
 pub fn start_job(state: &AppState, request: JobRequest) -> Result<Job, String> {
+    // Under the jobs lock: an open job finishing meanwhile cannot slip in
+    // between reading the project and starting to re-analyze it.
+    let mut jobs = lock(&state.jobs);
     let work = match request {
         JobRequest::Open(root) => Work::Open(root),
         JobRequest::Reanalyze => Work::Reanalyze(
@@ -157,7 +160,6 @@ pub fn start_job(state: &AppState, request: JobRequest) -> Result<Job, String> {
                 .ok_or_else(|| "no project is open".to_string())?,
         ),
     };
-    let mut jobs = lock(&state.jobs);
     if let Some((_, running)) = jobs.running.take() {
         running.cancel();
     }
@@ -218,22 +220,21 @@ impl Job {
                 jobs.running = None;
             }
             match result {
-                Ok(Ok(_)) if !still_running || self.cancel.is_cancelled() => {
-                    Err(AnalyzeError::Cancelled.to_string())
-                }
+                Ok(Ok(_)) if !still_running || self.cancel.is_cancelled() => Outcome::Cancelled,
                 Ok(Ok(analysis)) => {
                     let summary = ProjectSummary::of(&analysis);
                     // Under the jobs lock, so no newer job can finish first.
                     *lock(&state.analysis) = Some(Arc::new(analysis));
-                    Ok(summary)
+                    Outcome::Opened(summary)
                 }
-                Ok(Err(e)) => Err(e.to_string()),
-                Err(_) => Err("analysis failed unexpectedly".to_string()),
+                Ok(Err(AnalyzeError::Cancelled)) => Outcome::Cancelled,
+                Ok(Err(e)) => Outcome::Failed(e.to_string()),
+                Err(_) => Outcome::Failed("analysis failed unexpectedly".to_string()),
             }
         };
 
-        match &outcome {
-            Ok(summary) => {
+        match outcome {
+            Outcome::Opened(summary) => {
                 if let (Work::Open(_), Some(file)) = (&self.work, &state.recents_file) {
                     // A list that cannot be saved is not worth failing the job over.
                     let _ = recent::record(file, &summary.root_path);
@@ -242,15 +243,28 @@ impl Job {
                     job_id,
                     project: summary.clone(),
                 });
+                Ok(summary)
             }
-            Err(_) if self.cancel.is_cancelled() => emit(JobEvent::Cancelled { job_id }),
-            Err(message) => emit(JobEvent::Error {
-                job_id,
-                message: message.clone(),
-            }),
+            Outcome::Cancelled => {
+                emit(JobEvent::Cancelled { job_id });
+                Err(AnalyzeError::Cancelled.to_string())
+            }
+            Outcome::Failed(message) => {
+                emit(JobEvent::Error {
+                    job_id,
+                    message: message.clone(),
+                });
+                Err(message)
+            }
         }
-        outcome
     }
+}
+
+/// How a job ended.
+enum Outcome {
+    Opened(ProjectSummary),
+    Cancelled,
+    Failed(String),
 }
 
 /// Analyzes the project at `root` (blocking, no events) and makes it the open project.

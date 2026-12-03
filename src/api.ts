@@ -27,6 +27,7 @@ export function listRecentProjects(): Promise<string[]> {
 const JOB_EVENTS = {
   "analysis://progress": "progress",
   "analysis://snapshot": "snapshot",
+  "analysis://edges-resolved": "edgesResolved",
   "analysis://error": "error",
   "analysis://cancelled": "cancelled",
 } as const;
