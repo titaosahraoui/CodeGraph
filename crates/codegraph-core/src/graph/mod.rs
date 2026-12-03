@@ -195,6 +195,10 @@ impl CodeGraph {
         self.graph.node_count()
     }
 
+    pub fn nodes(&self) -> impl Iterator<Item = &CodeNode> {
+        self.graph.node_weights()
+    }
+
     pub fn edges(&self) -> impl Iterator<Item = &CallEdge> {
         self.graph.edge_weights()
     }

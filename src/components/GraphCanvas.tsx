@@ -15,11 +15,22 @@ import type { Theme } from "../theme/theme";
 import { BackEdge } from "./BackEdge";
 import { FlowNode } from "./FlowNode";
 import { GroupNode } from "./GroupNode";
+import { ImportEdge } from "./ImportEdge";
+import { FileNode, FolderNode, MoreNode } from "./MapNodes";
 import { StubNode } from "./StubNode";
 import { SummaryNode } from "./SummaryNode";
+import type { MapNode } from "../types/structure";
 
-const nodeTypes = { code: FlowNode, stub: StubNode, group: GroupNode, summary: SummaryNode };
-const edgeTypes = { back: BackEdge };
+const nodeTypes = {
+  code: FlowNode,
+  stub: StubNode,
+  group: GroupNode,
+  summary: SummaryNode,
+  file: FileNode,
+  folder: FolderNode,
+  more: MoreNode,
+};
+const edgeTypes = { back: BackEdge, import: ImportEdge };
 
 /** A node to centre the viewport on; `trigger` increments per request. */
 export interface CenterRequest {
@@ -50,6 +61,12 @@ interface Props {
   /** The node shown in the details panel. */
   selectedNodeId: string | null;
   onSelectNode: (nodeId: string) => void;
+  /** A file or folder node was clicked (structural views). */
+  onSelectMap: (node: MapNode) => void;
+  /** A file or folder node was double-clicked: open its view. */
+  onOpenMap: (node: MapNode) => void;
+  /** A neighbouring file's group was double-clicked in the file view. */
+  onOpenFile: (path: string) => void;
   centerRequest: CenterRequest | null;
   /** The centre request was carried out, so it does not replay on the next remount. */
   onCentered: () => void;
@@ -120,6 +137,9 @@ export function GraphCanvas({
   onToggleGroup,
   selectedNodeId,
   onSelectNode,
+  onSelectMap,
+  onOpenMap,
+  onOpenFile,
   centerRequest,
   onCentered,
 }: Props) {
@@ -160,9 +180,15 @@ export function GraphCanvas({
       onNodeClick={(_event, node) => {
         if (node.type === "stub") onStubClick();
         else if (node.type === "code") onSelectNode(node.id);
+        else if (node.type === "file" || node.type === "folder") onSelectMap((node.data as { map: MapNode }).map);
       }}
       onNodeDoubleClick={(_event, node) => {
-        if (node.type === "group" || node.type === "summary") onToggleGroup(node.id);
+        if (node.type === "file" || node.type === "folder") onOpenMap((node.data as { map: MapNode }).map);
+        else if (node.type === "group") {
+          const { side, path } = node.data as { side?: string; path?: string };
+          if (side && path && side !== "centre") onOpenFile(path);
+          else if (!side) onToggleGroup(node.id);
+        } else if (node.type === "summary") onToggleGroup(node.id);
       }}
     >
       <CycleViewportFocus focusedCycle={focusedCycle} />

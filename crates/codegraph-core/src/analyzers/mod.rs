@@ -84,6 +84,21 @@ pub struct ImportBinding {
     pub path: Vec<String>,
 }
 
+/// One file-level dependency of a TS/JS file on a module, before it is
+/// resolved to a project file: the raw material of import edges.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct ModuleImport {
+    /// As written: `./x`, `@/services/admin`, `react`.
+    pub specifier: String,
+    /// Imported names (`default`, `*`, `a`); empty for `import './x'` and
+    /// dynamic `import('./x')`.
+    pub names: Vec<String>,
+    /// Every name is type-only (`import type`, `{ type A }`).
+    pub type_only: bool,
+    /// `import('./x')`: loaded when the code runs, not when the file loads.
+    pub lazy: bool,
+}
+
 /// `impl Trait for Type`, by bare names, even when the block is empty
 /// (all methods defaulted).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -99,6 +114,9 @@ pub struct FileAnalysis {
     pub symbols: Vec<DefinedSymbol>,
     pub call_sites: Vec<CallSite>,
     pub imports: Vec<ImportBinding>,
+    /// TS/JS: the file's dependencies on modules (static, re-exported and
+    /// dynamic), one per statement.
+    pub module_imports: Vec<ModuleImport>,
     pub trait_impls: Vec<TraitImpl>,
     /// TS/JS: the local name the file's default export refers to.
     pub default_export: Option<String>,

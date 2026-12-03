@@ -108,7 +108,7 @@ function buildTruncatedStubs(
   return { stubNodes, stubEdges };
 }
 
-function mergeParallelEdges(calls: CallEdge[]): CallFlowEdge[] {
+export function mergeParallelEdges(calls: CallEdge[]): CallFlowEdge[] {
   // Map keeps first-seen order, so edges follow the engine's order.
   const groups = new Map<string, CallEdge[]>();
   for (const call of calls) {

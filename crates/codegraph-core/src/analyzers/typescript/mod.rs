@@ -37,6 +37,7 @@ impl LanguageAnalyzer for TypeScriptAnalyzer {
             symbols: Vec::new(),
             call_sites: Vec::new(),
             imports: Vec::new(),
+            module_imports: Vec::new(),
             trait_impls: Vec::new(),
             default_export: None,
             entry_targets: Vec::new(),
@@ -62,6 +63,7 @@ impl LanguageAnalyzer for TypeScriptAnalyzer {
         analysis.entry_targets = entry_targets;
         analysis.default_export = found.default_export;
         analysis.imports = imports::collect(source, root);
+        analysis.module_imports = imports::module_imports(source, root);
         analysis
     }
 }

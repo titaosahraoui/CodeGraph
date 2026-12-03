@@ -4,7 +4,11 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useReducer, useRef, u
 import {
   analyzeProject,
   cancelAnalysis,
+  getFileView,
+  getFolderView,
   getFullGraph,
+  getOverview,
+  getProjectTree,
   getWorkflow,
   installLanguageServer,
   listLanguageServers,
@@ -19,6 +23,8 @@ import {
   setProjectTrust,
 } from "./api";
 import { DetailsPanel } from "./components/DetailsPanel";
+import type { RevealRequest } from "./components/Explorer";
+import { MapDetailsPanel, type MapSelection } from "./components/MapDetailsPanel";
 import { GraphCanvas, type CanvasExporter, type CenterRequest, type CycleFocus } from "./components/GraphCanvas";
 import { Sidebar } from "./components/Sidebar";
 import { nodeDetails } from "./details/nodeDetails";
@@ -28,8 +34,21 @@ import { resolutionReducer } from "./jobs/serverResolution";
 import { layoutLeftToRight } from "./layout/elkLayout";
 import { fullGraphGrouping, groupElements, groupIdOf, type GroupedNode, type GroupMode } from "./layout/grouping";
 import { toFlowElements } from "./layout/viewModel";
+import { MapActionsContext } from "./map/MapActions";
+import { fileViewElements, structuralElements } from "./map/mapElements";
+import {
+  breadcrumbs,
+  canBack,
+  canForward,
+  currentView,
+  initialHistory,
+  navReducer,
+  viewKey,
+  type View,
+} from "./nav/history";
 import { browserStorage, loadTheme, saveTheme, type Theme } from "./theme/theme";
 import type { CodeNode, GraphData, InstallProgress, Language, ProjectSummary, ServerInfo } from "./types/graph";
+import type { FileView, MapNode, MapView, TreeEntry } from "./types/structure";
 import "./App.css";
 
 const DEFAULT_DEPTH = 5;
@@ -48,12 +67,29 @@ interface WorkflowState {
 
 const EMPTY_FLOW: WorkflowState = { nodes: [], edges: [], cycles: [] };
 
+/** The overview, folder view or file view on the canvas (instead of a workflow). */
+type Structural = { kind: "overview" | "folder"; view: MapView } | { kind: "file"; view: FileView };
+
+/** A file view as graph data, for the function details panel. */
+function fileGraph(view: FileView): GraphData {
+  return { nodes: [...view.nodes, ...view.incoming, ...view.outgoing], edges: view.edges, cycles: [] };
+}
+
 export default function App() {
   const [project, setProject] = useState<ProjectSummary | null>(null);
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [depthLimit, setDepthLimit] = useState(DEFAULT_DEPTH);
   const [unlimited, setUnlimited] = useState(false);
   const [view, setView] = useState<GraphView | null>(null);
+  const [history, dispatchNav] = useReducer(navReducer, undefined, () => initialHistory());
+  const current = currentView(history);
+  const currentKey = viewKey(current);
+  const [structural, setStructural] = useState<Structural | null>(null);
+  const [tree, setTree] = useState<TreeEntry[]>([]);
+  const [mapPanel, setMapPanel] = useState<MapSelection | null>(null);
+  const [reveal, setReveal] = useState<RevealRequest | null>(null);
+  // Bumped when the open project's analysis changed under the view.
+  const [reloadTick, setReloadTick] = useState(0);
   const [groupMode, setGroupMode] = useState<GroupMode>("none");
   const [collapsed, setCollapsed] = useState<ReadonlySet<string>>(new Set());
   // Nodes, edges and cycles change together, so they live in one state.
@@ -94,15 +130,28 @@ export default function App() {
 
   // Group and lay out whenever the graph, grouping or collapsed set changes.
   useEffect(() => {
-    if (!view) {
+    if (!view && !structural) {
       setFlow(EMPTY_FLOW);
       return;
     }
     let cancelled = false;
-    const { nodes, edges } = groupElements(toFlowElements(view.graph, view.rootId), view.graph, groupMode, collapsed);
+    let elements: { nodes: GroupedNode[]; edges: Edge[] };
+    let cycles: string[][] = [];
+    if (structural) {
+      elements =
+        structural.kind === "file"
+          ? (fileViewElements(structural.view) as typeof elements)
+          : (structuralElements(structural.view) as typeof elements);
+    } else if (view) {
+      elements = groupElements(toFlowElements(view.graph, view.rootId), view.graph, groupMode, collapsed);
+      cycles = view.graph.cycles;
+    } else {
+      return;
+    }
+    const { nodes, edges } = elements;
     layoutLeftToRight(nodes, edges).then(
       (laidOut) => {
-        if (!cancelled) setFlow({ nodes: laidOut, edges, cycles: view.graph.cycles });
+        if (!cancelled) setFlow({ nodes: laidOut, edges, cycles });
       },
       (e) => {
         if (!cancelled) setError(String(e));
@@ -111,7 +160,7 @@ export default function App() {
     return () => {
       cancelled = true;
     };
-  }, [view, groupMode, collapsed]);
+  }, [view, structural, groupMode, collapsed]);
 
   useEffect(
     () =>
@@ -186,19 +235,21 @@ export default function App() {
     // Runs only when a job ends; the handlers read the latest state then.
   }, [jobResult]);
 
-  /** The open project was replaced: start from its `main`, if any. */
+  /** The open project was replaced: start from its overview. */
   function showNewProject(summary: ProjectSummary) {
     setProject(summary);
     setHeuristicNoticeDismissed(false);
     latestRequest.current++;
     setView(null);
+    setStructural(null);
     setCollapsed(new Set());
     setPanelNodeId(null);
+    setMapPanel(null);
     setCenterRequest(null);
     setFocusedCycle(null);
     setSelectedId(null);
-    const main = summary.entryPoints.find((n) => n.entryKind === "main");
-    if (main) void loadWorkflow(main.id, effectiveDepth);
+    dispatchNav({ type: "reset" });
+    setReloadTick((t) => t + 1);
   }
 
   /**
@@ -206,7 +257,13 @@ export default function App() {
    * new analysis. With `keepFocus`, a focused cycle stays focused.
    */
   async function refreshView({ keepFocus = false } = {}) {
-    if (!view) return;
+    if (!view) {
+      // An overview, folder or file view: ask the new analysis again.
+      if (structural) setReloadTick((t) => t + 1);
+      return;
+    }
+    setTree([]);
+    void getProjectTree().then(setTree, () => setTree([]));
     const request = ++latestRequest.current;
     try {
       const graph = view.rootId === undefined ? await getFullGraph() : await getWorkflow(view.rootId, effectiveDepth);
@@ -224,14 +281,16 @@ export default function App() {
 
   /** Saves the graph on the canvas: as drawn (SVG, PNG) or as its data (JSON). */
   async function exportGraph(format: ExportFormat) {
-    if (!view || !project) return;
+    if ((!view && !structural) || !project) return;
     const rootLabel =
-      view.rootId === undefined ? null : (view.graph.nodes.find((n) => n.id === view.rootId)?.label ?? "workflow");
+      !view || view.rootId === undefined
+        ? null
+        : (view.graph.nodes.find((n) => n.id === view.rootId)?.label ?? "workflow");
     setExporting(true);
     try {
       let contents;
       if (format === "json") {
-        contents = { text: graphJson(view.graph) };
+        contents = { text: view ? graphJson(view.graph) : JSON.stringify(structural?.view, null, 2) };
       } else {
         const exporter = exporterRef.current;
         if (!exporter) throw new Error("the graph is still being laid out");
@@ -280,6 +339,8 @@ export default function App() {
       if (request === latestRequest.current) {
         // Groups collapsed for the full graph would hide most of a workflow.
         if (fullGraphShown) setCollapsed(new Set());
+        setStructural(null);
+        setMapPanel(null);
         setView({ graph, rootId });
         setFocusedCycle(null);
       }
@@ -302,13 +363,117 @@ export default function App() {
         setGroupMode(initial.mode);
         setCollapsed(initial.collapsed);
       }
+      setStructural(null);
+      setMapPanel(null);
       setView({ graph });
     } catch (e) {
       if (request === latestRequest.current) setError(String(e));
     }
   }
 
+  /** Shows the overview, a folder view or a file view in place of whatever is on the canvas. */
+  async function loadStructural(target: View) {
+    const request = ++latestRequest.current;
+    setError(null);
+    try {
+      let next: Structural;
+      if (target.kind === "overview") next = { kind: "overview", view: await getOverview(target.expanded) };
+      else if (target.kind === "folder") next = { kind: "folder", view: await getFolderView(target.path) };
+      else if (target.kind === "file") next = { kind: "file", view: await getFileView(target.path) };
+      else return;
+      if (request !== latestRequest.current) return;
+      setView(null);
+      setSelectedId(null);
+      setFocusedCycle(null);
+      setPanelNodeId(null);
+      // Expanding a node keeps the details of the node open.
+      if (target.kind !== "overview") setMapPanel(null);
+      setStructural(next);
+    } catch (e) {
+      if (request === latestRequest.current) setError(String(e));
+    }
+  }
+
+  /** Goes to `target`, a step Back returns over. */
+  function navigate(target: View) {
+    dispatchNav({ type: "push", view: target });
+  }
+
+  // The canvas shows whatever view the history is at.
+  useEffect(() => {
+    if (!project) return;
+    if (current.kind === "workflow") void loadWorkflow(current.rootId, effectiveDepth);
+    else if (current.kind === "full") void loadFullGraph();
+    else void loadStructural(current);
+    // Re-run when the view changes or the analysis under it did.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [currentKey, project?.rootPath, reloadTick]);
+
+  // The Explorer lists the files of the open project.
+  useEffect(() => {
+    if (!project) {
+      setTree([]);
+      return;
+    }
+    let stale = false;
+    getProjectTree().then(
+      (entries) => !stale && setTree(entries),
+      () => !stale && setTree([]),
+    );
+    return () => {
+      stale = true;
+    };
+  }, [project?.rootPath, reloadTick]);
+
+  // Back/Forward: toolbar, mouse side buttons, Alt+←/→.
+  useEffect(() => {
+    const onMouse = (e: MouseEvent) => {
+      if (e.button === 3) dispatchNav({ type: "back" });
+      else if (e.button === 4) dispatchNav({ type: "forward" });
+      else return;
+      e.preventDefault();
+    };
+    const onKey = (e: KeyboardEvent) => {
+      if (!e.altKey) return;
+      if (e.key === "ArrowLeft") dispatchNav({ type: "back" });
+      else if (e.key === "ArrowRight") dispatchNav({ type: "forward" });
+      else return;
+      e.preventDefault();
+    };
+    window.addEventListener("mouseup", onMouse);
+    window.addEventListener("keydown", onKey);
+    return () => {
+      window.removeEventListener("mouseup", onMouse);
+      window.removeEventListener("keydown", onKey);
+    };
+  }, []);
+
+  function selectMapNode(node: MapNode) {
+    if (node.kind === "more") return;
+    const kind = node.kind === "folder" ? "folder" : "file";
+    setPanelNodeId(null);
+    setMapPanel({ kind, path: node.path });
+    setReveal((prev) => ({ path: node.path, trigger: (prev?.trigger ?? 0) + 1 }));
+  }
+
+  function openMapNode(node: MapNode) {
+    if (node.kind === "folder") navigate({ kind: "folder", path: node.path });
+    else if (node.kind === "file") navigate({ kind: "file", path: node.path });
+  }
+
+  function openMapSelection(selection: MapSelection) {
+    navigate({ kind: selection.kind, path: selection.path });
+  }
+
+  function revealInExplorer(path: string) {
+    setReveal((prev) => ({ path, trigger: (prev?.trigger ?? 0) + 1 }));
+  }
+
   function toggleGroup(groupId: string) {
+    if (structural?.kind === "overview") {
+      dispatchNav({ type: "toggle", nodeId: groupId });
+      return;
+    }
     setCollapsed((prev) => {
       const next = new Set(prev);
       if (!next.delete(groupId)) next.add(groupId);
@@ -317,7 +482,7 @@ export default function App() {
   }
 
   function handleSelectEntry(root: CodeNode) {
-    void loadWorkflow(root.id, effectiveDepth);
+    navigate({ kind: "workflow", rootId: root.id });
   }
 
   function handleDepthChange(nextDepth: number) {
@@ -338,14 +503,18 @@ export default function App() {
 
   // Shown only while the node is in the graph on the canvas.
   const panelDetails = useMemo(
-    () => (view && panelNodeId ? nodeDetails(view.graph, panelNodeId) : undefined),
-    [view, panelNodeId],
+    () => {
+      const graph = view?.graph ?? (structural?.kind === "file" ? fileGraph(structural.view) : null);
+      return graph && panelNodeId ? nodeDetails(graph, panelNodeId) : undefined;
+    },
+    [view, structural, panelNodeId],
   );
 
   /** From the details panel: show `nodeId`, expanding its collapsed group first. */
   function selectAndCenter(nodeId: string) {
     setPanelNodeId(nodeId);
     const groupId = view && groupIdOf(view.graph, nodeId, groupMode);
+    setMapPanel(null);
     if (groupId && collapsed.has(groupId)) toggleGroup(groupId);
     setCenterRequest((prev) => ({ id: nodeId, trigger: (prev?.trigger ?? 0) + 1 }));
   }
@@ -376,9 +545,37 @@ export default function App() {
         installing={installing}
         canInstall={job === null}
         onInstallServer={(language) => void installServer(language)}
+        tree={tree}
+        highlightPath={mapPanel?.path ?? (current.kind === "folder" || current.kind === "file" ? current.path : null)}
+        reveal={reveal}
+        onOpenFolderView={(path) => navigate({ kind: "folder", path })}
+        onOpenFile={(path) => navigate({ kind: "file", path })}
+        onOpenInEditor={(path) => void openInEditor(path, 1).catch((e) => setError(String(e)))}
       />
       <main className="canvas">
         <header className="toolbar">
+          <div className="history-buttons">
+            <button
+              type="button"
+              className="toolbar-button"
+              disabled={!canBack(history)}
+              onClick={() => dispatchNav({ type: "back" })}
+              title="Back (Alt+←)"
+              aria-label="Back"
+            >
+              ←
+            </button>
+            <button
+              type="button"
+              className="toolbar-button"
+              disabled={!canForward(history)}
+              onClick={() => dispatchNav({ type: "forward" })}
+              title="Forward (Alt+→)"
+              aria-label="Forward"
+            >
+              →
+            </button>
+          </div>
           <label className="depth-control" htmlFor="depth-slider">
             <span className="toolbar-label">Depth</span>
             <input
@@ -387,7 +584,7 @@ export default function App() {
               min={1}
               max={Math.max(12, depthLimit)}
               value={depthLimit}
-              disabled={unlimited || fullGraphShown}
+              disabled={unlimited || fullGraphShown || current.kind !== "workflow"}
               onChange={(e) => handleDepthChange(Number(e.target.value))}
             />
             <span className="depth-value">{unlimited ? "∞" : depthLimit}</span>
@@ -396,7 +593,7 @@ export default function App() {
             <input
               type="checkbox"
               checked={unlimited}
-              disabled={fullGraphShown}
+              disabled={fullGraphShown || current.kind !== "workflow"}
               onChange={(e) => handleUnlimitedChange(e.target.checked)}
             />
             <span>Unlimited</span>
@@ -419,7 +616,7 @@ export default function App() {
             type="button"
             className={["toolbar-button", fullGraphShown && "active"].filter(Boolean).join(" ")}
             disabled={!project}
-            onClick={() => void loadFullGraph()}
+            onClick={() => navigate({ kind: "full" })}
           >
             View full graph
           </button>
@@ -476,6 +673,26 @@ export default function App() {
             {otherTheme === "light" ? "☀ Light" : "☾ Dark"}
           </button>
         </header>
+        {project && (
+          <nav className="breadcrumb-bar" aria-label="Breadcrumbs">
+            <ol className="breadcrumbs">
+              {breadcrumbs(current).map((crumb, i, all) => (
+                <li key={`${i}:${crumb.label}`}>
+                  {i > 0 && <span className="breadcrumb-sep"> › </span>}
+                  {i === all.length - 1 ? (
+                    <span className="breadcrumb current" aria-current="page">
+                      {crumb.label}
+                    </span>
+                  ) : (
+                    <button type="button" className="breadcrumb" onClick={() => navigate(crumb.view)}>
+                      {crumb.label}
+                    </button>
+                  )}
+                </li>
+              ))}
+            </ol>
+          </nav>
+        )}
         <div className="canvas-body">
           <div className="banners">
             {error && (
@@ -548,6 +765,7 @@ export default function App() {
             )}
           </div>
           {flow.nodes.length > 0 ? (
+            <MapActionsContext.Provider value={{ toggleExpand: (nodeId) => dispatchNav({ type: "toggle", nodeId }) }}>
             <GraphCanvas
               theme={theme}
               exporterRef={exporterRef}
@@ -558,17 +776,37 @@ export default function App() {
               onStubClick={handleStubClick}
               onToggleGroup={toggleGroup}
               selectedNodeId={panelDetails ? panelNodeId : null}
-              onSelectNode={setPanelNodeId}
+              onSelectNode={(id) => {
+                setMapPanel(null);
+                setPanelNodeId(id);
+                // Ids are `path::Qualified.Name`: show the file in the Explorer.
+                const file = id.split("::")[0];
+                if (tree.some((e) => e.path === file)) revealInExplorer(file);
+              }}
+              onSelectMap={selectMapNode}
+              onOpenMap={openMapNode}
+              onOpenFile={(path) => navigate({ kind: "file", path })}
               centerRequest={centerRequest}
               onCentered={clearCenterRequest}
             />
+            </MapActionsContext.Provider>
           ) : (
-            <div className="empty-state">{project ? "Pick an entry point to see its workflow." : "Open a Rust project folder to begin."}</div>
+            <div className="empty-state">{project ? "Nothing to show yet." : "Open a project folder to begin."}</div>
           )}
         </div>
       </main>
-      {panelDetails && (
+      {mapPanel && (
+        <MapDetailsPanel
+          selection={mapPanel}
+          onClose={() => setMapPanel(null)}
+          onOpenView={openMapSelection}
+          onOpenInEditor={(path) => void openInEditor(path, 1).catch((e) => setError(String(e)))}
+          onReveal={revealInExplorer}
+        />
+      )}
+      {!mapPanel && panelDetails && (
         <DetailsPanel
+          onTrace={(nodeId) => navigate({ kind: "workflow", rootId: nodeId })}
           details={panelDetails}
           onSelect={selectAndCenter}
           onClose={() => setPanelNodeId(null)}

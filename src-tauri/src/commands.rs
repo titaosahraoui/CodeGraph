@@ -5,6 +5,7 @@
 pub use crate::export::{ExportContents, export_filter, write_export};
 use crate::servers::{ResolverFactory, ServerResolver, detecting_resolvers};
 use crate::{editor, recent, trust};
+use codegraph_core::structure::{FileDetails, FileView, FolderDetails, MapView, TreeEntry};
 use codegraph_core::walk::{ProjectAnalysis, SkippedFile};
 use codegraph_core::{
     Analysis, AnalyzeError, CallEdge, CancelToken, CodeNode, GraphData, HeuristicResolver,
@@ -574,6 +575,37 @@ pub fn get_workflow(
 /// Every node and edge of the open project.
 pub fn get_full_graph(state: &AppState) -> Result<GraphData, String> {
     with_analysis(state, |a| Ok(a.graph.full()))
+}
+
+/// The overview: entry files and what they directly import.
+pub fn get_overview(state: &AppState, expanded: &[String]) -> Result<MapView, String> {
+    with_analysis(state, |a| Ok(a.overview(expanded)))
+}
+
+/// One folder's files, the imports among them and its boundary.
+pub fn get_folder_view(state: &AppState, path: &str) -> Result<MapView, String> {
+    with_analysis(state, |a| Ok(a.folder_view(path)))
+}
+
+/// One file's definitions, internal calls and one-hop neighbours.
+pub fn get_file_view(state: &AppState, path: &str) -> Result<FileView, String> {
+    with_analysis(state, |a| Ok(a.file_view(path)))
+}
+
+/// Every listed file and folder of the open project, with roles.
+pub fn get_project_tree(state: &AppState) -> Result<Vec<TreeEntry>, String> {
+    with_analysis(state, |a| Ok(a.project_tree()))
+}
+
+pub fn get_file_details(state: &AppState, path: &str) -> Result<FileDetails, String> {
+    with_analysis(state, |a| {
+        a.file_details(path)
+            .ok_or_else(|| format!("not an analyzed file: {path}"))
+    })
+}
+
+pub fn get_folder_details(state: &AppState, path: &str) -> Result<FolderDetails, String> {
+    with_analysis(state, |a| Ok(a.folder_details(path)))
 }
 
 /// Lines `line_range` (1-based, inclusive) of the project file `file_path`.

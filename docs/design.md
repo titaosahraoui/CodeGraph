@@ -74,6 +74,14 @@ interface Truncation { nodeId: string; hiddenCount: number; }   // "+N more" stu
 interface GraphData { nodes: CodeNode[]; edges: CallEdge[]; cycles: string[][]; truncated?: Truncation[]; }
 ```
 
+### Import edges, roles and structural views (spec 6, ADR 0001)
+
+Beside call edges the analysis has file-to-file **import edges** `{ source, target, names, lazy }`, computed in core from the TS/JS module imports (`FileAnalysis.module_imports`: static imports, re-exports, `require`, literal `import("…")` as lazy). An import is kept only when its specifier resolves to a project file: bare specifiers that match no tsconfig/jsconfig `baseUrl`/`paths` alias are libraries and dropped; type-only imports are dropped; an import landing on a barrel is followed to the file defining the name (the same re-export logic the call resolver uses). Specifier resolution reads the nearest tsconfig/jsconfig above the importing file (following `extends` inside the project) and is shared with the heuristic call resolver. Rust and Python have no import edges yet: their structural views aggregate call edges by file.
+
+A **role** (`entry`, `middleware`, `router`, `controller`, `registry`, `service`, `repository`, `model`, `util`, `page`, `layout`, `component`, `hook`, `store`, `api`, `other`, `mixed`) is guessed from file-name suffixes then enclosing folder names; a folder takes its own name's role, else the role all its files share, else `mixed`. Roles decide colour and left-to-right column only, never which edges exist. Entry files are the non-test files holding a main / module / React-root entry that nothing imports, plus un-imported `app`/`server`/`main`/`index` files (falling back to un-imported files).
+
+Views (all in `codegraph-core::structure`): **overview** (entry files and their direct imports, folders standing in for files; `expanded` ids grow only themselves: a folder opens into the files reached plus a "+N more" stub, a file shows its own imports), **folder view** (direct files and sub-folders, imports among them, one hop outside grouped by folder), **file view** (defined nodes, calls among them, one-hop callees on the right and users on the left, render edges included), **project tree** (listed files with role and reached flag), file and folder details. The workflow is reached by "Trace from here".
+
 ### IR rules
 - **Order (Q4):** evaluation (post-order) order — in `a(b(), c())` the order is b=1, c=2, a=3. One edge **per call site**; the frontend may merge parallel edges into a "1, 4, 7" label.
 - **Contexts (Q3):** `conditional` covers if/else, match/switch arms, ternary, `&&`/`||`/`?.` short-circuit, try/except/catch. (Rust `?` deferred: it would dash nearly every Rust edge — revisit after UI feedback.) `loop` covers for/while/loop and closures passed to iterator methods (`map`, `forEach`, `for_each`, `filter`, …). `callback` covers calls in any other closure (may never run). Await is the orthogonal `isAwaited` flag.
@@ -134,6 +142,11 @@ TypeScript notes: an Express registration becomes its own route node, `relpath::
 | `search_nodes(query, limit?) -> CodeNode[]` | "Use any function as root": functions/methods, exact label matches first, then prefix, then substring (default limit 50) |
 | `get_workflow(rootId, maxDepth?) -> GraphData` | Downstream subgraph from cached petgraph |
 | `get_full_graph() -> GraphData` | Full graph (UI collapses by file above ~1,500 nodes) |
+| `get_overview(expanded) -> MapView` | Entry files + one hop; `expanded` = node ids (`dir:…`, `file:…`) opened by the user. Nodes `{ id, kind: file\|folder\|more, label, path, role, fileCount, expandable, expanded, parentId?, outside }`, edges `{ id, source, target, names, lazy }` |
+| `get_folder_view(path) -> MapView` | One folder: files, imports among them, one hop outside grouped by folder |
+| `get_file_view(path) -> FileView` | `{ filePath, role?, nodes, outgoing, incoming, edges }`: definitions, neighbours in other files, call/render edges |
+| `get_project_tree() -> TreeEntry[]` | Explorer: `{ path, isDir, isSource, role?, reached }` for every listed file and folder |
+| `get_file_details(path)` / `get_folder_details(path)` | Role, exports, import/importer counts; file count and roles inside |
 | `read_snippet(filePath, lineRange) -> string` | Details panel |
 | `open_in_editor(filePath, line)` | `code -g file:line` |
 | `save_export(fileName, contents) -> string \| null` | Save dialog (opened in Rust, so the page cannot choose a path itself), then writes `{ text }` or `{ base64 }`; null when cancelled |
@@ -146,7 +159,8 @@ The graph lives in Tauri managed state; only subgraphs cross IPC.
 
 ## 6. Frontend UX (Q24–Q26, Q28–Q31)
 
-- **Sidebar:** entry points grouped language → kind (main, route, command, test, …), search box, global function search ("use as root"), filters (language, show tests, show externals), cycles panel. "Language servers" panel: each server installed (path) or not, with one-click Install, install progress, and why it cannot be installed (Node.js missing).
+- **Progressive map (spec 6):** opening a project shows the **overview**, not a workflow. Nodes sit in role columns (ELK partitions; an edge against the order is still drawn); folders and files carry a role colour, a ▸ chevron expands only that node (an expanded folder becomes a group; double-click collapses), import edges have no label (hover lists the names; dashed = lazy). Double-click a file or folder opens its view; the file view puts the focused file in a centre group, files that use it on the left and files it calls on the right (double-click one to move there). Breadcrumbs (`Overview › controllers/ › admin.controller.ts › trace: list()`) and Back/Forward (toolbar, mouse buttons, Alt+←/→) walk a pure history of views. File/folder nodes open a details panel (path, role, exports, counts; Open file view, Open in VS Code, Reveal in Explorer); function details gain "Trace from here".
+- **Sidebar:** an activity bar with four tabs: **Explorer** (default: the project's file tree, role dots on source files, unreached files dimmed with a hint, click opens the folder/file view, double-click opens VS Code, canvas selection reveals the item), entry points & search, cycles, language servers. Entry points grouped language → kind (main, route, command, test, …), search box, global function search ("use as root"), filters (language, show tests, show externals), cycles panel. "Language servers" panel: each server installed (path) or not, with one-click Install, install progress, and why it cannot be installed (Node.js missing).
 - **Canvas:** React Flow + ELK `layered`, `elk.direction: RIGHT`. Edge label = step number; dashed = conditional; dotted = dispatch; violet = render (JSX component tree); badges ⟳ loop, ⏱ await, ↺ back-edge; heuristic edges visually de-emphasized.
 - **Depth:** slider, default 5 (or unlimited); truncation shown as "+N more" stub node.
 - **Grouping:** toolbar `none | file | class`; groups are ELK compound nodes; collapsed group = one summary node with aggregated edges, one per neighbour and direction (count badge on the summary node, no order labels; an all-back-edge aggregate is drawn as a ↺ return arc); double-click toggles. Class groups are the struct/trait/class/interface owning each method; free functions stay ungrouped.

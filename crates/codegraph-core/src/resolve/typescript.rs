@@ -2,7 +2,7 @@
 //! binding (relative specifiers, re-exports, `export *`) → `this` methods →
 //! unique global match. Never guesses: several candidates leave a call
 //! unresolved. Bare specifiers (packages) are external: their calls drop.
-//! Path aliases from tsconfig are left to the language server.
+//! Path aliases come from tsconfig/jsconfig `baseUrl` and `paths`.
 
 use super::SymbolIndex;
 use crate::analyzers::{CallSite, CalleeExpr, DefinedSymbol, ImportBinding, Receiver};
@@ -335,6 +335,58 @@ impl<'a> Caller<'a> {
     }
 }
 
+/// The project file that really defines `name`, as imported from `file`:
+/// `file` itself unless it only re-exports the name (a barrel), in which
+/// case the re-export is followed. `file` when the name cannot be traced.
+pub(crate) fn defining_file(index: &SymbolIndex, file: &str, name: &str) -> String {
+    trace_definition(index, file, name, 0).unwrap_or_else(|| file.to_string())
+}
+
+fn trace_definition(index: &SymbolIndex, file: &str, name: &str, hops: usize) -> Option<String> {
+    if hops > MAX_HOPS {
+        return None;
+    }
+    let scope = index.file_scope(file)?;
+    // `export { default } from './x'` binds the name `default` itself.
+    let local = match (name, scope.default_export.as_deref()) {
+        ("default", Some(local)) => local,
+        _ => name,
+    };
+    if !index
+        .in_file(file, local)
+        .into_iter()
+        .all(|s| s.enclosing_fn.is_some())
+    {
+        return Some(file.to_string());
+    }
+    if let Some(binding) = scope
+        .imports
+        .iter()
+        .find(|b| b.local_name == local && b.local_name != "*")
+    {
+        let [specifier, imported] = binding.path.as_slice() else {
+            return None;
+        };
+        let target = resolve_specifier(index, file, specifier)?;
+        // Constants are no symbols: when the trace ends, the file re-exported from is the best answer.
+        return trace_definition(index, &target, imported, hops + 1).or(Some(target));
+    }
+    if name == "default" {
+        return None;
+    }
+    for star in scope.imports.iter().filter(|b| b.local_name == "*") {
+        let [specifier, _] = star.path.as_slice() else {
+            continue;
+        };
+        if let Some(target) = resolve_specifier(index, file, specifier)
+            && let Some(found) = trace_definition(index, &target, name, hops + 1)
+        {
+            return Some(found);
+        }
+    }
+    None
+}
+
 /// The binding of local name `name` in `file`, if it imports one.
 fn binding<'a>(index: &'a SymbolIndex, file: &str, name: &str) -> Option<&'a ImportBinding> {
     index
@@ -416,12 +468,21 @@ fn export<'a>(index: &'a SymbolIndex, file: &str, name: &str, hops: usize) -> Fo
     Found::Unknown
 }
 
-/// The analyzed file a relative specifier names, seen from `from_file`:
-/// as written, with an extension added, as a directory's `index`, or (for
-/// `./x.js`) the TypeScript source it stands for. `None` for packages.
-fn resolve_specifier(index: &SymbolIndex, from_file: &str, specifier: &str) -> Option<String> {
+/// The analyzed file a specifier names, seen from `from_file`: relative as
+/// written, with an extension added, as a directory's `index`, or (for
+/// `./x.js`) the TypeScript source it stands for; or through a tsconfig
+/// `baseUrl`/`paths` alias. `None` for packages.
+pub(crate) fn resolve_specifier(
+    index: &SymbolIndex,
+    from_file: &str,
+    specifier: &str,
+) -> Option<String> {
     if !specifier.starts_with('.') {
-        return None;
+        return index
+            .aliases()
+            .candidates(from_file, specifier)
+            .iter()
+            .find_map(|base| find_file(index, base));
     }
     let mut parts: Vec<&str> = from_file.split('/').collect();
     parts.pop();
@@ -434,8 +495,12 @@ fn resolve_specifier(index: &SymbolIndex, from_file: &str, specifier: &str) -> O
             s => parts.push(s),
         }
     }
-    let base = parts.join("/");
-    let mut candidates = vec![base.clone()];
+    find_file(index, &parts.join("/"))
+}
+
+/// The analyzed file `base` stands for, probing extensions and `index`.
+fn find_file(index: &SymbolIndex, base: &str) -> Option<String> {
+    let mut candidates = vec![base.to_string()];
     if let Some((stem, ext)) = base.rsplit_once('.')
         && matches!(ext, "js" | "jsx" | "mjs")
     {

@@ -8,6 +8,8 @@ interface Props {
   onClose: () => void;
   readSnippet: (filePath: string, lineRange: [number, number]) => Promise<string>;
   openInEditor: (filePath: string, line: number) => Promise<void>;
+  /** Open this function's workflow ("Trace from here"). */
+  onTrace?: (nodeId: string) => void;
 }
 
 type Snippet = { status: "loading" } | { status: "ready"; text: string } | { status: "error"; message: string };
@@ -19,7 +21,7 @@ interface ForNode<T> {
 }
 
 /** Signature, location, source and callers/callees of the node clicked on the canvas. */
-export function DetailsPanel({ details, onSelect, onClose, readSnippet, openInEditor }: Props) {
+export function DetailsPanel({ details, onSelect, onClose, readSnippet, openInEditor, onTrace }: Props) {
   const { node, incoming, outgoing } = details;
   const [loaded, setLoaded] = useState<ForNode<Snippet> | null>(null);
   const [editorFailure, setEditorFailure] = useState<ForNode<string> | null>(null);
@@ -71,6 +73,13 @@ export function DetailsPanel({ details, onSelect, onClose, readSnippet, openInEd
         </button>
       </div>
       {editorError && <div className="details-error">{editorError}</div>}
+      {onTrace && (node.kind === "function" || node.kind === "method") && (
+        <div className="map-details-actions">
+          <button type="button" className="toolbar-button" onClick={() => onTrace(node.id)}>
+            Trace from here
+          </button>
+        </div>
+      )}
 
       <h2>Source</h2>
       {snippet.status === "loading" && <div className="details-muted">Reading…</div>}

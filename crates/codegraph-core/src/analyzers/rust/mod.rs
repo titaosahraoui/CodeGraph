@@ -30,6 +30,7 @@ impl LanguageAnalyzer for RustAnalyzer {
             symbols: Vec::new(),
             call_sites: Vec::new(),
             imports: Vec::new(),
+            module_imports: Vec::new(),
             trait_impls: Vec::new(),
             default_export: None,
             entry_targets: Vec::new(),
