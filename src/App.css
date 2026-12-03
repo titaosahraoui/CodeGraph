@@ -2,39 +2,78 @@
 
 :root {
   color-scheme: dark;
-  --bg: #15171c;
-  --panel: #1c1f26;
-  --border: #2c313c;
-  --text: #e3e6ec;
-  --muted: #8a92a3;
-  --accent: #5b9cff;
+  /* Cursor / VS Code "Dark Modern". */
+  --bg: #1f1f1f;
+  --panel: #181818;
+  --border: #2b2b2b;
+  --text: #cccccc;
+  --text-strong: #e7e7e7;
+  --muted: #9d9d9d;
+  --accent: #0078d4;
+  --link: #4daafc;
   --rust: #dea584;
   --python: #6fa8dc;
   --typescript: #4fc1b0;
   --back-edge: #d9822b;
-  --hover: #252a33;
-  --error-bg: #5c1f24;
+  --hover: #2a2d2e;
+  --list-active: #37373d;
+  --input-bg: #313131;
+  --input-border: #3c3c3c;
+  --button-bg: #0078d4;
+  --button-hover: #026ec1;
+  --button-text: #ffffff;
+  --indent-guide: #585858;
+  --scrollbar: rgba(121, 121, 121, 0.4);
+  --error-bg: #5a1d1d;
   --info-bg: #1f3550;
-  font-family: Inter, "Segoe UI", system-ui, sans-serif;
-  font-size: 14px;
+  font-family: -apple-system, BlinkMacSystemFont, "Segoe WPC", "Segoe UI", system-ui, Ubuntu, sans-serif;
+  font-size: 13px;
   color: var(--text);
   background: var(--bg);
 }
 
 :root[data-theme="light"] {
   color-scheme: light;
-  --bg: #f6f7f9;
-  --panel: #ffffff;
-  --border: #d5d9e0;
-  --text: #1d2129;
-  --muted: #5f6878;
-  --accent: #2f6fdb;
+  /* VS Code "Light Modern". */
+  --bg: #ffffff;
+  --panel: #f8f8f8;
+  --border: #e5e5e5;
+  --text: #3b3b3b;
+  --text-strong: #1f1f1f;
+  --muted: #767676;
+  --accent: #005fb8;
+  --link: #005fb8;
   --rust: #b5653a;
   --python: #2f6ea8;
   --typescript: #1d8a7c;
-  --hover: #eceff4;
+  --hover: #f2f2f2;
+  --list-active: #e4e6f1;
+  --input-bg: #ffffff;
+  --input-border: #cecece;
+  --button-bg: #005fb8;
+  --button-hover: #0258a8;
+  --indent-guide: #a9a9a9;
+  --scrollbar: rgba(100, 100, 100, 0.4);
   --error-bg: #fbe0e2;
   --info-bg: #dde9fb;
+}
+
+/* Thin overlay-style scrollbars, as in VS Code. */
+::-webkit-scrollbar {
+  width: 10px;
+  height: 10px;
+}
+
+::-webkit-scrollbar-thumb {
+  background: transparent;
+}
+
+*:hover::-webkit-scrollbar-thumb {
+  background: var(--scrollbar);
+}
+
+::-webkit-scrollbar-corner {
+  background: transparent;
 }
 
 * {
@@ -45,8 +84,8 @@
   cursor: pointer;
 }
 
-.theme-toggle {
-  margin-left: auto;
+.toolbar-spacer {
+  flex: 1;
 }
 
 html,
@@ -58,7 +97,14 @@ body,
 
 .app {
   display: flex;
+  flex-direction: column;
   height: 100%;
+}
+
+.workbench {
+  display: flex;
+  flex: 1;
+  min-height: 0;
 }
 
 .sidebar {
@@ -70,83 +116,159 @@ body,
   border-right: 1px solid var(--border);
 }
 
+/* The panel right of the activity bar: a title, then the tab's contents. */
+.side-bar {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-width: 0;
+}
+
+.side-bar-title {
+  display: flex;
+  align-items: center;
+  height: 35px;
+  flex-shrink: 0;
+  padding: 0 8px 0 20px;
+}
+
+.side-bar-title h2 {
+  flex: 1;
+  min-width: 0;
+  margin: 0;
+  overflow: hidden;
+  font-size: 11px;
+  font-weight: 400;
+  letter-spacing: 0;
+  text-overflow: ellipsis;
+  text-transform: uppercase;
+  white-space: nowrap;
+  color: var(--text);
+}
+
+.side-bar-actions {
+  display: flex;
+  gap: 2px;
+}
+
+.icon-button {
+  display: grid;
+  place-items: center;
+  width: 22px;
+  height: 22px;
+  padding: 0;
+  border: 0;
+  border-radius: 5px;
+  background: transparent;
+  color: var(--text);
+  cursor: pointer;
+}
+
+.icon-button:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--text) 12%, transparent);
+}
+
+.icon-button:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+
 .sidebar-body {
   flex: 1;
   min-width: 0;
-  padding: 12px;
+  padding: 0 12px 12px;
   overflow-y: auto;
 }
 
 .activity-bar {
   display: flex;
   flex-direction: column;
-  gap: 4px;
-  width: 40px;
+  width: 48px;
   flex-shrink: 0;
-  padding: 8px 4px;
-  background: color-mix(in srgb, var(--bg) 70%, var(--panel));
+  background: var(--panel);
   border-right: 1px solid var(--border);
 }
 
 .activity-tab {
   position: relative;
-  height: 32px;
+  display: grid;
+  place-items: center;
+  width: 48px;
+  height: 48px;
+  padding: 0;
   border: 0;
   border-left: 2px solid transparent;
-  border-radius: 4px;
   background: transparent;
   color: var(--muted);
-  font-size: 16px;
   cursor: pointer;
 }
 
+.activity-tab .codicon {
+  font-size: 24px;
+}
+
 .activity-tab:hover {
-  background: var(--hover);
-  color: var(--text);
+  color: var(--text-strong);
 }
 
 .activity-tab.active {
   border-left-color: var(--accent);
-  color: var(--text);
+  color: var(--text-strong);
+}
+
+.activity-bottom {
+  margin-top: auto;
 }
 
 .activity-badge {
   position: absolute;
-  top: 0;
-  right: 0;
-  min-width: 14px;
-  padding: 0 3px;
-  border-radius: 7px;
-  background: var(--back-edge);
-  color: #fff;
-  font-size: 10px;
-  line-height: 14px;
+  top: 24px;
+  right: 8px;
+  min-width: 16px;
+  padding: 0 4px;
+  border-radius: 8px;
+  background: var(--button-bg);
+  color: var(--button-text);
+  font-size: 9px;
+  font-weight: 600;
+  line-height: 16px;
 }
 
-.sidebar h2 {
+.sidebar-body h2 {
   margin: 16px 0 8px;
-  font-size: 12px;
+  font-size: 11px;
+  font-weight: 700;
   text-transform: uppercase;
-  letter-spacing: 0.06em;
-  color: var(--muted);
+  color: var(--text);
 }
 
-.open-button {
+/* No folder open: VS Code's welcome view. */
+.welcome p {
+  margin: 4px 0 12px;
+  line-height: 1.4;
+}
+
+.primary-button {
   width: 100%;
-  padding: 8px;
-  border: 1px solid var(--accent);
-  border-radius: 6px;
-  background: transparent;
-  color: var(--accent);
+  padding: 4px 8px;
+  border: 1px solid transparent;
+  border-radius: 2px;
+  background: var(--button-bg);
+  color: var(--button-text);
   font: inherit;
+  line-height: 18px;
   cursor: pointer;
 }
 
+.primary-button:hover {
+  background: var(--button-hover);
+}
+
 .job-progress {
-  margin-top: 10px;
+  margin: 0 12px 8px;
   padding: 8px;
   border: 1px solid var(--border);
-  border-radius: 6px;
+  border-radius: 4px;
 }
 
 .job-progress-head {
@@ -180,7 +302,7 @@ body,
 }
 
 .recent-projects {
-  margin-top: 10px;
+  margin-top: 12px;
 }
 
 .recent-projects summary {
@@ -193,16 +315,6 @@ body,
   text-align: left;
 }
 
-.project-root {
-  margin-top: 12px;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  direction: rtl;
-  text-align: left;
-}
-
-.project-stats,
 .muted {
   color: var(--muted);
   font-size: 12px;
@@ -237,6 +349,7 @@ body,
 }
 
 .entry.selected {
+  background: var(--list-active);
   border-color: var(--accent);
 }
 
@@ -282,11 +395,13 @@ body,
 .toolbar {
   display: flex;
   align-items: center;
-  gap: 16px;
-  padding: 8px 14px;
+  gap: 14px;
+  height: 35px;
+  flex-shrink: 0;
+  padding: 0 10px;
   background: var(--panel);
   border-bottom: 1px solid var(--border);
-  font-size: 13px;
+  font-size: 12px;
 }
 
 .depth-control,
@@ -299,13 +414,12 @@ body,
 
 .toolbar-label {
   color: var(--muted);
-  font-size: 12px;
+  font-size: 11px;
   text-transform: uppercase;
-  letter-spacing: 0.05em;
 }
 
 .depth-control input[type="range"] {
-  width: 130px;
+  width: 110px;
   accent-color: var(--accent);
 }
 
@@ -491,13 +605,19 @@ body,
 .search-box,
 .filters select {
   width: 100%;
-  margin-top: 12px;
-  padding: 6px 8px;
-  border: 1px solid var(--border);
-  border-radius: 6px;
-  background: var(--bg);
+  margin-top: 4px;
+  padding: 4px 6px;
+  border: 1px solid var(--input-border);
+  border-radius: 2px;
+  background: var(--input-bg);
   color: inherit;
   font: inherit;
+  outline: none;
+}
+
+.search-box:focus,
+.filters select:focus {
+  border-color: var(--accent);
 }
 
 .filters {
@@ -539,10 +659,14 @@ body,
 
 .toolbar-select,
 .toolbar-button {
-  padding: 3px 8px;
-  border: 1px solid var(--border);
-  border-radius: 5px;
-  background: var(--bg);
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 24px;
+  padding: 0 8px;
+  border: 1px solid var(--input-border);
+  border-radius: 4px;
+  background: var(--input-bg);
   color: var(--text);
   font: inherit;
 }
@@ -552,8 +676,8 @@ body,
 }
 
 .toolbar-button:hover:not(:disabled) {
-  border-color: var(--accent);
-  color: var(--accent);
+  background: var(--hover);
+  color: var(--text-strong);
 }
 
 .toolbar-button:disabled {
@@ -563,7 +687,15 @@ body,
 
 .toolbar-button.active {
   border-color: var(--accent);
-  color: var(--accent);
+  color: var(--text-strong);
+}
+
+.history-buttons .toolbar-button {
+  width: 24px;
+  justify-content: center;
+  padding: 0;
+  border-color: transparent;
+  background: transparent;
 }
 
 /* Drop React Flow's built-in "group" node chrome: .group-node draws the box. */
@@ -762,14 +894,46 @@ body,
   box-shadow: 0 0 0 2px color-mix(in srgb, var(--accent) 35%, transparent);
 }
 
-/* "Trust this project": lets language servers run the project's code. */
-.trust-toggle {
+/* Status bar, as VS Code's: project facts on the left, trust and theme on the right. */
+.status-bar {
   display: flex;
-  align-items: center;
-  gap: 6px;
+  align-items: stretch;
+  height: 22px;
+  flex-shrink: 0;
+  padding: 0 6px;
+  background: var(--panel);
+  border-top: 1px solid var(--border);
+  color: var(--muted);
   font-size: 12px;
+}
+
+.status-item {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 0 6px;
   white-space: nowrap;
+}
+
+.status-item .codicon {
+  font-size: 14px;
+}
+
+.status-button {
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
   cursor: pointer;
+}
+
+.status-button:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--text) 12%, transparent);
+  color: var(--text-strong);
+}
+
+.status-button.trusted {
+  color: var(--text);
 }
 
 .fallback-list {
@@ -846,24 +1010,44 @@ body,
   align-self: flex-start;
 }
 
-/* Explorer */
+/* Explorer, as VS Code's: 22px rows, chevrons, file-type icons, indent guides on hover. */
+.explorer-section {
+  margin: 0 -12px;
+}
+
+.sidebar .section-header {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  height: 22px;
+  margin: 0;
+  padding: 0 4px;
+  overflow: hidden;
+  font-size: 11px;
+  font-weight: 700;
+  text-transform: uppercase;
+  white-space: nowrap;
+  color: var(--text);
+}
+
 .explorer {
-  margin: 8px -12px 0;
+  margin: 0;
   padding: 0;
   list-style: none;
   font-size: 13px;
 }
 
 .explorer-row {
+  position: relative;
   display: flex;
   align-items: center;
-  gap: 6px;
-  padding-top: 3px;
-  padding-bottom: 3px;
-  padding-right: 8px;
+  height: 22px;
+  padding-right: 12px;
+  border: 1px solid transparent;
   cursor: pointer;
   white-space: nowrap;
   user-select: none;
+  color: var(--text);
 }
 
 .explorer-row:hover {
@@ -871,40 +1055,76 @@ body,
 }
 
 .explorer-row.selected {
-  background: color-mix(in srgb, var(--accent) 22%, transparent);
+  background: var(--list-active);
+  color: var(--text-strong);
 }
 
-.explorer-row.dimmed .explorer-name {
-  opacity: 0.45;
+.explorer:focus-within .explorer-row.selected {
+  border-color: var(--accent);
+}
+
+.explorer-row.dimmed .explorer-name,
+.explorer-row.dimmed .file-icon {
+  opacity: 0.5;
 }
 
 .explorer-row.entry-file .explorer-name {
   font-weight: 600;
 }
 
+.indent-guide {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: 1px;
+  background: transparent;
+}
+
+.explorer:hover .indent-guide {
+  background: color-mix(in srgb, var(--indent-guide) 40%, transparent);
+}
+
 .explorer-twisty {
-  width: 10px;
+  width: 16px;
   flex-shrink: 0;
-  color: var(--muted);
-  font-size: 10px;
+  color: var(--text);
+  font-size: 16px;
+}
+
+.file-icon {
+  width: 16px;
+  height: 16px;
+  flex-shrink: 0;
+  margin-right: 6px;
 }
 
 .role-dot {
-  width: 8px;
-  height: 8px;
+  display: inline-block;
+  width: 7px;
+  height: 7px;
   flex-shrink: 0;
   border-radius: 50%;
 }
 
+.explorer-row .role-dot {
+  margin-left: auto;
+}
+
 .explorer-name {
+  min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
 }
 
 .explorer-hint {
   margin-left: auto;
+  padding-left: 8px;
   color: var(--muted);
-  font-size: 10px;
+  font-size: 11px;
+}
+
+.explorer-hint + .role-dot {
+  margin-left: 6px;
 }
 
 /* Structural views */
@@ -979,10 +1199,10 @@ body,
   display: flex;
   align-items: center;
   gap: 8px;
-  padding: 6px 14px;
-  border-bottom: 1px solid var(--border);
-  background: var(--panel);
-  font-size: 12px;
+  height: 22px;
+  padding: 0 12px;
+  background: var(--bg);
+  font-size: 13px;
 }
 
 .breadcrumbs {
@@ -1000,22 +1220,20 @@ body,
 }
 
 .breadcrumb {
-  padding: 2px 6px;
+  padding: 0 2px;
   border: 0;
-  border-radius: 4px;
   background: transparent;
-  color: var(--accent);
+  color: var(--muted);
   font: inherit;
   cursor: pointer;
 }
 
 .breadcrumb:hover {
-  background: var(--hover);
+  color: var(--text-strong);
 }
 
 .breadcrumb.current {
   color: var(--text);
-  font-weight: 600;
   cursor: default;
 }
 

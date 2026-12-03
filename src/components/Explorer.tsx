@@ -1,7 +1,9 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { ancestorsOf, buildTree, defaultOpen, visibleRows } from "../explorer/tree";
 import { ROLE_COLORS, roleName } from "../map/roleColors";
+import type { Theme } from "../theme/theme";
 import type { TreeEntry } from "../types/structure";
+import { FileIcon } from "./FileIcon";
 
 export interface RevealRequest {
   path: string;
@@ -9,25 +11,44 @@ export interface RevealRequest {
   trigger: number;
 }
 
+/** Pixels per tree level, as VS Code's default indent. */
+const INDENT = 12;
+
 interface Props {
   entries: TreeEntry[];
+  theme: Theme;
   /** The file or folder whose view is on the canvas, or the node selected there. */
   highlightPath: string | null;
   reveal: RevealRequest | null;
+  /** Increments per "Collapse Folders" click. */
+  collapseTrigger: number;
   onOpenFolder: (path: string) => void;
   onOpenFile: (path: string) => void;
   /** Double-click: open the file in VS Code. */
   onOpenInEditor: (path: string) => void;
 }
 
-/** The project's folders and files, Cursor-style: role dots on source files, unreached files dimmed. */
-export function Explorer({ entries, highlightPath, reveal, onOpenFolder, onOpenFile, onOpenInEditor }: Props) {
+/** The project's folders and files, VS Code/Cursor-style: file-type icons, role dots, unreached files dimmed. */
+export function Explorer({
+  entries,
+  theme,
+  highlightPath,
+  reveal,
+  collapseTrigger,
+  onOpenFolder,
+  onOpenFile,
+  onOpenInEditor,
+}: Props) {
   const tree = useMemo(() => buildTree(entries), [entries]);
   const [open, setOpen] = useState<ReadonlySet<string>>(() => defaultOpen(entries));
   const rowRefs = useRef(new Map<string, HTMLElement>());
 
   // A new project lists new folders.
   useEffect(() => setOpen(defaultOpen(entries)), [entries]);
+
+  useEffect(() => {
+    if (collapseTrigger > 0) setOpen(new Set());
+  }, [collapseTrigger]);
 
   // Reveal: open the folders above the item, then scroll it into view.
   useEffect(() => {
@@ -64,7 +85,7 @@ export function Explorer({ entries, highlightPath, reveal, onOpenFolder, onOpenF
             ]
               .filter(Boolean)
               .join(" ")}
-            style={{ paddingLeft: 8 + depth * 14 }}
+            style={{ paddingLeft: 8 + depth * INDENT }}
             title={node.dimmed ? `${node.path}\nnot reached from any entry` : node.path}
             onClick={(e) => {
               // The clicks of a double-click do not navigate: it opens the editor.
@@ -80,7 +101,21 @@ export function Explorer({ entries, highlightPath, reveal, onOpenFolder, onOpenF
               if (!node.isDir) onOpenInEditor(node.path);
             }}
           >
-            <span className="explorer-twisty">{node.isDir ? (isOpen ? "▾" : "▸") : ""}</span>
+            {Array.from({ length: depth }, (_, level) => (
+              <span key={level} className="indent-guide" style={{ left: 8 + level * INDENT + 7 }} />
+            ))}
+            <span
+              className={[
+                "explorer-twisty",
+                "codicon",
+                node.isDir && (isOpen ? "codicon-chevron-down" : "codicon-chevron-right"),
+              ]
+                .filter(Boolean)
+                .join(" ")}
+            />
+            <FileIcon name={node.name} isDir={node.isDir} open={isOpen} theme={theme} />
+            <span className="explorer-name">{node.name}</span>
+            {node.dimmed && <span className="explorer-hint">not reached</span>}
             {node.role && (
               <span
                 className="role-dot"
@@ -89,8 +124,6 @@ export function Explorer({ entries, highlightPath, reveal, onOpenFolder, onOpenF
                 aria-label={roleName(node.role)}
               />
             )}
-            <span className="explorer-name">{node.name}</span>
-            {node.dimmed && <span className="explorer-hint">not reached</span>}
           </div>
         </li>
       ))}

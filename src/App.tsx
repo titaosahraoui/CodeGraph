@@ -49,6 +49,7 @@ import {
 import { browserStorage, loadTheme, saveTheme, type Theme } from "./theme/theme";
 import type { CodeNode, GraphData, InstallProgress, Language, ProjectSummary, ServerInfo } from "./types/graph";
 import type { FileView, MapNode, MapView, TreeEntry } from "./types/structure";
+import "@vscode/codicons/dist/codicon.css";
 import "./App.css";
 
 const DEFAULT_DEPTH = 5;
@@ -527,6 +528,7 @@ export default function App() {
 
   return (
     <div className="app">
+      <div className="workbench">
       <Sidebar
         project={project}
         job={job}
@@ -551,6 +553,9 @@ export default function App() {
         onOpenFolderView={(path) => navigate({ kind: "folder", path })}
         onOpenFile={(path) => navigate({ kind: "file", path })}
         onOpenInEditor={(path) => void openInEditor(path, 1).catch((e) => setError(String(e)))}
+        theme={theme}
+        onToggleTheme={toggleTheme}
+        onReanalyze={project && job === null ? () => void startJob("reanalyze", reanalyze) : null}
       />
       <main className="canvas">
         <header className="toolbar">
@@ -563,7 +568,7 @@ export default function App() {
               title="Back (Alt+←)"
               aria-label="Back"
             >
-              ←
+              <span className="codicon codicon-arrow-left" />
             </button>
             <button
               type="button"
@@ -573,7 +578,7 @@ export default function App() {
               title="Forward (Alt+→)"
               aria-label="Forward"
             >
-              →
+              <span className="codicon codicon-arrow-right" />
             </button>
           </div>
           <label className="depth-control" htmlFor="depth-slider">
@@ -618,17 +623,9 @@ export default function App() {
             disabled={!project}
             onClick={() => navigate({ kind: "full" })}
           >
-            View full graph
+            <span className="codicon codicon-type-hierarchy" /> Full graph
           </button>
-          <button
-            type="button"
-            className="toolbar-button"
-            disabled={!project || job !== null}
-            onClick={() => void startJob("reanalyze", reanalyze)}
-            title="Re-parse the files changed since the last analysis"
-          >
-            Re-analyze
-          </button>
+          <span className="toolbar-spacer" />
           <select
             className="toolbar-select"
             aria-label="Export"
@@ -644,34 +641,6 @@ export default function App() {
             <option value="png">Image (PNG)</option>
             <option value="json">Graph data (JSON)</option>
           </select>
-          <label
-            className="trust-toggle"
-            title={
-              "Lets language servers run this project's own code: rust-analyzer build scripts and proc macros. " +
-              "Resolves macro-heavy code better. Only for code you trust."
-            }
-          >
-            <input
-              type="checkbox"
-              checked={project?.trusted ?? false}
-              disabled={!project || job !== null}
-              onChange={(e) => toggleTrust(e.target.checked)}
-            />
-            <span>
-              {project?.trusted
-                ? "Trusted: build scripts & proc macros on"
-                : "Trust this project (runs its build scripts & proc macros)"}
-            </span>
-          </label>
-          <button
-            type="button"
-            className="toolbar-button theme-toggle"
-            onClick={toggleTheme}
-            aria-label={`Switch to ${otherTheme} theme`}
-            title={`Switch to ${otherTheme} theme`}
-          >
-            {otherTheme === "light" ? "☀ Light" : "☾ Dark"}
-          </button>
         </header>
         {project && (
           <nav className="breadcrumb-bar" aria-label="Breadcrumbs">
@@ -814,6 +783,56 @@ export default function App() {
           openInEditor={openInEditor}
         />
       )}
+      </div>
+      <footer className="status-bar">
+        {project ? (
+          <>
+            <span className="status-item" title={project.rootPath}>
+              <span className="codicon codicon-root-folder" /> {project.rootPath.split(/[\\/]/).filter(Boolean).pop()}
+            </span>
+            <span className="status-item">
+              <span className="codicon codicon-file" /> {project.fileCount} files
+              {project.skipped.length > 0 && ` · ${project.skipped.length} skipped`}
+            </span>
+            <span
+              className="status-item"
+              title={`${project.heuristicEdgeCount} of ${project.edgeCount} call edges matched by name, not confirmed by a language server`}
+            >
+              <span className="codicon codicon-git-compare" /> {project.edgeCount} edges
+              {project.heuristicEdgeCount > 0 && ` · ${project.heuristicEdgeCount} heuristic`}
+            </span>
+            {(job || (resolution && !resolution.finished)) && (
+              <span className="status-item">
+                <span className="codicon codicon-loading codicon-modifier-spin" />{" "}
+                {job ? (job.kind === "reanalyze" ? "Re-analyzing" : "Analyzing") : "Resolving with language servers"}
+              </span>
+            )}
+          </>
+        ) : (
+          <span className="status-item">No folder opened</span>
+        )}
+        <span className="toolbar-spacer" />
+        {project && (
+          <button
+            type="button"
+            className={["status-item", "status-button", project.trusted && "trusted"].filter(Boolean).join(" ")}
+            disabled={job !== null}
+            onClick={() => toggleTrust(!project.trusted)}
+            title={
+              (project.trusted
+                ? "Trusted: language servers run this project's build scripts & proc macros. Click to restrict."
+                : "Restricted: language servers do not run this project's code. Click to trust it ") +
+              "(rust-analyzer build scripts and proc macros resolve macro-heavy code better; only for code you trust)."
+            }
+          >
+            <span className={`codicon codicon-${project.trusted ? "unlock" : "shield"}`} />{" "}
+            {project.trusted ? "Trusted" : "Restricted Mode"}
+          </button>
+        )}
+        <button type="button" className="status-item status-button" onClick={toggleTheme} title={`Switch to ${otherTheme} theme`}>
+          <span className="codicon codicon-color-mode" /> {theme === "dark" ? "Dark" : "Light"}
+        </button>
+      </footer>
     </div>
   );
 }
