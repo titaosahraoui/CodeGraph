@@ -79,6 +79,11 @@ pub fn get_workflow(
     })
 }
 
+/// Every node and edge of the open project.
+pub fn get_full_graph(state: &AppState) -> Result<GraphData, String> {
+    with_analysis(state, |a| Ok(a.graph.full()))
+}
+
 fn entry_points_of(analysis: &Analysis) -> Vec<CodeNode> {
     analysis.graph.entry_points().into_iter().cloned().collect()
 }

@@ -134,7 +134,7 @@ The graph lives in Tauri managed state; only subgraphs cross IPC.
 - **Sidebar:** entry points grouped language → kind (main, route, command, test, …), search box, global function search ("use as root"), filters (language, show tests, show externals), cycles panel.
 - **Canvas:** React Flow + ELK `layered`, `elk.direction: RIGHT`. Edge label = step number; dashed = conditional; dotted = dispatch; badges ⟳ loop, ⏱ await, ↺ back-edge; heuristic edges visually de-emphasized.
 - **Depth:** slider, default 5 (or unlimited); truncation shown as "+N more" stub node.
-- **Grouping:** toolbar `none | file | class`; groups are ELK compound nodes; collapsed group = one summary node with aggregated edges (count badge, no order labels); double-click toggles.
+- **Grouping:** toolbar `none | file | class`; groups are ELK compound nodes; collapsed group = one summary node with aggregated edges, one per neighbour and direction (count badge on the summary node, no order labels; an all-back-edge aggregate is drawn as a ↺ return arc); double-click toggles. Class groups are the struct/trait/class/interface owning each method; free functions stay ungrouped.
 - **Details panel:** signature, file:line, source snippet, incoming/outgoing lists (clickable), "Open in VS Code".
 - **Theme:** dark-first + light toggle. Colour by language; shape by kind (entry points: accent border + ▶; module: pill; class/struct/trait: rounded header).
 - **Project:** one at a time; opening another shuts down LSPs; recent-projects list in app-data.

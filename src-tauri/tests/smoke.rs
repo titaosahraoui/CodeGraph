@@ -102,3 +102,28 @@ fn search_nodes_finds_any_function_to_use_as_a_root() {
         1
     );
 }
+
+#[test]
+fn full_graph_returns_every_node_and_edge_through_commands() {
+    let state = AppState::default();
+    assert!(
+        commands::get_full_graph(&state).is_err(),
+        "no project open yet"
+    );
+
+    commands::analyze_project(&state, &fixture("hello"));
+    let full = commands::get_full_graph(&state).unwrap();
+    let mut nodes: Vec<_> = full.nodes.iter().map(|n| n.id.as_str()).collect();
+    nodes.sort();
+    assert_eq!(
+        nodes,
+        [
+            "src/main.rs::greet",
+            "src/main.rs::main",
+            "src/main.rs::name",
+            "src/main.rs::shout",
+        ]
+    );
+    assert_eq!(full.edges.len(), 3);
+    assert!(full.truncated.is_empty());
+}

@@ -1,18 +1,25 @@
 import { open } from "@tauri-apps/plugin-dialog";
 import type { Edge } from "@xyflow/react";
-import { useRef, useState } from "react";
-import { analyzeProject, getWorkflow, searchNodes } from "./api";
+import { useEffect, useRef, useState } from "react";
+import { analyzeProject, getFullGraph, getWorkflow, searchNodes } from "./api";
 import { GraphCanvas, type CycleFocus } from "./components/GraphCanvas";
 import { Sidebar } from "./components/Sidebar";
 import { layoutLeftToRight } from "./layout/elkLayout";
-import { toFlowElements, type WorkflowNode } from "./layout/viewModel";
-import type { CodeNode, ProjectSummary } from "./types/graph";
+import { fullGraphGrouping, groupElements, type GroupedNode, type GroupMode } from "./layout/grouping";
+import { toFlowElements } from "./layout/viewModel";
+import type { CodeNode, GraphData, ProjectSummary } from "./types/graph";
 import "./App.css";
 
 const DEFAULT_DEPTH = 5;
 
+/** The graph on the canvas: a workflow from `rootId`, or the full graph when there is no root. */
+interface GraphView {
+  graph: GraphData;
+  rootId?: string;
+}
+
 interface WorkflowState {
-  nodes: WorkflowNode[];
+  nodes: GroupedNode[];
   edges: Edge[];
   cycles: string[][];
 }
@@ -24,6 +31,9 @@ export default function App() {
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [depthLimit, setDepthLimit] = useState(DEFAULT_DEPTH);
   const [unlimited, setUnlimited] = useState(false);
+  const [view, setView] = useState<GraphView | null>(null);
+  const [groupMode, setGroupMode] = useState<GroupMode>("none");
+  const [collapsed, setCollapsed] = useState<ReadonlySet<string>>(new Set());
   // Nodes, edges and cycles change together, so they live in one state.
   const [flow, setFlow] = useState<WorkflowState>(EMPTY_FLOW);
   const [focusedCycle, setFocusedCycle] = useState<CycleFocus | null>(null);
@@ -33,6 +43,28 @@ export default function App() {
   const [error, setError] = useState<string | null>(null);
 
   const effectiveDepth = unlimited ? undefined : depthLimit;
+  const fullGraphShown = view !== null && view.rootId === undefined;
+
+  // Group and lay out whenever the graph, grouping or collapsed set changes.
+  useEffect(() => {
+    if (!view) {
+      setFlow(EMPTY_FLOW);
+      return;
+    }
+    let cancelled = false;
+    const { nodes, edges } = groupElements(toFlowElements(view.graph, view.rootId), view.graph, groupMode, collapsed);
+    layoutLeftToRight(nodes, edges).then(
+      (laidOut) => {
+        if (!cancelled) setFlow({ nodes: laidOut, edges, cycles: view.graph.cycles });
+      },
+      (e) => {
+        if (!cancelled) setError(String(e));
+      },
+    );
+    return () => {
+      cancelled = true;
+    };
+  }, [view, groupMode, collapsed]);
 
   async function openFolder() {
     const folder = await open({ directory: true, title: "Open a project folder" });
@@ -43,7 +75,8 @@ export default function App() {
       const summary = await analyzeProject(folder);
       setProject(summary);
       latestRequest.current++;
-      setFlow(EMPTY_FLOW);
+      setView(null);
+      setCollapsed(new Set());
       setFocusedCycle(null);
       setSelectedId(null);
       const main = summary.entryPoints.find((n) => n.entryKind === "main");
@@ -61,16 +94,44 @@ export default function App() {
     setFocusedCycle(null);
     setError(null);
     try {
-      const graphData = await getWorkflow(rootId, maxDepth);
-      const { nodes, edges } = toFlowElements(graphData, rootId);
-      const laidOut = await layoutLeftToRight(nodes, edges);
+      const graph = await getWorkflow(rootId, maxDepth);
       if (request === latestRequest.current) {
-        setFlow({ nodes: laidOut, edges, cycles: graphData.cycles });
+        // Groups collapsed for the full graph would hide most of a workflow.
+        if (fullGraphShown) setCollapsed(new Set());
+        setView({ graph, rootId });
         setFocusedCycle(null);
       }
     } catch (e) {
       if (request === latestRequest.current) setError(String(e));
     }
+  }
+
+  async function loadFullGraph() {
+    const request = ++latestRequest.current;
+    setSelectedId(null);
+    setFocusedCycle(null);
+    setError(null);
+    try {
+      const graph = await getFullGraph();
+      if (request !== latestRequest.current) return;
+      // Too big to read node by node: open collapsed by file.
+      const initial = fullGraphGrouping(graph);
+      if (initial.mode !== "none") {
+        setGroupMode(initial.mode);
+        setCollapsed(initial.collapsed);
+      }
+      setView({ graph });
+    } catch (e) {
+      if (request === latestRequest.current) setError(String(e));
+    }
+  }
+
+  function toggleGroup(groupId: string) {
+    setCollapsed((prev) => {
+      const next = new Set(prev);
+      if (!next.delete(groupId)) next.add(groupId);
+      return next;
+    });
   }
 
   function handleSelectEntry(root: CodeNode) {
@@ -120,7 +181,7 @@ export default function App() {
               min={1}
               max={Math.max(12, depthLimit)}
               value={depthLimit}
-              disabled={unlimited}
+              disabled={unlimited || fullGraphShown}
               onChange={(e) => handleDepthChange(Number(e.target.value))}
             />
             <span className="depth-value">{unlimited ? "∞" : depthLimit}</span>
@@ -129,10 +190,33 @@ export default function App() {
             <input
               type="checkbox"
               checked={unlimited}
+              disabled={fullGraphShown}
               onChange={(e) => handleUnlimitedChange(e.target.checked)}
             />
             <span>Unlimited</span>
           </label>
+          <label className="group-control" htmlFor="group-mode">
+            <span className="toolbar-label">Group</span>
+            <select
+              id="group-mode"
+              className="toolbar-select"
+              value={groupMode}
+              onChange={(e) => setGroupMode(e.target.value as GroupMode)}
+              title="Double-click a group to collapse or expand it"
+            >
+              <option value="none">None</option>
+              <option value="file">File</option>
+              <option value="class">Class</option>
+            </select>
+          </label>
+          <button
+            type="button"
+            className={["toolbar-button", fullGraphShown && "active"].filter(Boolean).join(" ")}
+            disabled={!project}
+            onClick={() => void loadFullGraph()}
+          >
+            View full graph
+          </button>
         </header>
         <div className="canvas-body">
           {error && <div className="error-banner">{error}</div>}
@@ -143,6 +227,7 @@ export default function App() {
               focusedCycle={focusedCycle}
               onClearFocus={() => setFocusedCycle(null)}
               onStubClick={handleStubClick}
+              onToggleGroup={toggleGroup}
             />
           ) : (
             <div className="empty-state">{project ? "Pick an entry point to see its workflow." : "Open a Rust project folder to begin."}</div>

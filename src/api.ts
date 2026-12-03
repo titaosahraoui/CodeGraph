@@ -15,6 +15,11 @@ export function getWorkflow(rootId: string, maxDepth?: number): Promise<GraphDat
   return invoke("get_workflow", { rootId, maxDepth: maxDepth ?? null });
 }
 
+/** Every node and edge of the open project. */
+export function getFullGraph(): Promise<GraphData> {
+  return invoke("get_full_graph");
+}
+
 /** Functions and methods matching `query`, exact label matches first. */
 export function searchNodes(query: string, limit?: number): Promise<CodeNode[]> {
   return invoke("search_nodes", { query, limit: limit ?? null });
