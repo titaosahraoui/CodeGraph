@@ -63,9 +63,7 @@ export default function App() {
   const [recentProjects, setRecentProjects] = useState<string[]>([]);
   const [error, setError] = useState<string | null>(null);
   const [heuristicNoticeDismissed, setHeuristicNoticeDismissed] = useState(false);
-  const [theme, setTheme] = useState<Theme>(() =>
-    loadTheme(browserStorage(), window.matchMedia("(prefers-color-scheme: light)").matches),
-  );
+  const [theme, setTheme] = useState<Theme>(() => loadTheme(browserStorage()));
   const exporterRef = useRef<CanvasExporter | null>(null);
   const [exporting, setExporting] = useState(false);
 

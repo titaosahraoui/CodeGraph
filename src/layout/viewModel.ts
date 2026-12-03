@@ -13,6 +13,8 @@ export interface CallFlowData extends Record<string, unknown> {
   orders: number[];
   /** Every call site may not run, so the call itself may not happen. */
   conditional: boolean;
+  /** Every call site is a dynamic dispatch (trait object, virtual call). */
+  dispatch: boolean;
   /** Some call site runs in a loop. */
   loop: boolean;
   /** Some call site is awaited. */
@@ -28,6 +30,10 @@ export type StubFlowEdge = Edge<Record<string, never>>;
 export type WorkflowEdge = CallFlowEdge | StubFlowEdge;
 
 const DASHED = { strokeDasharray: "6 4" };
+/** Dynamic dispatch: dotted, unlike direct (solid) and conditional (dashed) calls. */
+const DOTTED = { strokeDasharray: "1 4", strokeLinecap: "round" as const };
+/** A conditional dynamic dispatch: dash-dot, both at once. */
+const DASH_DOTTED = { strokeDasharray: "6 3 1 3", strokeLinecap: "round" as const };
 /** Heuristic edges are guesses by name: drawn fainter than confirmed ones. */
 const FAINT = { opacity: 0.55 };
 /** Readable on both the dark and the light background (`--back-edge` in App.css). */
@@ -109,13 +115,14 @@ function mergeParallelEdges(calls: CallEdge[]): CallFlowEdge[] {
     const data: CallFlowData = {
       orders: group.map((c) => c.order).sort((a, b) => a - b),
       conditional: group.every((c) => c.contexts.includes("conditional")),
+      dispatch: group.every((c) => c.edgeKind === "dispatch"),
       loop: group.some((c) => c.contexts.includes("loop")),
       awaited: group.some((c) => c.isAwaited),
       heuristic: group.every((c) => c.resolution === "heuristic"),
       backEdge: group.some((c) => c.isBackEdge),
     };
     const style = {
-      ...(data.conditional && DASHED),
+      ...strokePattern(data),
       ...(data.heuristic && FAINT),
       ...(data.backEdge && { stroke: BACK_EDGE_COLOR }),
     };
@@ -132,6 +139,13 @@ function mergeParallelEdges(calls: CallEdge[]): CallFlowEdge[] {
       ...(Object.keys(style).length > 0 && { style }),
     };
   });
+}
+
+function strokePattern({ conditional, dispatch }: CallFlowData) {
+  if (conditional && dispatch) return DASH_DOTTED;
+  if (dispatch) return DOTTED;
+  if (conditional) return DASHED;
+  return {};
 }
 
 function edgeLabel({ orders, loop, awaited, backEdge }: CallFlowData): string {

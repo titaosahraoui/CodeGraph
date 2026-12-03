@@ -132,7 +132,15 @@ describe("edge flags and merging", () => {
     expect(e.label).toBe("1");
     expect(e.style?.strokeDasharray).toBeUndefined();
     expect(e.type).toBeUndefined();
-    expect(e.data).toEqual({ orders: [1], conditional: false, loop: false, awaited: false, heuristic: false, backEdge: false });
+    expect(e.data).toEqual({
+      orders: [1],
+      conditional: false,
+      dispatch: false,
+      loop: false,
+      awaited: false,
+      heuristic: false,
+      backEdge: false,
+    });
   });
 
   it("de-emphasizes heuristic edges and draws language-server edges at full strength", () => {
@@ -160,6 +168,25 @@ describe("edge flags and merging", () => {
     const nested = flowEdgeFor(edge(A, B, 1, { contexts: ["loop", "conditional"] }));
     expect(nested.style?.strokeDasharray).toBeDefined();
     expect(nested.data?.conditional).toBe(true);
+  });
+
+  it("dots dispatch edges so dynamic dispatch differs from direct and conditional calls", () => {
+    const direct = flowEdgeFor(edge(A, B, 1)).style?.strokeDasharray;
+    const conditional = flowEdgeFor(edge(A, B, 1, { contexts: ["conditional"] })).style?.strokeDasharray;
+    const dispatch = flowEdgeFor(edge(A, B, 1, { edgeKind: "dispatch" }));
+    expect(dispatch.data?.dispatch).toBe(true);
+    expect(dispatch.style?.strokeDasharray).toBeDefined();
+    expect(dispatch.style?.strokeDasharray).not.toBe(conditional);
+    expect(direct).toBeUndefined();
+    const conditionalDispatch = flowEdgeFor(edge(A, B, 1, { edgeKind: "dispatch", contexts: ["conditional"] }));
+    expect(conditionalDispatch.style?.strokeDasharray).toBeDefined();
+    expect([conditional, dispatch.style?.strokeDasharray]).not.toContain(conditionalDispatch.style?.strokeDasharray);
+  });
+
+  it("dots a merged edge only when every call is a dispatch", () => {
+    const mixed = flowEdgesFor([edge(A, B, 1, { edgeKind: "dispatch" }), edge(A, B, 2)])[0];
+    expect(mixed.data?.dispatch).toBe(false);
+    expect(mixed.style?.strokeDasharray).toBeUndefined();
   });
 
   it("badges loop and awaited calls", () => {

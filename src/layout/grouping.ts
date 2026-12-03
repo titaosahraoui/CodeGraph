@@ -40,7 +40,8 @@ interface Group {
  * before their members, as React Flow requires of parents. A group whose id is
  * in `collapsed` becomes one summary node: its members (and their "+N more"
  * stubs) disappear, edges inside it are dropped, and the edges crossing its
- * border merge into one unlabelled edge per neighbour and direction.
+ * border merge into one edge per neighbour and direction, labelled with a
+ * call-count badge ("×3") instead of step numbers.
  */
 export function groupElements(
   elements: { nodes: WorkflowNode[]; edges: WorkflowEdge[] },
@@ -114,12 +115,14 @@ export function groupElements(
     edges.push(merged);
   }
   for (const merged of aggregated.values()) {
-    if (merged.data!.backEdge) Object.assign(merged, RETURN_ARC);
+    const count = `×${merged.data!.callCount}`;
+    if (merged.data!.backEdge) Object.assign(merged, RETURN_ARC, { label: `${RETURN_ARC.label} ${count}` });
+    else merged.label = count;
   }
   return { nodes: [...groupNodes, ...members], edges };
 }
 
-/** How an all-back-edge aggregated edge is drawn: like a back-edge, minus order labels. */
+/** How an all-back-edge aggregated edge is drawn: like a back-edge, minus order labels (its count badge follows "↺"). */
 const RETURN_ARC = {
   type: "back",
   label: "↺",

@@ -125,10 +125,10 @@ describe("groupElements: collapsed groups", () => {
     expect(nodes[1].parentId).toBeUndefined();
   });
 
-  it("draws one unlabelled edge per neighbour and drops edges inside the group", () => {
+  it("draws one edge per neighbour with a call-count badge and no order labels, dropping edges inside the group", () => {
     const { edges } = grouped(graph, "file", [DB]);
     expect(edges.map((e) => [e.source, e.target, e.label])).toEqual([
-      ["src/main.rs::main", DB, undefined],
+      ["src/main.rs::main", DB, "×2"],
       ["src/main.rs::main", "src/main.rs::log", "3"],
     ]);
     expect(edges[0].data).toMatchObject({ aggregated: true, callCount: 2 });
@@ -137,7 +137,7 @@ describe("groupElements: collapsed groups", () => {
   it("aggregates edges between two collapsed groups into one", () => {
     const { nodes, edges } = grouped(graph, "file", [DB, MAIN]);
     expect(nodes.map((n) => n.id)).toEqual([MAIN, DB]);
-    expect(edges.map((e) => [e.id, e.source, e.target, e.label])).toEqual([[`${MAIN}->${DB}`, MAIN, DB, undefined]]);
+    expect(edges.map((e) => [e.id, e.source, e.target, e.label])).toEqual([[`${MAIN}->${DB}`, MAIN, DB, "×2"]]);
   });
 
   it("draws an aggregated edge as a return arc only when every merged call is a back-edge", () => {
@@ -152,10 +152,10 @@ describe("groupElements: collapsed groups", () => {
     const { edges } = grouped(cyclic, "file", [DB]);
     const back = edges.find((e) => e.source === DB)!;
     expect(back).toMatchObject({ target: "src/main.rs::main", type: "back", data: { backEdge: true, callCount: 2 } });
-    expect(back.label).toBe("↺");
+    expect(back.label).toBe("↺ ×2");
     const forward = edges.find((e) => e.target === DB)!;
     expect(forward.type).toBeUndefined();
-    expect(forward.label).toBeUndefined();
+    expect(forward.label).toMatch(/^×\d+$/);
   });
 
   it("hides the +N more stubs of collapsed members", () => {
