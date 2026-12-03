@@ -44,34 +44,3 @@ const NAMES: Record<Role, string> = {
 };
 
 export const roleName = (role: Role): string => NAMES[role];
-
-/** Left-to-right layer of a role (same order as the engine); undefined for other and mixed. */
-export function roleColumn(role: Role): number | undefined {
-  switch (role) {
-    case "entry":
-      return 0;
-    case "middleware":
-    case "page":
-      return 1;
-    case "router":
-    case "layout":
-      return 2;
-    case "controller":
-    case "component":
-      return 3;
-    case "registry":
-    case "hook":
-      return 4;
-    case "service":
-    case "store":
-      return 5;
-    case "repository":
-    case "model":
-    case "api":
-      return 6;
-    case "util":
-      return 7;
-    default:
-      return undefined;
-  }
-}

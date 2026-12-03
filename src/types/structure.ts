@@ -30,6 +30,8 @@ export interface MapNode {
   label: string;
   path: string;
   role: Role;
+  /** Left-to-right layer of the role; absent for other and mixed. */
+  column?: number;
   /** Folders: source files inside. Stubs: files hidden. */
   fileCount: number;
   /** Shows a ▸ chevron. */

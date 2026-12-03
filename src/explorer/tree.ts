@@ -71,7 +71,10 @@ export function ancestorsOf(path: string): string[] {
 
 /** Folders to show open at first: the ones leading to an entry file. */
 export function defaultOpen(entries: TreeEntry[]): Set<string> {
-  return new Set(entries.filter((e) => e.role === "entry").flatMap((e) => ancestorsOf(e.path)));
+  const toEntries = entries.filter((e) => e.role === "entry").flatMap((e) => ancestorsOf(e.path));
+  // No entry file to lead the way: open the top-level folders.
+  if (toEntries.length === 0) return new Set(entries.filter((e) => e.isDir && !e.path.includes("/")).map((e) => e.path));
+  return new Set(toEntries);
 }
 
 function parentOf(path: string): string {

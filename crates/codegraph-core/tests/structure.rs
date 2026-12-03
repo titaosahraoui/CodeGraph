@@ -408,3 +408,46 @@ fn path_aliases_follow_extends_and_also_resolve_calls() {
         "{calls:?}"
     );
 }
+
+#[test]
+fn expanded_files_stay_expandable_and_entry_only_folders_are_not_entry_coloured() {
+    let (_d, a) = fixture();
+    let view = a.overview(&[
+        "dir:server/routers".to_string(),
+        "file:server/routers/admin.router.ts".to_string(),
+    ]);
+    let router = view
+        .nodes
+        .iter()
+        .find(|n| n.id == "file:server/routers/admin.router.ts")
+        .unwrap();
+    assert!(
+        router.expanded && router.expandable,
+        "can be collapsed again"
+    );
+    let entry = view
+        .nodes
+        .iter()
+        .find(|n| n.id == "file:server/index.ts")
+        .unwrap();
+    assert!(!entry.expandable);
+    assert_eq!(entry.column, Some(0));
+    // Controller sits left of service; the frontend's Store left of Service too.
+    assert!(Role::Store.column() < Role::Service.column());
+}
+
+#[test]
+fn test_files_do_not_make_code_reached() {
+    let dir = TempDir::new().unwrap();
+    for (p, c) in [
+        ("index.ts", "import { a } from './a';\na();\n"),
+        ("a.ts", "export function a() {}\n"),
+        ("only.test.ts", "import { t } from './tested';\nt();\n"),
+        ("tested.ts", "export function t() {}\n"),
+    ] {
+        fs::write(dir.path().join(p), c).unwrap();
+    }
+    let a = analyze(dir.path(), &HeuristicResolver);
+    assert!(!a.file_details("tested.ts").unwrap().reached);
+    assert!(a.file_details("a.ts").unwrap().reached);
+}

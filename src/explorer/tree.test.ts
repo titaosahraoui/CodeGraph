@@ -61,4 +61,9 @@ describe("paths", () => {
   it("opens the folders leading to entry files first", () => {
     expect([...defaultOpen(ENTRIES)]).toEqual(["src"]);
   });
+
+  it("opens the top-level folders when no file is an entry", () => {
+    const noEntry = ENTRIES.map((e) => (e.role === "entry" ? { ...e, role: "other" as const } : e));
+    expect([...defaultOpen(noEntry)].sort()).toEqual(["docs", "src"]);
+  });
 });

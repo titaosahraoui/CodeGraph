@@ -5,7 +5,6 @@ import { MarkerType, type Edge, type Node } from "@xyflow/react";
 import type { CodeNode, GraphData } from "../types/graph";
 import type { FileView, MapEdge, MapNode, MapView } from "../types/structure";
 import { mergeParallelEdges } from "../layout/viewModel";
-import { roleColumn } from "./roleColors";
 
 export interface MapNodeData extends Record<string, unknown> {
   map: MapNode;
@@ -53,7 +52,7 @@ export function structuralElements(view: MapView): {
   const groups: MapGroupNode[] = [];
   const nodes: MapFlowNode[] = [];
   for (const map of view.nodes) {
-    const column = map.parentId ? undefined : roleColumn(map.role);
+    const column = map.parentId ? undefined : map.column;
     if (map.kind === "folder" && map.expanded) {
       groups.push({
         id: map.id,

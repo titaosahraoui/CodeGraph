@@ -37,6 +37,9 @@ pub struct MapNode {
     pub label: String,
     pub path: String,
     pub role: Role,
+    /// The left-to-right layer of the role, if it has one.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub column: Option<u8>,
     /// Folders: source files inside. Stubs: files hidden.
     pub file_count: usize,
     /// Showing a ▸ chevron: expanding would reveal something.
@@ -218,7 +221,8 @@ impl<'a> Structure<'a> {
     /// Files an entry reaches through import edges, entries included.
     fn reached(&self) -> HashSet<&str> {
         let mut by_source: HashMap<&str, Vec<&str>> = HashMap::new();
-        for e in &self.edges {
+        // Tests import what they test: that does not make it reachable from an entry.
+        for e in self.edges.iter().filter(|e| !is_test_file(&e.source)) {
             by_source.entry(&e.source).or_default().push(&e.target);
         }
         let mut seen: HashSet<&str> = self.entries.iter().map(String::as_str).collect();
@@ -252,6 +256,7 @@ impl<'a> Structure<'a> {
             label: base_name(file).to_string(),
             path: file.to_string(),
             role: self.role(file),
+            column: self.role(file).column(),
             file_count: 0,
             expandable,
             expanded,
@@ -262,13 +267,16 @@ impl<'a> Structure<'a> {
 
     fn dir_node(&self, dir: &str, expanded: bool) -> MapNode {
         let inside = self.files_under(dir);
-        let roles: Vec<Role> = inside.iter().map(|f| self.role(f)).collect();
+        // A folder is no entry because it holds one: judge its files by name.
+        let roles: Vec<Role> = inside.iter().map(|f| classify_file(f)).collect();
+        let role = classify_folder(dir, &roles);
         MapNode {
             id: format!("dir:{dir}"),
             kind: MapNodeKind::Folder,
             label: format!("{}/", base_name(dir)),
             path: dir.to_string(),
-            role: classify_folder(dir, &roles),
+            role,
+            column: role.column(),
             file_count: inside.len(),
             expandable: !expanded,
             expanded,
@@ -384,8 +392,8 @@ impl Analysis {
         }
         for file in &file_nodes {
             let is_source = sources.contains(file);
-            let expandable =
-                !s.entries.contains(file.as_str()) && !is_source && s.has_outgoing(file);
+            // Entries always show their imports; any other file can be opened or closed.
+            let expandable = !s.entries.contains(file.as_str()) && s.has_outgoing(file);
             let mut node = s.file_node(file, is_source, expandable);
             node.parent_id = expanded_dirs
                 .iter()
@@ -404,6 +412,7 @@ impl Analysis {
                     label: format!("+{hidden} more"),
                     path: dir.to_string(),
                     role: Role::Mixed,
+                    column: None,
                     file_count: hidden,
                     expandable: false,
                     expanded: false,

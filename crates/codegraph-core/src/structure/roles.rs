@@ -40,9 +40,10 @@ impl Role {
             Role::Router | Role::Layout => 2,
             Role::Controller | Role::Component => 3,
             Role::Registry | Role::Hook => 4,
-            Role::Service | Role::Store => 5,
-            Role::Repository | Role::Model | Role::Api => 6,
-            Role::Util => 7,
+            Role::Store => 5,
+            Role::Service | Role::Api => 6,
+            Role::Repository | Role::Model => 7,
+            Role::Util => 8,
             Role::Other | Role::Mixed => return None,
         })
     }

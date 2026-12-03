@@ -66,7 +66,9 @@ export function Explorer({ entries, highlightPath, reveal, onOpenFolder, onOpenF
               .join(" ")}
             style={{ paddingLeft: 8 + depth * 14 }}
             title={node.dimmed ? `${node.path}\nnot reached from any entry` : node.path}
-            onClick={() => {
+            onClick={(e) => {
+              // The clicks of a double-click do not navigate: it opens the editor.
+              if (e.detail > 1) return;
               if (node.isDir) {
                 toggle(node.path);
                 onOpenFolder(node.path);

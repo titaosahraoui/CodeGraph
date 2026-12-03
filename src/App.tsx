@@ -779,6 +779,9 @@ export default function App() {
               onSelectNode={(id) => {
                 setMapPanel(null);
                 setPanelNodeId(id);
+                // Ids are `path::Qualified.Name`: show the file in the Explorer.
+                const file = id.split("::")[0];
+                if (tree.some((e) => e.path === file)) revealInExplorer(file);
               }}
               onSelectMap={selectMapNode}
               onOpenMap={openMapNode}

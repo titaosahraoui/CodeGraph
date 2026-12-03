@@ -5,20 +5,21 @@ import type { FileFlowNode, FolderFlowNode, MoreFlowNode } from "../map/mapEleme
 import { ROLE_COLORS, roleName } from "../map/roleColors";
 
 /** The ▸ chevron: a click expands only this node and does not select it. */
-function Chevron({ id }: { id: string }) {
+function Chevron({ id, expanded }: { id: string; expanded: boolean }) {
   const { toggleExpand } = useMapActions();
+  const label = expanded ? "Collapse" : "Expand";
   return (
     <button
       type="button"
       className="map-chevron nodrag"
-      title="Expand"
-      aria-label="Expand"
+      title={label}
+      aria-label={label}
       onClick={(e) => {
         e.stopPropagation();
         toggleExpand(id);
       }}
     >
-      ▸
+      {expanded ? "▾" : "▸"}
     </button>
   );
 }
@@ -37,7 +38,7 @@ export function FileNode({ data }: NodeProps<FileFlowNode>) {
         <div className="map-node-label">{map.label}</div>
         <div className="map-node-role">{roleName(map.role)}</div>
       </div>
-      {map.expandable && <Chevron id={map.id} />}
+      {map.expandable && <Chevron id={map.id} expanded={map.expanded} />}
       <Handle type="source" position={Position.Right} />
     </div>
   );
@@ -59,7 +60,7 @@ export function FolderNode({ data }: NodeProps<FolderFlowNode>) {
           {roleName(map.role)} · {map.fileCount} {map.fileCount === 1 ? "file" : "files"}
         </div>
       </div>
-      {map.expandable && <Chevron id={map.id} />}
+      {map.expandable && <Chevron id={map.id} expanded={map.expanded} />}
       <Handle type="source" position={Position.Right} />
     </div>
   );

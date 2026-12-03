@@ -16,11 +16,11 @@ const mapNode = (over: Partial<MapNode> & Pick<MapNode, "id" | "kind" | "role">)
 describe("structuralElements", () => {
   const view: MapView = {
     nodes: [
-      mapNode({ id: "file:app.ts", kind: "file", role: "entry" }),
-      mapNode({ id: "dir:routers", kind: "folder", role: "router", expandable: true, fileCount: 2 }),
+      mapNode({ id: "file:app.ts", kind: "file", role: "entry", column: 0 }),
+      mapNode({ id: "dir:routers", kind: "folder", role: "router", column: 2, expandable: true, fileCount: 2 }),
       mapNode({ id: "dir:mix", kind: "folder", role: "mixed" }),
-      mapNode({ id: "dir:ctl", kind: "folder", role: "controller", expanded: true, fileCount: 3 }),
-      mapNode({ id: "file:ctl/a.ts", kind: "file", role: "controller", parentId: "dir:ctl" }),
+      mapNode({ id: "dir:ctl", kind: "folder", role: "controller", column: 3, expanded: true, fileCount: 3 }),
+      mapNode({ id: "file:ctl/a.ts", kind: "file", role: "controller", column: 3, parentId: "dir:ctl" }),
       mapNode({ id: "more:ctl", kind: "more", role: "mixed", parentId: "dir:ctl", fileCount: 2 }),
     ],
     edges: [
