@@ -1,6 +1,6 @@
 import { open } from "@tauri-apps/plugin-dialog";
 import type { Edge } from "@xyflow/react";
-import { useCallback, useEffect, useMemo, useReducer, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useReducer, useRef, useState } from "react";
 import {
   analyzeProject,
   cancelAnalysis,
@@ -23,7 +23,7 @@ import { IDLE, jobReducer, type JobKind } from "./jobs/analysisJob";
 import { layoutLeftToRight } from "./layout/elkLayout";
 import { fullGraphGrouping, groupElements, groupIdOf, type GroupedNode, type GroupMode } from "./layout/grouping";
 import { toFlowElements } from "./layout/viewModel";
-import { loadTheme, saveTheme, type Theme } from "./theme/theme";
+import { browserStorage, loadTheme, saveTheme, type Theme } from "./theme/theme";
 import type { CodeNode, GraphData, ProjectSummary } from "./types/graph";
 import "./App.css";
 
@@ -64,19 +64,21 @@ export default function App() {
   const [error, setError] = useState<string | null>(null);
   const [heuristicNoticeDismissed, setHeuristicNoticeDismissed] = useState(false);
   const [theme, setTheme] = useState<Theme>(() =>
-    loadTheme(localStorage, window.matchMedia("(prefers-color-scheme: light)").matches),
+    loadTheme(browserStorage(), window.matchMedia("(prefers-color-scheme: light)").matches),
   );
   const exporterRef = useRef<CanvasExporter | null>(null);
   const [exporting, setExporting] = useState(false);
 
-  useEffect(() => {
+  const otherTheme: Theme = theme === "dark" ? "light" : "dark";
+
+  // Before the first paint, so a light theme does not flash dark at start-up.
+  useLayoutEffect(() => {
     document.documentElement.dataset.theme = theme;
   }, [theme]);
 
   function toggleTheme() {
-    const next = theme === "dark" ? "light" : "dark";
-    setTheme(next);
-    saveTheme(localStorage, next);
+    setTheme(otherTheme);
+    saveTheme(browserStorage(), otherTheme);
   }
 
   const effectiveDepth = unlimited ? undefined : depthLimit;
@@ -189,8 +191,7 @@ export default function App() {
       } else {
         const exporter = exporterRef.current;
         if (!exporter) throw new Error("the graph is still being laid out");
-        const background = getComputedStyle(document.documentElement).getPropertyValue("--bg").trim();
-        contents = await exporter(format, background);
+        contents = await exporter(format);
       }
       await saveExport(exportFileName(project.rootPath, rootLabel, format), contents);
     } catch (e) {
@@ -380,10 +381,10 @@ export default function App() {
             type="button"
             className="toolbar-button theme-toggle"
             onClick={toggleTheme}
-            aria-label={theme === "dark" ? "Switch to light theme" : "Switch to dark theme"}
-            title={theme === "dark" ? "Switch to light theme" : "Switch to dark theme"}
+            aria-label={`Switch to ${otherTheme} theme`}
+            title={`Switch to ${otherTheme} theme`}
           >
-            {theme === "dark" ? "☀ Light" : "☾ Dark"}
+            {otherTheme === "light" ? "☀ Light" : "☾ Dark"}
           </button>
         </header>
         <div className="canvas-body">

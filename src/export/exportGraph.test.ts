@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { GraphData } from "../types/graph";
-import { exportContents, exportFileName, graphJson, imageFrame } from "./exportGraph";
+import { dataUrlContents, exportFileName, graphJson, imageFrame } from "./exportGraph";
 
 describe("exportFileName", () => {
   it("names the project and the workflow root", () => {
@@ -47,13 +47,13 @@ describe("imageFrame", () => {
   });
 });
 
-describe("exportContents", () => {
+describe("dataUrlContents", () => {
   it("keeps a PNG as its base64 payload", () => {
-    expect(exportContents("data:image/png;base64,iVBORw0KGgo=")).toEqual({ base64: "iVBORw0KGgo=" });
+    expect(dataUrlContents("data:image/png;base64,iVBORw0KGgo=")).toEqual({ base64: "iVBORw0KGgo=" });
   });
 
   it("decodes an SVG data URL to its text", () => {
-    expect(exportContents("data:image/svg+xml;charset=utf-8,%3Csvg%20a%3D%221%2C2%22%2F%3E")).toEqual({
+    expect(dataUrlContents("data:image/svg+xml;charset=utf-8,%3Csvg%20a%3D%221%2C2%22%2F%3E")).toEqual({
       text: '<svg a="1,2"/>',
     });
   });

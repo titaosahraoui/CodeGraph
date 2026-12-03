@@ -12,6 +12,13 @@ pub enum ExportContents {
     Base64(String),
 }
 
+/// The save-dialog filter for `file_name`: its extension's label (`SVG`) and
+/// the extension itself; `None` without an extension.
+pub fn export_filter(file_name: &str) -> Option<(String, String)> {
+    let ext = Path::new(file_name).extension()?.to_str()?;
+    Some((ext.to_uppercase(), ext.to_string()))
+}
+
 /// Writes `contents` to `path`, decoding base64 first; nothing is written
 /// if it does not decode.
 pub fn write_export(path: &Path, contents: ExportContents) -> Result<(), String> {

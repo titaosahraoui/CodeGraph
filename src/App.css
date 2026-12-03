@@ -9,7 +9,7 @@
   --muted: #8a92a3;
   --accent: #5b9cff;
   --rust: #dea584;
-  --back-edge: #e5994b;
+  --back-edge: #d9822b;
   --hover: #252a33;
   --error-bg: #5c1f24;
   --info-bg: #1f3550;
@@ -340,7 +340,7 @@ body,
 .flow-node.cycle-focused {
   border-color: var(--back-edge);
   border-left-color: var(--back-edge);
-  box-shadow: 0 0 0 2px rgba(229, 153, 75, 0.35);
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--back-edge) 35%, transparent);
 }
 
 .flow-node.cycle-dimmed,
@@ -489,7 +489,7 @@ body,
   height: 100%;
   border: 1px dashed var(--border);
   border-radius: 8px;
-  background: rgba(91, 156, 255, 0.04);
+  background: color-mix(in srgb, var(--accent) 4%, transparent);
 }
 
 .group-node-header {
@@ -664,5 +664,5 @@ body,
 
 .react-flow__node.selected .flow-node {
   border-color: var(--accent);
-  box-shadow: 0 0 0 2px rgba(91, 156, 255, 0.35);
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--accent) 35%, transparent);
 }

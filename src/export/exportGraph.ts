@@ -1,20 +1,14 @@
 // Exporting the graph on the canvas: as an image (SVG, PNG) or as its GraphData (JSON).
 
+import type { Rect } from "@xyflow/react";
 import { toPng, toSvg } from "html-to-image";
 import type { GraphData } from "../types/graph";
 
 export type ExportFormat = "svg" | "png" | "json";
+export type ImageFormat = Exclude<ExportFormat, "json">;
 
 /** What `save_export` writes: text as is, or base64-encoded bytes. */
 export type ExportContents = { text: string } | { base64: string };
-
-/** A rectangle in flow coordinates. */
-export interface Rect {
-  x: number;
-  y: number;
-  width: number;
-  height: number;
-}
 
 /** The image size, and the viewport transform that puts the nodes inside it. */
 export interface ImageFrame {
@@ -26,9 +20,9 @@ export interface ImageFrame {
 }
 
 /** Empty space around the nodes in an exported image, in pixels. */
-export const IMAGE_PADDING = 40;
+const IMAGE_PADDING = 40;
 /** The longest side of an exported image; larger graphs are scaled down to fit. */
-export const MAX_IMAGE_SIDE = 8000;
+const MAX_IMAGE_SIDE = 8000;
 
 /** `<project>-<root>.<ext>`, or `<project>-full-graph.<ext>` without a root. */
 export function exportFileName(rootPath: string, rootLabel: string | null, format: ExportFormat): string {
@@ -41,6 +35,7 @@ function safeName(name: string): string {
   return name.replace(/[<>:"/\\|?*\s]+/g, "-").replace(/^-+|-+$/g, "");
 }
 
+/** The graph data as indented JSON, as it came from the engine. */
 export function graphJson(graph: GraphData): string {
   return `${JSON.stringify(graph, null, 2)}\n`;
 }
@@ -59,7 +54,7 @@ export function imageFrame(bounds: Rect, padding: number, maxSide: number): Imag
 }
 
 /** The payload of an html-to-image data URL: base64 for PNG, decoded text for SVG. */
-export function exportContents(dataUrl: string): ExportContents {
+export function dataUrlContents(dataUrl: string): ExportContents {
   const comma = dataUrl.indexOf(",");
   const header = dataUrl.slice(0, comma);
   const payload = dataUrl.slice(comma + 1);
@@ -73,12 +68,14 @@ export function exportContents(dataUrl: string): ExportContents {
 export async function renderImage(
   viewport: HTMLElement,
   bounds: Rect,
-  format: "svg" | "png",
+  format: ImageFormat,
   backgroundColor: string,
 ): Promise<ExportContents> {
   const frame = imageFrame(bounds, IMAGE_PADDING, MAX_IMAGE_SIDE);
   const options = {
     backgroundColor,
+    // One image pixel per CSS pixel, whatever the display, so the size cap holds.
+    pixelRatio: 1,
     width: frame.width,
     height: frame.height,
     style: {
@@ -88,5 +85,5 @@ export async function renderImage(
     },
   };
   const dataUrl = format === "svg" ? await toSvg(viewport, options) : await toPng(viewport, options);
-  return exportContents(dataUrl);
+  return dataUrlContents(dataUrl);
 }

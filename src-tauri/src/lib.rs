@@ -7,7 +7,7 @@ mod recent;
 
 use codegraph_core::{CodeNode, GraphData};
 use commands::{AppState, ExportContents, JobEvent, JobId, JobRequest};
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use tauri::{AppHandle, Emitter, Manager, State};
 
 /// Starts `request` on a blocking-task thread, its events going to the
@@ -112,18 +112,13 @@ async fn save_export(
 ) -> Result<Option<String>, String> {
     use tauri_plugin_dialog::DialogExt;
     tauri::async_runtime::spawn_blocking(move || {
-        let ext = Path::new(&file_name)
-            .extension()
-            .and_then(|e| e.to_str())
-            .unwrap_or_default()
-            .to_string();
         let mut dialog = app
             .dialog()
             .file()
             .set_title("Export graph")
             .set_file_name(&file_name);
-        if !ext.is_empty() {
-            dialog = dialog.add_filter(ext.to_uppercase(), &[ext.as_str()]);
+        if let Some((label, ext)) = commands::export_filter(&file_name) {
+            dialog = dialog.add_filter(label, &[ext.as_str()]);
         }
         let Some(chosen) = dialog.blocking_save_file() else {
             return Ok(None);

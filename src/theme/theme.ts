@@ -7,6 +7,17 @@ export type ThemeStorage = Pick<Storage, "getItem" | "setItem">;
 
 const THEME_KEY = "codegraph.theme";
 
+const NO_STORAGE: ThemeStorage = { getItem: () => null, setItem: () => {} };
+
+/** `localStorage`, or a storage that keeps nothing where the webview refuses it. */
+export function browserStorage(): ThemeStorage {
+  try {
+    return window.localStorage;
+  } catch {
+    return NO_STORAGE;
+  }
+}
+
 /** The theme the user picked last, else the system's (`prefersLight`). */
 export function loadTheme(storage: ThemeStorage, prefersLight: boolean): Theme {
   let stored: string | null = null;

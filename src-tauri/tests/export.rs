@@ -51,3 +51,16 @@ fn contents_deserialize_from_the_front_end_shape() {
     let bytes: ExportContents = serde_json::from_str(r#"{ "base64": "AA==" }"#).unwrap();
     assert!(matches!(bytes, ExportContents::Base64(b) if b == "AA=="));
 }
+
+#[test]
+fn the_save_dialog_offers_the_export_extension() {
+    assert_eq!(
+        commands::export_filter("shop-main.svg"),
+        Some(("SVG".to_string(), "svg".to_string()))
+    );
+    assert_eq!(
+        commands::export_filter("graph.json"),
+        Some(("JSON".to_string(), "json".to_string()))
+    );
+    assert_eq!(commands::export_filter("graph"), None);
+}

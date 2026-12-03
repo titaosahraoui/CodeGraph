@@ -9,7 +9,7 @@ import {
   type Edge,
 } from "@xyflow/react";
 import { useEffect, useMemo, type RefObject } from "react";
-import { renderImage, type ExportContents } from "../export/exportGraph";
+import { renderImage, type ExportContents, type ImageFormat } from "../export/exportGraph";
 import type { GroupedNode } from "../layout/grouping";
 import type { Theme } from "../theme/theme";
 import { BackEdge } from "./BackEdge";
@@ -34,7 +34,7 @@ export interface CycleFocus {
 }
 
 /** Renders the whole graph on the canvas as an image. */
-export type CanvasExporter = (format: "svg" | "png", backgroundColor: string) => Promise<ExportContents>;
+export type CanvasExporter = (format: ImageFormat) => Promise<ExportContents>;
 
 interface Props {
   theme: Theme;
@@ -94,10 +94,12 @@ function ExportBridge({ exporterRef }: { exporterRef: RefObject<CanvasExporter |
   const { getNodes, getNodesBounds } = useReactFlow();
   const store = useReactFlowStoreApi();
   useEffect(() => {
-    exporterRef.current = (format, backgroundColor) => {
+    exporterRef.current = (format) => {
       const viewport = store.optionsStore.getState().domNode?.querySelector<HTMLElement>(".react-flow__viewport");
       if (!viewport) return Promise.reject(new Error("the canvas is not ready"));
-      return renderImage(viewport, getNodesBounds(getNodes()), format, backgroundColor);
+      // The page background of the current theme.
+      const background = getComputedStyle(document.documentElement).getPropertyValue("--bg").trim();
+      return renderImage(viewport, getNodesBounds(getNodes()), format, background);
     };
     return () => {
       exporterRef.current = null;
