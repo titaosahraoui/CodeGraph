@@ -739,3 +739,56 @@ body,
   opacity: 0.8;
   font-style: italic;
 }
+
+/* Sidebar "Language servers" panel. */
+.language-servers summary {
+  cursor: pointer;
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.server-missing-count {
+  font-weight: 400;
+  opacity: 0.75;
+}
+
+.server-list {
+  list-style: none;
+  margin: 6px 0 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.server-row {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  font-size: 12px;
+}
+
+.server-head {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.server-status-ok {
+  color: #3fb950;
+}
+
+.server-status-missing {
+  opacity: 0.7;
+}
+
+.server-detail {
+  opacity: 0.7;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.server-row .toolbar-button {
+  align-self: flex-start;
+}
