@@ -135,11 +135,16 @@ export default function App() {
     // Runs once per batch; the handlers read the latest state then.
   }, [resolutionRevision]);
 
-  // A server is missing: find out which can be installed from here.
+  // Which servers are installed, and which can be installed from here.
+  const refreshServers = useCallback(() => {
+    listLanguageServers().then(setServers, () => setServers([]));
+  }, []);
+  useEffect(refreshServers, [refreshServers]);
+  // A server went missing since (uninstalled meanwhile): look again.
   const missingServer = resolution?.fallbacks.some((f) => f.fallback?.reason === "missing") ?? false;
   useEffect(() => {
-    if (missingServer) listLanguageServers().then(setServers, () => setServers([]));
-  }, [missingServer]);
+    if (missingServer) refreshServers();
+  }, [missingServer, refreshServers]);
 
   const refreshRecentProjects = useCallback(() => {
     listRecentProjects().then(setRecentProjects, () => setRecentProjects([]));
@@ -252,7 +257,9 @@ export default function App() {
     try {
       await installLanguageServer(language);
       setInstalling(null);
-      void startJob("reanalyze", reanalyze);
+      refreshServers();
+      // A project is open: re-analyze so the new server resolves its calls.
+      if (project) void startJob("reanalyze", reanalyze);
     } catch (e) {
       setInstalling(null);
       setError(`Install failed: ${String(e)}`);
@@ -365,6 +372,10 @@ export default function App() {
         onSelect={handleSelectEntry}
         onSelectCycle={focusCycle}
         searchNodes={searchNodes}
+        servers={servers}
+        installing={installing}
+        canInstall={job === null}
+        onInstallServer={(language) => void installServer(language)}
       />
       <main className="canvas">
         <header className="toolbar">

@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { jobProgress, type ActiveJob } from "../jobs/analysisJob";
 import { resolutionProgress, type ServerResolution } from "../jobs/serverResolution";
+import { serverRow } from "../servers/serverRows";
 import {
   DEFAULT_ENTRY_FILTER,
   filterFunctionHits,
@@ -8,7 +9,7 @@ import {
   hiddenTestCount,
   type EntryFilter,
 } from "../sidebar/entryGroups";
-import type { CodeNode, EntryKind, Language, ProjectSummary } from "../types/graph";
+import type { CodeNode, EntryKind, InstallProgress, Language, ProjectSummary, ServerInfo } from "../types/graph";
 
 const SEARCH_DEBOUNCE_MS = 150;
 
@@ -40,6 +41,13 @@ interface Props {
   onSelectCycle: (cycle: string[]) => void;
   /** Every function and method matching the query, to use as a root. */
   searchNodes: (query: string) => Promise<CodeNode[]>;
+  /** Every language server and whether it is installed. */
+  servers: ServerInfo[];
+  /** The install running, if any. */
+  installing: InstallProgress | null;
+  /** Installs are off while an analysis runs (it would restart the servers). */
+  canInstall: boolean;
+  onInstallServer: (language: Language) => void;
 }
 
 function splitNodeId(id: string): [string, string] {
@@ -79,6 +87,10 @@ export function Sidebar({
   onSelect,
   onSelectCycle,
   searchNodes,
+  servers,
+  installing,
+  canInstall,
+  onInstallServer,
 }: Props) {
   const [filter, setFilter] = useState<EntryFilter>(DEFAULT_ENTRY_FILTER);
   // null while a search is pending.
@@ -146,6 +158,8 @@ export function Sidebar({
 
       {job && <JobProgress job={job} onCancel={onCancelJob} />}
       {!job && resolution && !resolution.finished && <ResolutionProgress resolution={resolution} onCancel={onCancelJob} />}
+
+      <LanguageServers servers={servers} installing={installing} canInstall={canInstall} onInstall={onInstallServer} />
 
       <RecentProjects
         // Open while no project is, collapsed once one is.
@@ -287,6 +301,62 @@ function ResolutionProgress({ resolution, onCancel }: { resolution: ServerResolu
       <progress max={1} value={fraction} aria-label={label} />
       <div className="job-progress-label">{label}</div>
     </div>
+  );
+}
+
+/** Each language server: installed (where), installing, or a one-click install. */
+function LanguageServers({
+  servers,
+  installing,
+  canInstall,
+  onInstall,
+}: {
+  servers: ServerInfo[];
+  installing: InstallProgress | null;
+  canInstall: boolean;
+  onInstall: (language: Language) => void;
+}) {
+  if (servers.length === 0) return null;
+  const missing = servers.filter((s) => !s.path).length;
+  return (
+    <details className="language-servers" open={missing > 0 || installing !== null}>
+      <summary>
+        Language servers{missing > 0 && <span className="server-missing-count"> · {missing} missing</span>}
+      </summary>
+      <ul className="server-list">
+        {servers.map((server) => {
+          const row = serverRow(server, installing);
+          return (
+            <li key={server.language} className="server-row">
+              <div className="server-head">
+                <span className="server-name">{server.name}</span>
+                <span className={`server-status server-status-${row.status === "Installed" ? "ok" : "missing"}`}>
+                  {row.status}
+                </span>
+              </div>
+              {row.detail && (
+                <div className="server-detail" title={row.detail}>
+                  {row.detail}
+                </div>
+              )}
+              {row.status === "Installing" && installing?.fraction !== undefined && (
+                <progress max={1} value={installing.fraction} aria-label={row.detail} />
+              )}
+              {row.action !== "none" && (
+                <button
+                  type="button"
+                  className="toolbar-button"
+                  disabled={row.action === "busy" || !canInstall}
+                  onClick={() => onInstall(server.language)}
+                >
+                  Install
+                </button>
+              )}
+            </li>
+          );
+        })}
+      </ul>
+    </details>
   );
 }
 
