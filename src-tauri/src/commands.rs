@@ -2,6 +2,7 @@
 //! tested without a Tauri runtime. The `#[tauri::command]` wrappers in
 //! `lib.rs` only add threading and IPC.
 
+pub use crate::export::{ExportContents, write_export};
 use crate::{editor, recent};
 use codegraph_core::walk::SkippedFile;
 use codegraph_core::{

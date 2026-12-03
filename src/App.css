@@ -10,14 +10,39 @@
   --accent: #5b9cff;
   --rust: #dea584;
   --back-edge: #e5994b;
+  --hover: #252a33;
+  --error-bg: #5c1f24;
+  --info-bg: #1f3550;
   font-family: Inter, "Segoe UI", system-ui, sans-serif;
   font-size: 14px;
   color: var(--text);
   background: var(--bg);
 }
 
+:root[data-theme="light"] {
+  color-scheme: light;
+  --bg: #f6f7f9;
+  --panel: #ffffff;
+  --border: #d5d9e0;
+  --text: #1d2129;
+  --muted: #5f6878;
+  --accent: #2f6fdb;
+  --rust: #b5653a;
+  --hover: #eceff4;
+  --error-bg: #fbe0e2;
+  --info-bg: #dde9fb;
+}
+
 * {
   box-sizing: border-box;
+}
+
+.toolbar-select {
+  cursor: pointer;
+}
+
+.theme-toggle {
+  margin-left: auto;
 }
 
 html,
@@ -151,7 +176,7 @@ body,
 
 .entry:hover,
 .cycle:hover {
-  background: #252a33;
+  background: var(--hover);
 }
 
 .entry.selected {
@@ -279,11 +304,11 @@ body,
 }
 
 .error-banner {
-  background: #5c1f24;
+  background: var(--error-bg);
 }
 
 .info-banner {
-  background: #1f3550;
+  background: var(--info-bg);
 }
 
 .banner-close {
@@ -596,7 +621,7 @@ body,
   margin-top: 8px;
   padding: 6px 8px;
   border-radius: 6px;
-  background: #5c1f24;
+  background: var(--error-bg);
   font-size: 12px;
 }
 
