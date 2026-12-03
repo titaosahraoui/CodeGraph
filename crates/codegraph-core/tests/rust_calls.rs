@@ -25,6 +25,7 @@ fn show(callee: &CalleeExpr) -> String {
             name,
         } => format!(".{name}"),
         CalleeExpr::StructLiteral { type_name } => format!("{type_name}{{}}"),
+        CalleeExpr::Command { name } => format!("cmd:{name}"),
     }
 }
 

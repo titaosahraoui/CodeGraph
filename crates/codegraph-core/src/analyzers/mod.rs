@@ -3,10 +3,12 @@
 
 mod rust;
 pub(crate) mod text;
+mod typescript;
 
 pub use rust::RustAnalyzer;
+pub use typescript::TypeScriptAnalyzer;
 
-use crate::model::{CodeNode, EdgeKind, FlowContext, Language};
+use crate::model::{CodeNode, EdgeKind, EntryKind, FlowContext, Language};
 use serde::Serialize;
 
 /// 0-based line and UTF-16 column (LSP convention).
@@ -33,6 +35,8 @@ pub enum CalleeExpr {
     Method { receiver: Receiver, name: String },
     /// `Foo { .. }`
     StructLiteral { type_name: String },
+    /// `invoke("name", ..)` in a Tauri front end: the Rust command `name`.
+    Command { name: String },
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -67,6 +71,11 @@ pub struct DefinedSymbol {
 }
 
 /// `use a::b::c as d` gives `{ local_name: "d", path: ["a", "b", "c"] }`.
+///
+/// TS/JS bindings are `[specifier, imported name]`: `import { a as b } from
+/// './x'` gives `{ local_name: "b", path: ["./x", "a"] }`; a default import
+/// names `default`, a namespace import `*`. Re-exports (`export { a } from`)
+/// bind the exported name the same way, and `export * from './x'` binds `*`.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct ImportBinding {
     pub local_name: String,
@@ -89,6 +98,18 @@ pub struct FileAnalysis {
     pub call_sites: Vec<CallSite>,
     pub imports: Vec<ImportBinding>,
     pub trait_impls: Vec<TraitImpl>,
+    /// TS/JS: the local name the file's default export refers to.
+    pub default_export: Option<String>,
+    /// Call sites whose target, once resolved, is an entry point of this
+    /// kind (the component a React root renders).
+    pub entry_targets: Vec<EntryTarget>,
+}
+
+/// Call site `site_idx` (into `call_sites`) makes its target an entry point.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct EntryTarget {
+    pub site_idx: usize,
+    pub kind: EntryKind,
 }
 
 pub trait LanguageAnalyzer: Send + Sync {
@@ -125,7 +146,7 @@ impl AnalyzerSet {
     }
 }
 
-/// The analyzers shipped with the engine (Rust only for now).
+/// The analyzers shipped with the engine.
 pub fn default_analyzers() -> AnalyzerSet {
-    AnalyzerSet::new(vec![Box::new(RustAnalyzer)])
+    AnalyzerSet::new(vec![Box::new(RustAnalyzer), Box::new(TypeScriptAnalyzer)])
 }

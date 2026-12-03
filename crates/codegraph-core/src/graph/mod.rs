@@ -55,12 +55,23 @@ impl CodeGraph {
             index_of.insert(symbol.node.id.clone(), idx);
         }
         for call in resolved {
-            let site = &project.files[call.file_idx].call_sites[call.site_idx];
+            let file = &project.files[call.file_idx];
+            let site = &file.call_sites[call.site_idx];
             let (Some(&from), Some(&to)) =
                 (index_of.get(&site.caller_id), index_of.get(&call.target_id))
             else {
                 continue;
             };
+            // The component a React root renders starts a workflow, wherever it is.
+            if let Some(target) = file
+                .entry_targets
+                .iter()
+                .find(|t| t.site_idx == call.site_idx)
+                && !graph[to].is_entry_point
+            {
+                graph[to].is_entry_point = true;
+                graph[to].entry_kind = Some(target.kind);
+            }
             // Calling a struct (`T(..)`, or `T::new()` with no project `new`)
             // constructs it, whatever the call looked like. Calling a trait
             // method declaration, or one of its implementations reached

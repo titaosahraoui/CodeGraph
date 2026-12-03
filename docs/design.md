@@ -95,6 +95,8 @@ interface GraphData { nodes: CodeNode[]; edges: CallEdge[]; cycles: string[][]; 
 | TypeScript | `<module>` of `index.*` / `main.*`, Express `app.get/post/...(path, handler)` handlers, Next.js `app/**/route.ts` exported HTTP-verb functions and `pages/api/*` default export, React root: component passed to `createRoot(..).render(<X/>)` / `ReactDOM.render` |
 | Tests | `#[test]`, `#[tokio::test]`, `test_*` / `Test*` classes, `describe`/`it`/`test` — `entryKind: "test"`, hidden behind "Show tests" |
 
+TypeScript notes: an Express registration becomes its own route node, `relpath::GET /users`, whose code is its handlers in order (a referenced handler is a call, an inline one's body is the route's own code), so a handler imported from another file still starts the route's workflow. The React root is marked after resolution: the render site of `<X/>` inside the root `render(..)` makes its resolved target the `reactRoot` entry, wherever it is defined. A Tauri front end's `invoke("cmd", ..)` is a call to the Rust `#[tauri::command] fn cmd`, so UI flows continue into the backend.
+
 ---
 
 ## 4. Language servers (Q1, Q15–Q20)
@@ -108,6 +110,7 @@ interface GraphData { nodes: CodeNode[]; edges: CallEdge[]; cycles: string[][]; 
 - **Readiness:** wait for the server's indexing `$/progress` to end (rust-analyzer: `experimental/serverStatus` quiescent) before trusting definitions. Requests are pipelined (32 in flight) with a per-request timeout; a server that answers none of its requests, or times out 8 times in a row, counts as timed out.
 - **Answers:** a definition in a project file maps to the innermost node containing its line (`SymbolIndex::definition_at`). One outside the project root is external: the call has no edge, and a heuristic edge for it is removed. One inside the root but on no node (an `impl` line, a `const`), or no answer at all, leaves the site's heuristic resolution as it was. A trait/interface method declaration target makes the call a `dispatch` edge; `textDocument/implementation` adds a `dispatch` edge per implementation when there are ≤5.
 - **Trust storage:** `trusted-projects.json` in app data (project roots). Untrusted rust-analyzer also has `checkOnSave` off, since checking runs build scripts.
+- **TypeScript server:** files open with their own `languageId` (`typescriptreact`, `javascript`, `javascriptreact`); every file is opened before the first request and readiness awaited again, since tsserver loads a project only when a file of it opens. It runs the `typescript` installed beside it (`typescript@6`: TypeScript 7 is the native port, without `tsserver.js`), as `tsserver.path` when untrusted, as `tsserver.fallbackPath` (the project's own first) when trusted. With none found beside it, an untrusted project falls back to heuristics (`failed`) rather than run its own TypeScript and tsconfig plugins. A definition inside the caller (or a function around it), away from its first line, is a local (a hook's setter, a parameter): no edge. `new C()` answered with the class goes to its constructor.
 - **Install locations:** `<app data>/servers/rust-analyzer/rust-analyzer(.exe)`; npm servers under `<app data>/servers/node` (`npm install --prefix … --ignore-scripts`). A `rust-analyzer` whose `--version` fails (a rustup proxy without its component) does not count as installed.
 
 ---
@@ -144,7 +147,7 @@ The graph lives in Tauri managed state; only subgraphs cross IPC.
 ## 6. Frontend UX (Q24–Q26, Q28–Q31)
 
 - **Sidebar:** entry points grouped language → kind (main, route, command, test, …), search box, global function search ("use as root"), filters (language, show tests, show externals), cycles panel. "Language servers" panel: each server installed (path) or not, with one-click Install, install progress, and why it cannot be installed (Node.js missing).
-- **Canvas:** React Flow + ELK `layered`, `elk.direction: RIGHT`. Edge label = step number; dashed = conditional; dotted = dispatch; badges ⟳ loop, ⏱ await, ↺ back-edge; heuristic edges visually de-emphasized.
+- **Canvas:** React Flow + ELK `layered`, `elk.direction: RIGHT`. Edge label = step number; dashed = conditional; dotted = dispatch; violet = render (JSX component tree); badges ⟳ loop, ⏱ await, ↺ back-edge; heuristic edges visually de-emphasized.
 - **Depth:** slider, default 5 (or unlimited); truncation shown as "+N more" stub node.
 - **Grouping:** toolbar `none | file | class`; groups are ELK compound nodes; collapsed group = one summary node with aggregated edges, one per neighbour and direction (count badge on the summary node, no order labels; an all-back-edge aggregate is drawn as a ↺ return arc); double-click toggles. Class groups are the struct/trait/class/interface owning each method; free functions stay ungrouped.
 - **Details panel:** opens on node click. Signature (read from the snippet), file:line, source snippet (`read_snippet`, project files only), incoming/outgoing lists from the graph on the canvas (clickable: selects and centres the node, expanding its collapsed group), "Open in VS Code" (`code -g file:line`, clear error when `code` is not on PATH).

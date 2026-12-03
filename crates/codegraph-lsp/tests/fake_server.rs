@@ -58,6 +58,27 @@ impl Fixture {
         }
     }
 
+    /// Starts the fake server with `script` as an npm install of a
+    /// TypeScript server: `node_modules/.bin/<server>` with `typescript`
+    /// beside it. Returns the launch and that `tsserver.js`.
+    fn ts_launch(&self, script: Value) -> (ServerLaunch, std::path::PathBuf) {
+        let modules = self.dir.path().join("servers/node_modules");
+        let bin = modules.join(".bin");
+        std::fs::create_dir_all(&bin).unwrap();
+        let program = bin.join(format!("fake-lsp-server{}", std::env::consts::EXE_SUFFIX));
+        if !program.exists() {
+            std::fs::copy(env!("CARGO_BIN_EXE_fake-lsp-server"), &program).unwrap();
+        }
+        let tsserver = modules.join("typescript/lib/tsserver.js");
+        std::fs::create_dir_all(tsserver.parent().unwrap()).unwrap();
+        std::fs::write(&tsserver, "").unwrap();
+        let launch = ServerLaunch {
+            program,
+            ..self.launch(script)
+        };
+        (launch, tsserver)
+    }
+
     fn record_path(&self) -> String {
         self.dir.path().join("received.json").display().to_string()
     }
@@ -483,5 +504,247 @@ fn a_definition_in_the_project_but_on_no_node_keeps_the_heuristic_edge() {
             Resolution::Heuristic,
             EdgeKind::Call
         )])
+    );
+}
+
+/// A resolver whose TypeScript server is the fake one, running `script`.
+fn ts_resolver(fx: &Fixture, script: Value) -> LspResolver {
+    LspResolver::new(
+        &fx.root(),
+        false,
+        Servers::only(Language::Typescript, fx.ts_launch(script).0),
+        fast_options(),
+    )
+}
+
+#[test]
+fn typescript_files_open_with_the_language_id_of_their_extension() {
+    let fx = Fixture::new(&[
+        ("src/a.ts", "export function a() { f(); }\n"),
+        ("src/b.tsx", "export function b() { f(); }\n"),
+        ("src/c.js", "export function c() { f(); }\n"),
+        ("src/d.jsx", "export function d() { f(); }\n"),
+        ("src/e.mjs", "export function e() { f(); }\n"),
+    ]);
+    let opened = fx.dir.path().join("opened.txt");
+    let script = json!({ "recordOpened": opened.display().to_string() });
+
+    analyze(&fx.root(), &ts_resolver(&fx, script));
+
+    let mut lines: Vec<String> = std::fs::read_to_string(&opened)
+        .unwrap()
+        .lines()
+        .map(String::from)
+        .collect();
+    lines.sort();
+    assert_eq!(
+        lines,
+        [
+            "src/a.ts typescript",
+            "src/b.tsx typescriptreact",
+            "src/c.js javascript",
+            "src/d.jsx javascriptreact",
+            "src/e.mjs javascript",
+        ]
+    );
+}
+
+#[test]
+fn a_path_alias_import_resolves_through_the_server() {
+    let main = "import { helper } from '@/lib/helper';\nexport function run() { helper(); }\n";
+    let fx = Fixture::new(&[
+        ("src/main.ts", main),
+        ("src/lib/helper.ts", "export function helper() {}\n"),
+        (
+            "tsconfig.json",
+            r#"{ "compilerOptions": { "paths": { "@/*": ["src/*"] } } }"#,
+        ),
+    ]);
+    assert_eq!(
+        analyze(&fx.root(), &HeuristicResolver)
+            .graph
+            .edges()
+            .count(),
+        0,
+        "the heuristic leaves aliases to the server"
+    );
+    let script = json!({ "definitions": {
+        at("src/main.ts", main, "helper();"): loc("src/lib/helper.ts", 0),
+    }});
+
+    let a = analyze(&fx.root(), &ts_resolver(&fx, script));
+
+    assert_eq!(
+        edges(&a),
+        BTreeSet::from([(
+            "src/main.ts::run->src/lib/helper.ts::helper#1".into(),
+            Resolution::Lsp,
+            EdgeKind::Call
+        )])
+    );
+}
+
+#[test]
+fn new_on_a_class_the_server_finds_instantiates_its_constructor() {
+    let src = "class Store {\n  constructor() {}\n}\nclass Plain {}\nexport function make() { new Store(); new Plain(); }\n";
+    let fx = Fixture::new(&[("src/a.ts", src)]);
+    let script = json!({ "definitions": {
+        at("src/a.ts", src, "Store();"): loc("src/a.ts", 0),
+        at("src/a.ts", src, "Plain();"): loc("src/a.ts", 3),
+    }});
+
+    let a = analyze(&fx.root(), &ts_resolver(&fx, script));
+
+    assert_eq!(
+        edges(&a),
+        BTreeSet::from([
+            (
+                "src/a.ts::make->src/a.ts::Store.constructor#1".into(),
+                Resolution::Lsp,
+                EdgeKind::Instantiate
+            ),
+            (
+                "src/a.ts::make->src/a.ts::Plain#2".into(),
+                Resolution::Lsp,
+                EdgeKind::Instantiate
+            ),
+        ])
+    );
+}
+
+#[test]
+fn a_local_variable_defined_in_the_caller_is_not_a_call_to_the_caller() {
+    let src = "export function Counter() {\n  const [n, setN] = useState(0);\n  setN(n + 1);\n  Counter();\n}\n";
+    let fx = Fixture::new(&[("src/a.tsx", src)]);
+    let script = json!({ "definitions": {
+        at("src/a.tsx", src, "setN(n"): loc("src/a.tsx", 1),
+        at("src/a.tsx", src, "Counter();"): loc("src/a.tsx", 0),
+    }});
+
+    let a = analyze(&fx.root(), &ts_resolver(&fx, script));
+
+    assert_eq!(
+        edges(&a),
+        BTreeSet::from([(
+            "src/a.tsx::Counter->src/a.tsx::Counter#3".into(),
+            Resolution::Lsp,
+            EdgeKind::Call
+        )]),
+        "recursion stays; the local setter is no edge"
+    );
+}
+
+#[test]
+fn the_typescript_server_starts_without_plugins_and_downloads_typings_only_when_trusted() {
+    let fx = Fixture::new(&[(
+        "src/a.ts",
+        "export function a() { b(); }\nfunction b() {}\n",
+    )]);
+    let options = |trusted| {
+        let resolver = LspResolver::new(
+            &fx.root(),
+            trusted,
+            Servers::only(
+                Language::Typescript,
+                fx.ts_launch(json!({ "record": fx.record_path() })).0,
+            ),
+            fast_options(),
+        );
+        let _ = analyze(&fx.root(), &resolver);
+        let params: Value =
+            serde_json::from_str(&std::fs::read_to_string(fx.record_path()).unwrap()).unwrap();
+        params["initializationOptions"].clone()
+    };
+
+    let untrusted = options(false);
+    assert_eq!(untrusted["plugins"], json!([]));
+    assert_eq!(untrusted["disableAutomaticTypingAcquisition"], json!(true));
+    assert_eq!(
+        options(true)["disableAutomaticTypingAcquisition"],
+        json!(false)
+    );
+}
+
+#[test]
+fn the_typescript_server_uses_the_typescript_installed_beside_it() {
+    let fx = Fixture::new(&[(
+        "src/a.ts",
+        "export function a() { b(); }\nfunction b() {}\n",
+    )]);
+    let (launch, tsserver) = fx.ts_launch(json!({ "record": fx.record_path() }));
+    let options = |trusted| {
+        let resolver = LspResolver::new(
+            &fx.root(),
+            trusted,
+            Servers::only(Language::Typescript, launch.clone()),
+            fast_options(),
+        );
+        let _ = analyze(&fx.root(), &resolver);
+        let params: Value =
+            serde_json::from_str(&std::fs::read_to_string(fx.record_path()).unwrap()).unwrap();
+        let found = params["initializationOptions"]["tsserver"].clone();
+        // Compared with `/` separators: Windows paths may mix them.
+        serde_json::from_str::<Value>(&found.to_string().replace("\\\\", "/")).unwrap()
+    };
+    let expected = json!(tsserver.display().to_string().replace('\\', "/"));
+
+    assert_eq!(
+        options(false),
+        json!({ "path": expected }),
+        "untrusted: never the project's own TypeScript"
+    );
+    assert_eq!(
+        options(true),
+        json!({ "fallbackPath": expected }),
+        "trusted: the project's TypeScript first"
+    );
+}
+
+#[test]
+fn a_server_that_loads_the_project_when_a_file_opens_is_asked_only_once_loaded() {
+    let src = "export function run() { helper(); }\nexport function helper() {}\n";
+    let fx = Fixture::new(&[("src/a.ts", src)]);
+    let script = json!({
+        "loadOnOpen": 300,
+        "definitions": { at("src/a.ts", src, "helper();"): loc("src/a.ts", 1) },
+    });
+
+    let a = analyze(&fx.root(), &ts_resolver(&fx, script));
+
+    assert_eq!(
+        edges(&a),
+        BTreeSet::from([(
+            "src/a.ts::run->src/a.ts::helper#1".into(),
+            Resolution::Lsp,
+            EdgeKind::Call
+        )])
+    );
+}
+
+#[test]
+fn an_untrusted_project_is_not_served_by_its_own_typescript() {
+    let src = "export function run() { helper(); }\nexport function helper() {}\n";
+    let fx = Fixture::new(&[("src/a.ts", src)]);
+    // The bare fake server: no `typescript` installed beside it.
+    let launch = fx.launch(json!({ "definitions": {
+        at("src/a.ts", src, "helper();"): loc("src/a.ts", 1),
+    }}));
+    let run = |trusted| {
+        let resolver = LspResolver::new(
+            &fx.root(),
+            trusted,
+            Servers::only(Language::Typescript, launch.clone()),
+            fast_options(),
+        );
+        statuses(&fx.root(), &resolver)
+    };
+
+    let (reason, message) = fallback_of(&run(false)).expect("untrusted falls back");
+    assert_eq!(reason, FallbackReason::Failed);
+    assert!(message.contains("TypeScript"), "{message}");
+    assert_eq!(
+        fallback_of(&run(true)),
+        None,
+        "trusted may use the project's"
     );
 }

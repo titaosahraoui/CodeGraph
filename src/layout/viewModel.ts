@@ -15,6 +15,8 @@ export interface CallFlowData extends Record<string, unknown> {
   conditional: boolean;
   /** Every call site is a dynamic dispatch (trait object, virtual call). */
   dispatch: boolean;
+  /** Every call site renders a component (a JSX element). */
+  render: boolean;
   /** Some call site runs in a loop. */
   loop: boolean;
   /** Some call site is awaited. */
@@ -38,6 +40,8 @@ const DASH_DOTTED = { strokeDasharray: "6 3 1 3", strokeLinecap: "round" as cons
 const FAINT = { opacity: 0.55 };
 /** Readable on both the dark and the light background (`--back-edge` in App.css). */
 export const BACK_EDGE_COLOR = "#d9822b";
+/** Render edges (component trees), readable on both backgrounds; the dash patterns still apply. */
+export const RENDER_EDGE_COLOR = "#8e6cd8";
 /** Node kinds that hold methods: the classes of class grouping. */
 export const CONTAINER_KINDS = new Set<NodeKind>(["struct", "trait", "class", "interface"]);
 
@@ -116,6 +120,7 @@ function mergeParallelEdges(calls: CallEdge[]): CallFlowEdge[] {
       orders: group.map((c) => c.order).sort((a, b) => a - b),
       conditional: group.every((c) => c.contexts.includes("conditional")),
       dispatch: group.every((c) => c.edgeKind === "dispatch"),
+      render: group.every((c) => c.edgeKind === "render"),
       loop: group.some((c) => c.contexts.includes("loop")),
       awaited: group.some((c) => c.isAwaited),
       heuristic: group.every((c) => c.resolution === "heuristic"),
@@ -124,6 +129,7 @@ function mergeParallelEdges(calls: CallEdge[]): CallFlowEdge[] {
     const style = {
       ...strokePattern(data),
       ...(data.heuristic && FAINT),
+      ...(data.render && { stroke: RENDER_EDGE_COLOR }),
       ...(data.backEdge && { stroke: BACK_EDGE_COLOR }),
     };
     return {

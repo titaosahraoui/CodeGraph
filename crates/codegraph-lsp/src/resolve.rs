@@ -9,8 +9,8 @@ use crate::servers::{
 use codegraph_core::analyzers::CallSite;
 use codegraph_core::walk::ProjectAnalysis;
 use codegraph_core::{
-    CallResolver, CancelToken, HeuristicResolver, JobControl, Language, NodeKind, Phase, Progress,
-    ResolvedCall, SiteAnswer, SiteRef, SymbolIndex, overlay,
+    CallResolver, CancelToken, EdgeKind, HeuristicResolver, JobControl, Language, NodeKind, Phase,
+    Progress, ResolvedCall, SiteAnswer, SiteRef, SymbolIndex, overlay,
 };
 use futures_util::StreamExt;
 use futures_util::stream::FuturesUnordered;
@@ -291,6 +291,39 @@ impl LspResolver {
                 return status;
             }
         }
+        // Servers that answer about open documents load their project when
+        // the first ones open (tsserver): open them all, then wait for that
+        // load too, or the first answers come from a half-loaded project.
+        if kind.open_documents {
+            let mut opened_any = false;
+            let language_files: BTreeSet<&str> = sites.iter().map(|&(_, file, _)| file).collect();
+            for file in language_files {
+                let Some(uri) = files.uri(file) else { continue };
+                if lock(&session.opened).contains(file) {
+                    continue;
+                }
+                if let Err(RpcError::Dead(reason) | RpcError::Server(reason)) =
+                    self.ensure_open(&session, file, &uri).await
+                {
+                    self.forget(language, &session);
+                    let message = format!("{} crashed ({reason})", kind.name);
+                    return fall_back(status, FallbackReason::Crashed, message);
+                }
+                opened_any = true;
+            }
+            if opened_any {
+                session.client.activity().expect_more();
+                match self.wait_ready(&session, job).await {
+                    Ok(true) => {}
+                    Ok(false) => return status,
+                    Err(fallback) => {
+                        self.forget(language, &session);
+                        status.fallback = Some(fallback);
+                        return status;
+                    }
+                }
+            }
+        }
 
         let report = |done| {
             (job.progress)(Progress {
@@ -406,7 +439,7 @@ impl LspResolver {
                 });
             }
         };
-        let options = initialization_options(kind, &self.root, self.trusted);
+        let options = initialization_options(kind, &launch, &self.root, self.trusted);
         if kind.language == Language::Rust
             && options["linkedProjects"]
                 .as_array()
@@ -415,6 +448,14 @@ impl LspResolver {
             return Err(failed(
                 "no Cargo.toml found, so rust-analyzer has no project to load".into(),
             ));
+        }
+        // Without a TypeScript of ours, the server would run the project's
+        // own (its `node_modules`, tsconfig plugins): only for trusted ones.
+        if kind.language == Language::Typescript && !self.trusted && options["tsserver"].is_null() {
+            return Err(failed(format!(
+                "no TypeScript is installed beside {}, and an untrusted project's own is not run",
+                kind.name
+            )));
         }
         let client = Client::spawn(&launch, &self.root)
             .map_err(|e| failed(format!("{} could not be started: {e}", kind.name)))?;
@@ -574,6 +615,19 @@ impl LspResolver {
                 .all(|(u, _)| matches!(files.place(u), Place::Outside));
             return Ok(all_outside.then_some(SiteAnswer::External));
         };
+        // A definition inside the caller (or a function around it), away
+        // from where that function starts, is a local: a variable, a
+        // parameter, a hook's setter. Calling it is no call to the function.
+        if def_pos.line as usize + 1 != target.node.line_range.0
+            && encloses_caller(index, &target.node.id, &call.caller_id)
+        {
+            return Ok(None);
+        }
+        // `new C()` runs C's constructor when it has one.
+        let target = match call.edge_kind {
+            EdgeKind::Instantiate => index.instantiated(target),
+            _ => target,
+        };
         let target_id = target.node.id.clone();
         let mut implementations = Vec::new();
         if is_trait_method(index, &target.node) {
@@ -615,7 +669,7 @@ impl LspResolver {
         }
         let text = std::fs::read_to_string(self.root.join(file)).unwrap_or_default();
         let params = json!({ "textDocument": {
-            "uri": uri, "languageId": session.kind.language_id, "version": 1, "text": text,
+            "uri": uri, "languageId": language_id(session.kind, file), "version": 1, "text": text,
         }});
         session
             .client
@@ -652,6 +706,33 @@ impl CallResolver for LspResolver {
         self.resolve_answers(project, index, &job, &mut |batch| answers.extend(batch));
         overlay(&base, &answers)
     }
+}
+
+/// The LSP `languageId` of `file`: TypeScript servers tell TS, JS and their
+/// JSX variants apart by it.
+fn language_id(kind: &ServerKind, file: &str) -> &'static str {
+    if kind.language != Language::Typescript {
+        return kind.language_id;
+    }
+    match file.rsplit_once('.').map(|(_, ext)| ext) {
+        Some("tsx") => "typescriptreact",
+        Some("js" | "mjs" | "cjs") => "javascript",
+        Some("jsx") => "javascriptreact",
+        _ => kind.language_id,
+    }
+}
+
+/// Whether the node `id` is the caller `caller_id` or a function it is
+/// nested in.
+fn encloses_caller(index: &SymbolIndex, id: &str, caller_id: &str) -> bool {
+    let mut scope = index.get(caller_id);
+    while let Some(function) = scope {
+        if function.node.id == id {
+            return true;
+        }
+        scope = function.enclosing_fn.as_deref().and_then(|p| index.get(p));
+    }
+    false
 }
 
 fn position_params(uri: &Url, position: Position) -> Value {

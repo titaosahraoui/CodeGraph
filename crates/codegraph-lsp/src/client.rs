@@ -54,6 +54,15 @@ impl Activity {
             && self.last_change.elapsed() >= quiet
             && (self.seen_progress || self.started.elapsed() >= grace)
     }
+
+    /// Waits for loading anew: something was asked of the server (opening
+    /// documents) that may start more work, so a fresh grace period begins.
+    pub fn expect_more(&mut self) {
+        let now = Instant::now();
+        self.seen_progress = false;
+        self.started = now;
+        self.last_change = now;
+    }
 }
 
 /// A running language server.

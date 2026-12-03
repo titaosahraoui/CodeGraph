@@ -2,6 +2,7 @@
 
 mod heuristic;
 mod index;
+mod typescript;
 
 pub use heuristic::HeuristicResolver;
 pub use index::SymbolIndex;
