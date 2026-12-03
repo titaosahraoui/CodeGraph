@@ -139,6 +139,14 @@ impl CodeGraph {
         &self.cycles
     }
 
+    pub fn node_count(&self) -> usize {
+        self.graph.node_count()
+    }
+
+    pub fn edges(&self) -> impl Iterator<Item = &CallEdge> {
+        self.graph.edge_weights()
+    }
+
     /// The whole graph.
     pub fn full(&self) -> GraphData {
         GraphData {

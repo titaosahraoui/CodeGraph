@@ -2,28 +2,50 @@
 
 pub mod commands;
 mod editor;
+mod recent;
 
 use codegraph_core::{CodeNode, GraphData};
-use commands::{AppState, ProjectSummary};
+use commands::{AppState, JobEvent, JobId, JobRequest};
 use std::path::PathBuf;
-use tauri::{AppHandle, Manager, State};
+use tauri::{AppHandle, Emitter, Manager, State};
 
-/// Analyzes `root_path` on a blocking-task thread and keeps the result in
-/// managed state. `trusted` is part of the contract; it has no effect until
-/// language servers arrive.
-#[tauri::command]
-async fn analyze_project(
-    app: AppHandle,
-    root_path: String,
-    trusted: bool,
-) -> Result<ProjectSummary, String> {
-    let _ = trusted;
+/// Starts `request` on a blocking-task thread, its events going to the
+/// front end, and returns its id at once.
+fn spawn_job(app: AppHandle, request: JobRequest) -> Result<JobId, String> {
+    let job = commands::start_job(&app.state::<AppState>(), request)?;
+    let id = job.id();
     tauri::async_runtime::spawn_blocking(move || {
-        let state = app.state::<AppState>();
-        commands::analyze_project(&state, &PathBuf::from(root_path))
-    })
-    .await
-    .map_err(|e| format!("analysis failed: {e}"))
+        let emit = |event: JobEvent| {
+            let _ = app.emit(event.name(), &event);
+        };
+        let _ = job.run(&app.state::<AppState>(), &emit);
+    });
+    Ok(id)
+}
+
+/// Starts analyzing `root_path` (see `analysis://*` events); the project
+/// replaces the open one when it succeeds. `trusted` is part of the
+/// contract; it has no effect until language servers arrive.
+#[tauri::command]
+fn analyze_project(app: AppHandle, root_path: String, trusted: bool) -> Result<JobId, String> {
+    let _ = trusted;
+    spawn_job(app, JobRequest::Open(PathBuf::from(root_path)))
+}
+
+/// Starts re-analyzing the open project, re-parsing only changed files.
+#[tauri::command]
+fn reanalyze(app: AppHandle) -> Result<JobId, String> {
+    spawn_job(app, JobRequest::Reanalyze)
+}
+
+#[tauri::command]
+fn cancel_analysis(state: State<'_, AppState>, job_id: JobId) {
+    commands::cancel_analysis(&state, job_id);
+}
+
+#[tauri::command]
+fn list_recent_projects(state: State<'_, AppState>) -> Vec<String> {
+    commands::list_recent_projects(&state)
 }
 
 #[tauri::command]
@@ -82,9 +104,18 @@ async fn open_in_editor(app: AppHandle, file_path: String, line: usize) -> Resul
 pub fn run() {
     tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
-        .manage(AppState::default())
+        .setup(|app| {
+            let data_dir = app.path().app_data_dir()?;
+            app.manage(AppState::with_recents_file(
+                data_dir.join("recent-projects.json"),
+            ));
+            Ok(())
+        })
         .invoke_handler(tauri::generate_handler![
             analyze_project,
+            reanalyze,
+            cancel_analysis,
+            list_recent_projects,
             list_entry_points,
             search_nodes,
             get_workflow,

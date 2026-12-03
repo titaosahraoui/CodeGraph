@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
+import { jobProgress, type ActiveJob } from "../jobs/analysisJob";
 import {
   DEFAULT_ENTRY_FILTER,
   filterFunctionHits,
@@ -22,7 +23,12 @@ const KIND_NAMES: Record<EntryKind, string> = {
 
 interface Props {
   project: ProjectSummary | null;
-  busy: boolean;
+  /** The analysis running, if any. */
+  job: ActiveJob | null;
+  onCancelJob: () => void;
+  /** Project roots opened before, most recent first. */
+  recentProjects: string[];
+  onOpenRecent: (rootPath: string) => void;
   selectedId: string | null;
   cycles: string[][];
   focusedCycleIds: string[] | null;
@@ -58,7 +64,10 @@ function formatCycleMeta(cycle: string[]): string {
 
 export function Sidebar({
   project,
-  busy,
+  job,
+  onCancelJob,
+  recentProjects,
+  onOpenRecent,
   selectedId,
   cycles,
   focusedCycleIds,
@@ -127,9 +136,19 @@ export function Sidebar({
 
   return (
     <aside className="sidebar">
-      <button className="open-button" onClick={onOpenFolder} disabled={busy}>
-        {busy ? "Analyzing…" : "Open folder…"}
+      <button className="open-button" onClick={onOpenFolder}>
+        Open folder…
       </button>
+
+      {job && <JobProgress job={job} onCancel={onCancelJob} />}
+
+      <RecentProjects
+        // Open while no project is, collapsed once one is.
+        key={project ? "with-project" : "no-project"}
+        roots={recentProjects.filter((r) => r !== project?.rootPath)}
+        open={!project}
+        onOpen={onOpenRecent}
+      />
 
       {project && (
         <>
@@ -229,5 +248,40 @@ export function Sidebar({
         </>
       )}
     </aside>
+  );
+}
+
+function JobProgress({ job, onCancel }: { job: ActiveJob; onCancel: () => void }) {
+  const { fraction, label } = jobProgress(job);
+  const title = job.kind === "reanalyze" ? "Re-analyzing" : "Analyzing";
+  return (
+    <div className="job-progress" role="status">
+      <div className="job-progress-head">
+        <span>{title}</span>
+        <button type="button" className="link-button" onClick={onCancel} disabled={job.jobId === null}>
+          Cancel
+        </button>
+      </div>
+      <progress max={1} value={fraction} aria-label={`${title}: ${label}`} />
+      <div className="job-progress-label">{label}</div>
+    </div>
+  );
+}
+
+function RecentProjects({ roots, open, onOpen }: { roots: string[]; open: boolean; onOpen: (root: string) => void }) {
+  if (roots.length === 0) return null;
+  return (
+    <details className="recent-projects" open={open}>
+      <summary>Recent projects</summary>
+      <ul className="entry-list">
+        {roots.map((root) => (
+          <li key={root}>
+            <button className="entry" onClick={() => onOpen(root)} title={root}>
+              <span className="entry-label recent-root">{root}</span>
+            </button>
+          </li>
+        ))}
+      </ul>
+    </details>
   );
 }
