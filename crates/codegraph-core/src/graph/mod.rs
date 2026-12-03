@@ -3,7 +3,7 @@
 mod cycles;
 mod workflow;
 
-use crate::model::{CallEdge, CodeNode, GraphData};
+use crate::model::{CallEdge, CodeNode, EdgeKind, GraphData, NodeKind};
 use crate::resolve::ResolvedCall;
 use crate::walk::ProjectAnalysis;
 use petgraph::graph::{DiGraph, NodeIndex};
@@ -30,6 +30,13 @@ impl CodeGraph {
             else {
                 continue;
             };
+            // Calling a struct (`T(..)`, or `T::new()` with no project `new`)
+            // constructs it, whatever the call looked like.
+            let edge_kind = if graph[to].kind == NodeKind::Struct {
+                EdgeKind::Instantiate
+            } else {
+                site.edge_kind
+            };
             graph.add_edge(
                 from,
                 to,
@@ -38,7 +45,7 @@ impl CodeGraph {
                     source: site.caller_id.clone(),
                     target: call.target_id.clone(),
                     order: site.order,
-                    edge_kind: site.edge_kind,
+                    edge_kind,
                     contexts: site.contexts.clone(),
                     is_awaited: site.is_awaited,
                     resolution: call.resolution,

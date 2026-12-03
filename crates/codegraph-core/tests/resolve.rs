@@ -1,8 +1,8 @@
 //! Heuristic call resolution, observed through the project seam:
 //! `analyze(root, &HeuristicResolver)` on small multi-file projects.
 
-use codegraph_core::{Analysis, HeuristicResolver, Resolution, analyze};
-use std::collections::BTreeSet;
+use codegraph_core::{Analysis, EdgeKind, HeuristicResolver, Resolution, analyze};
+use std::collections::{BTreeMap, BTreeSet};
 use tempfile::TempDir;
 
 /// Analyzes a temp project containing `files` (repo-relative path, source).
@@ -356,4 +356,73 @@ fn self_tuple_constructor_resolves_to_the_owner_type() {
         "struct W(u8);\nimpl W { fn one() -> Self { Self(1) } }\n",
     )]);
     assert_eq!(targets_of(&a, "src/w.rs::W.one"), set(&["src/w.rs::W"]));
+}
+
+/// Every edge leaving `caller` as `(target, kind)`.
+fn kinds_of(analysis: &Analysis, caller: &str) -> BTreeMap<String, EdgeKind> {
+    analysis
+        .graph
+        .full()
+        .edges
+        .into_iter()
+        .filter(|e| e.source == caller)
+        .map(|e| (e.target, e.edge_kind))
+        .collect()
+}
+
+#[test]
+fn type_new_without_a_project_new_instantiates_the_struct() {
+    let a = analyze_project(&[
+        (
+            "src/main.rs",
+            "use crate::models::Foo;\nmod models;\nfn main() { Foo::new(); crate::models::Bar::new(); Vec::new(); }\n",
+        ),
+        ("src/models.rs", "pub struct Foo;\npub struct Bar;\n"),
+        (
+            "src/repo.rs",
+            "pub struct Repo;\nimpl Repo { fn make() -> Self { Self::new() } }\n",
+        ),
+    ]);
+    assert_eq!(
+        kinds_of(&a, "src/main.rs::main"),
+        BTreeMap::from([
+            ("src/models.rs::Foo".to_string(), EdgeKind::Instantiate),
+            ("src/models.rs::Bar".to_string(), EdgeKind::Instantiate),
+        ])
+    );
+    assert_eq!(
+        kinds_of(&a, "src/repo.rs::Repo.make"),
+        BTreeMap::from([("src/repo.rs::Repo".to_string(), EdgeKind::Instantiate)])
+    );
+}
+
+#[test]
+fn a_project_new_still_wins_over_the_struct() {
+    let a = analyze_project(&[(
+        "src/main.rs",
+        "struct Foo;\nimpl Foo { fn new() -> Self { Foo } }\nfn main() { Foo::new(); }\n",
+    )]);
+    assert_eq!(
+        kinds_of(&a, "src/main.rs::main"),
+        BTreeMap::from([("src/main.rs::Foo.new".to_string(), EdgeKind::Instantiate)])
+    );
+}
+
+#[test]
+fn tuple_struct_construction_is_an_instantiation() {
+    let a = analyze_project(&[(
+        "src/w.rs",
+        "struct W(u8);\nimpl W { fn one() -> Self { Self(1) } }\nfn make() { W(2); helper(); }\nfn helper() {}\n",
+    )]);
+    assert_eq!(
+        kinds_of(&a, "src/w.rs::make"),
+        BTreeMap::from([
+            ("src/w.rs::W".to_string(), EdgeKind::Instantiate),
+            ("src/w.rs::helper".to_string(), EdgeKind::Call),
+        ])
+    );
+    assert_eq!(
+        kinds_of(&a, "src/w.rs::W.one"),
+        BTreeMap::from([("src/w.rs::W".to_string(), EdgeKind::Instantiate)])
+    );
 }

@@ -341,14 +341,38 @@ impl<'a> Caller<'a> {
             .collect()
     }
 
-    /// `a::b::foo()`, `Type::assoc()` and `Self::assoc()`.
+    /// `a::b::foo()`, `Type::assoc()` and `Self::assoc()`. `Type::new()`
+    /// with no project `new` (e.g. one from `#[derive(new)]` or a macro)
+    /// constructs the struct itself.
     fn path(&self, segments: &[String]) -> Option<&'a DefinedSymbol> {
-        if let [first, name] = segments
+        let target = if let [first, name] = segments
             && first == "Self"
         {
-            return self.own_method(name);
+            self.own_method(name)
+        } else {
+            self.paths()
+                .lookup(&self.scope(), segments, 0)
+                .and_then(|found| self.pick(found))
+        };
+        match segments.split_last() {
+            Some((last, type_path)) if target.is_none() && last == "new" => {
+                self.constructed_struct(type_path)
+            }
+            _ => target,
         }
-        self.pick(self.paths().lookup(&self.scope(), segments, 0)?)
+    }
+
+    /// The struct a `type_path::new()` call constructs.
+    fn constructed_struct(&self, type_path: &[String]) -> Option<&'a DefinedSymbol> {
+        let found = match type_path {
+            [only] if only == "Self" => vec![self.own_type()?],
+            _ => self.paths().lookup(&self.scope(), type_path, 0)?,
+        };
+        let structs = found
+            .into_iter()
+            .filter(|s| s.node.kind == NodeKind::Struct)
+            .collect();
+        self.pick(structs)
     }
 
     /// `self.name()` / `Self::name()`: a method of the caller's own type,
