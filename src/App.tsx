@@ -1,11 +1,23 @@
 import { open } from "@tauri-apps/plugin-dialog";
 import type { Edge } from "@xyflow/react";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { analyzeProject, getFullGraph, getWorkflow, openInEditor, readSnippet, searchNodes } from "./api";
+import { useCallback, useEffect, useMemo, useReducer, useRef, useState } from "react";
+import {
+  analyzeProject,
+  cancelAnalysis,
+  getFullGraph,
+  getWorkflow,
+  listRecentProjects,
+  onJobEvents,
+  openInEditor,
+  readSnippet,
+  reanalyze,
+  searchNodes,
+} from "./api";
 import { DetailsPanel } from "./components/DetailsPanel";
 import { GraphCanvas, type CenterRequest, type CycleFocus } from "./components/GraphCanvas";
 import { Sidebar } from "./components/Sidebar";
 import { nodeDetails } from "./details/nodeDetails";
+import { IDLE, jobReducer, type JobKind } from "./jobs/analysisJob";
 import { layoutLeftToRight } from "./layout/elkLayout";
 import { fullGraphGrouping, groupElements, groupIdOf, type GroupedNode, type GroupMode } from "./layout/grouping";
 import { toFlowElements } from "./layout/viewModel";
@@ -44,8 +56,10 @@ export default function App() {
   const [centerRequest, setCenterRequest] = useState<CenterRequest | null>(null);
   // Only the latest workflow request may update the canvas.
   const latestRequest = useRef(0);
-  const [busy, setBusy] = useState(false);
+  const [job, dispatchJob] = useReducer(jobReducer, IDLE);
+  const [recentProjects, setRecentProjects] = useState<string[]>([]);
   const [error, setError] = useState<string | null>(null);
+  const [heuristicNoticeDismissed, setHeuristicNoticeDismissed] = useState(false);
 
   const effectiveDepth = unlimited ? undefined : depthLimit;
   const fullGraphShown = view !== null && view.rootId === undefined;
@@ -71,28 +85,79 @@ export default function App() {
     };
   }, [view, groupMode, collapsed]);
 
-  async function openFolder() {
-    const folder = await open({ directory: true, title: "Open a project folder" });
-    if (typeof folder !== "string") return;
-    setBusy(true);
+  useEffect(() => onJobEvents((event) => dispatchJob({ type: "event", event })), []);
+
+  const refreshRecentProjects = useCallback(() => {
+    listRecentProjects().then(setRecentProjects, () => setRecentProjects([]));
+  }, []);
+  useEffect(refreshRecentProjects, [refreshRecentProjects]);
+
+  async function startJob(kind: JobKind, start: () => Promise<number>) {
+    dispatchJob({ type: "start", kind });
     setError(null);
     try {
-      const summary = await analyzeProject(folder);
-      setProject(summary);
-      latestRequest.current++;
-      setView(null);
-      setCollapsed(new Set());
-      setPanelNodeId(null);
-      setCenterRequest(null);
-      setFocusedCycle(null);
-      setSelectedId(null);
-      const main = summary.entryPoints.find((n) => n.entryKind === "main");
-      if (main) await loadWorkflow(main.id, effectiveDepth);
+      dispatchJob({ type: "started", jobId: await start() });
     } catch (e) {
-      setError(String(e));
-    } finally {
-      setBusy(false);
+      dispatchJob({ type: "startFailed", message: String(e) });
     }
+  }
+
+  async function openFolder() {
+    const folder = await open({ directory: true, title: "Open a project folder" });
+    if (typeof folder === "string") void startJob("open", () => analyzeProject(folder));
+  }
+
+  // Act on how the job ended, once.
+  const jobResult = job?.result ?? null;
+  const jobKind = job?.kind;
+  useEffect(() => {
+    if (!jobResult) return;
+    dispatchJob({ type: "dismiss" });
+    if (jobResult.type === "error") setError(jobResult.message);
+    if (jobResult.type !== "snapshot") return;
+    if (jobKind === "open") {
+      showNewProject(jobResult.project);
+      refreshRecentProjects();
+    } else {
+      setProject(jobResult.project);
+      void refreshView();
+    }
+    // Runs only when a job ends; the handlers read the latest state then.
+  }, [jobResult]);
+
+  /** The open project was replaced: start from its `main`, if any. */
+  function showNewProject(summary: ProjectSummary) {
+    setProject(summary);
+    setHeuristicNoticeDismissed(false);
+    latestRequest.current++;
+    setView(null);
+    setCollapsed(new Set());
+    setPanelNodeId(null);
+    setCenterRequest(null);
+    setFocusedCycle(null);
+    setSelectedId(null);
+    const main = summary.entryPoints.find((n) => n.entryKind === "main");
+    if (main) void loadWorkflow(main.id, effectiveDepth);
+  }
+
+  /** The open project was re-analyzed: show the same graph again, from the new analysis. */
+  async function refreshView() {
+    if (!view) return;
+    const request = ++latestRequest.current;
+    try {
+      const graph = view.rootId === undefined ? await getFullGraph() : await getWorkflow(view.rootId, effectiveDepth);
+      if (request === latestRequest.current) setView({ graph, rootId: view.rootId });
+    } catch {
+      // The root is gone from the project.
+      if (request !== latestRequest.current) return;
+      setView(null);
+      setSelectedId(null);
+      setPanelNodeId(null);
+    }
+  }
+
+  function cancelJob() {
+    if (job?.jobId != null) void cancelAnalysis(job.jobId);
   }
 
   async function loadWorkflow(rootId: string, maxDepth: number | undefined) {
@@ -185,7 +250,10 @@ export default function App() {
     <div className="app">
       <Sidebar
         project={project}
-        busy={busy}
+        job={job}
+        onCancelJob={cancelJob}
+        recentProjects={recentProjects}
+        onOpenRecent={(root) => void startJob("open", () => analyzeProject(root))}
         selectedId={selectedId}
         cycles={flow.cycles}
         focusedCycleIds={focusedCycle?.ids ?? null}
@@ -240,9 +308,43 @@ export default function App() {
           >
             View full graph
           </button>
+          <button
+            type="button"
+            className="toolbar-button"
+            disabled={!project || job !== null}
+            onClick={() => void startJob("reanalyze", reanalyze)}
+            title="Re-parse the files changed since the last analysis"
+          >
+            Re-analyze
+          </button>
         </header>
         <div className="canvas-body">
-          {error && <div className="error-banner">{error}</div>}
+          <div className="banners">
+            {error && (
+              <div className="banner error-banner" role="alert">
+                <span>{error}</span>
+                <button type="button" className="banner-close" aria-label="Dismiss" onClick={() => setError(null)}>
+                  ×
+                </button>
+              </div>
+            )}
+            {project && project.heuristicEdgeCount > 0 && !heuristicNoticeDismissed && (
+              <div className="banner info-banner" role="status">
+                <span>
+                  {project.heuristicEdgeCount === project.edgeCount ? "All" : `${project.heuristicEdgeCount} of ${project.edgeCount}`} call
+                  edges are heuristic: matched by name, not confirmed by a language server, so some may be missing or wrong.
+                </span>
+                <button
+                  type="button"
+                  className="banner-close"
+                  aria-label="Dismiss"
+                  onClick={() => setHeuristicNoticeDismissed(true)}
+                >
+                  ×
+                </button>
+              </div>
+            )}
+          </div>
           {flow.nodes.length > 0 ? (
             <GraphCanvas
               nodes={flow.nodes}

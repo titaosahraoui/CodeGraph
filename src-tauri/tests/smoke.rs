@@ -17,7 +17,7 @@ fn analyze_then_follow_main_through_the_command_layer() {
         "no project open yet"
     );
 
-    let summary = commands::analyze_project(&state, &fixture("hello"));
+    let summary = commands::analyze_project(&state, &fixture("hello")).unwrap();
     assert_eq!(summary.file_count, 1);
     assert!(summary.skipped.is_empty());
     let entries: Vec<_> = summary.entry_points.iter().map(|n| n.id.as_str()).collect();
@@ -43,7 +43,7 @@ fn analyze_then_follow_main_through_the_command_layer() {
 #[test]
 fn summary_serializes_camel_case_for_the_front_end() {
     let state = AppState::default();
-    let summary = commands::analyze_project(&state, &fixture("hello"));
+    let summary = commands::analyze_project(&state, &fixture("hello")).unwrap();
     let json = serde_json::to_value(&summary).unwrap();
     assert_eq!(json["fileCount"], 1);
     assert!(json["rootPath"].as_str().unwrap().ends_with("hello"));
@@ -54,7 +54,7 @@ fn summary_serializes_camel_case_for_the_front_end() {
 #[test]
 fn workflow_cycles_and_back_edges_round_trip_through_commands() {
     let state = AppState::default();
-    commands::analyze_project(&state, &fixture("cycles"));
+    commands::analyze_project(&state, &fixture("cycles")).unwrap();
     let wf = commands::get_workflow(&state, "src/main.rs::main", None).unwrap();
     let json = serde_json::to_value(&wf).unwrap();
     assert_eq!(
@@ -73,7 +73,7 @@ fn workflow_cycles_and_back_edges_round_trip_through_commands() {
 #[test]
 fn workflow_depth_limit_and_truncations_round_trip_through_commands() {
     let state = AppState::default();
-    commands::analyze_project(&state, &fixture("hello"));
+    commands::analyze_project(&state, &fixture("hello")).unwrap();
     let wf = commands::get_workflow(&state, "src/main.rs::main", Some(1)).unwrap();
     let json = serde_json::to_value(&wf).unwrap();
     let nodes: Vec<_> = wf.nodes.iter().map(|n| n.id.as_str()).collect();
@@ -92,7 +92,7 @@ fn search_nodes_finds_any_function_to_use_as_a_root() {
         "no project open yet"
     );
 
-    commands::analyze_project(&state, &fixture("hello"));
+    commands::analyze_project(&state, &fixture("hello")).unwrap();
     let hits = commands::search_nodes(&state, "greet", None).unwrap();
     let ids: Vec<_> = hits.iter().map(|n| n.id.as_str()).collect();
     assert_eq!(ids, ["src/main.rs::greet"]);
@@ -111,7 +111,7 @@ fn full_graph_returns_every_node_and_edge_through_commands() {
         "no project open yet"
     );
 
-    commands::analyze_project(&state, &fixture("hello"));
+    commands::analyze_project(&state, &fixture("hello")).unwrap();
     let full = commands::get_full_graph(&state).unwrap();
     let mut nodes: Vec<_> = full.nodes.iter().map(|n| n.id.as_str()).collect();
     nodes.sort();
@@ -136,7 +136,7 @@ fn read_snippet_returns_the_node_source_lines() {
         "no project open yet"
     );
 
-    commands::analyze_project(&state, &fixture("hello"));
+    commands::analyze_project(&state, &fixture("hello")).unwrap();
     let snippet = commands::read_snippet(&state, "src/main.rs", (5, 7)).unwrap();
     assert_eq!(snippet, "fn greet(who: String) {\n    shout(who);\n}");
 }
@@ -144,9 +144,13 @@ fn read_snippet_returns_the_node_source_lines() {
 #[test]
 fn read_snippet_refuses_files_outside_the_project() {
     let state = AppState::default();
-    commands::analyze_project(&state, &fixture("hello"));
+    commands::analyze_project(&state, &fixture("hello")).unwrap();
     let outside = fixture("cycles").join("src/main.rs");
-    for path in ["../cycles/src/main.rs", outside.to_str().unwrap(), "src/missing.rs"] {
+    for path in [
+        "../cycles/src/main.rs",
+        outside.to_str().unwrap(),
+        "src/missing.rs",
+    ] {
         assert!(
             commands::read_snippet(&state, path, (1, 1)).is_err(),
             "{path} should be refused"
@@ -159,7 +163,8 @@ struct ScratchDir(std::path::PathBuf);
 
 impl ScratchDir {
     fn new(name: &str) -> Self {
-        let dir = std::env::temp_dir().join(format!("codegraph-smoke-{name}-{}", std::process::id()));
+        let dir =
+            std::env::temp_dir().join(format!("codegraph-smoke-{name}-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
         ScratchDir(dir)
@@ -190,22 +195,30 @@ fn fake_code(dir: &Path) {
 #[test]
 fn open_in_editor_explains_when_code_is_not_on_path() {
     let state = AppState::default();
-    commands::analyze_project(&state, &fixture("hello"));
+    commands::analyze_project(&state, &fixture("hello")).unwrap();
     let empty = ScratchDir::new("no-code");
-    let err = commands::open_in_editor_with(&state, "src/main.rs", 5, empty.0.as_os_str()).unwrap_err();
-    assert!(err.contains("`code`") && err.contains("PATH"), "unclear error: {err}");
-    assert!(!err.contains("  ") && !err.contains('\n'), "stray whitespace: {err:?}");
+    let err =
+        commands::open_in_editor_with(&state, "src/main.rs", 5, empty.0.as_os_str()).unwrap_err();
+    assert!(
+        err.contains("`code`") && err.contains("PATH"),
+        "unclear error: {err}"
+    );
+    assert!(
+        !err.contains("  ") && !err.contains('\n'),
+        "stray whitespace: {err:?}"
+    );
 }
 
 #[test]
 fn open_in_editor_runs_code_from_path() {
     let state = AppState::default();
-    commands::analyze_project(&state, &fixture("hello"));
+    commands::analyze_project(&state, &fixture("hello")).unwrap();
     let bin = ScratchDir::new("with-code");
     fake_code(&bin.0);
     commands::open_in_editor_with(&state, "src/main.rs", 5, bin.0.as_os_str()).unwrap();
     assert!(
-        commands::open_in_editor_with(&state, "../cycles/src/main.rs", 1, bin.0.as_os_str()).is_err(),
+        commands::open_in_editor_with(&state, "../cycles/src/main.rs", 1, bin.0.as_os_str())
+            .is_err(),
         "only project files open"
     );
 }

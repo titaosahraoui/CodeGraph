@@ -1,10 +1,42 @@
 // Typed wrappers over the Tauri IPC commands (src-tauri/src/lib.rs).
 
 import { invoke } from "@tauri-apps/api/core";
-import type { CodeNode, GraphData, ProjectSummary } from "./types/graph";
+import { listen } from "@tauri-apps/api/event";
+import type { JobEvent } from "./jobs/analysisJob";
+import type { CodeNode, GraphData } from "./types/graph";
 
-export function analyzeProject(rootPath: string, trusted = false): Promise<ProjectSummary> {
+/** Starts analyzing a folder; progress and the outcome arrive as job events. Resolves to the job id. */
+export function analyzeProject(rootPath: string, trusted = false): Promise<number> {
   return invoke("analyze_project", { rootPath, trusted });
+}
+
+/** Starts re-analyzing the open project (only changed files are re-parsed). Resolves to the job id. */
+export function reanalyze(): Promise<number> {
+  return invoke("reanalyze");
+}
+
+export function cancelAnalysis(jobId: number): Promise<void> {
+  return invoke("cancel_analysis", { jobId });
+}
+
+/** Project roots opened before, most recent first. */
+export function listRecentProjects(): Promise<string[]> {
+  return invoke("list_recent_projects");
+}
+
+const JOB_EVENTS = {
+  "analysis://progress": "progress",
+  "analysis://snapshot": "snapshot",
+  "analysis://error": "error",
+  "analysis://cancelled": "cancelled",
+} as const;
+
+/** Calls `handler` with every job event; returns the unsubscribe function. */
+export function onJobEvents(handler: (event: JobEvent) => void): () => void {
+  const unlisteners = Object.entries(JOB_EVENTS).map(([name, type]) =>
+    listen<object>(name, ({ payload }) => handler({ ...payload, type } as JobEvent)),
+  );
+  return () => unlisteners.forEach((u) => void u.then((unlisten) => unlisten()));
 }
 
 export function listEntryPoints(): Promise<CodeNode[]> {

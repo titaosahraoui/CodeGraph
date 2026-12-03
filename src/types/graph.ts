@@ -55,10 +55,14 @@ export interface SkippedFile {
   reason: string;
 }
 
-/** Returned by `analyze_project`. */
+/** The project an analysis job opened (`analysis://snapshot`). */
 export interface ProjectSummary {
   rootPath: string;
   fileCount: number;
   skipped: SkippedFile[];
   entryPoints: CodeNode[];
+  nodeCount: number;
+  edgeCount: number;
+  /** Edges matched by name rather than confirmed by a language server. */
+  heuristicEdgeCount: number;
 }
