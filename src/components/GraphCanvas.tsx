@@ -1,10 +1,11 @@
 import { Background, Controls, MiniMap, ReactFlow, useReactFlow, type Edge } from "@xyflow/react";
 import { useEffect, useMemo } from "react";
-import type { CodeFlowNode } from "../layout/viewModel";
+import type { WorkflowNode } from "../layout/viewModel";
 import { BackEdge } from "./BackEdge";
 import { FlowNode } from "./FlowNode";
+import { StubNode } from "./StubNode";
 
-const nodeTypes = { code: FlowNode };
+const nodeTypes = { code: FlowNode, stub: StubNode };
 const edgeTypes = { back: BackEdge };
 
 export interface CycleFocus {
@@ -14,10 +15,11 @@ export interface CycleFocus {
 }
 
 interface Props {
-  nodes: CodeFlowNode[];
+  nodes: WorkflowNode[];
   edges: Edge[];
   focusedCycle: CycleFocus | null;
   onClearFocus: () => void;
+  onStubClick: () => void;
 }
 
 function CycleViewportFocus({ focusedCycle }: { focusedCycle: CycleFocus | null }) {
@@ -34,15 +36,20 @@ function CycleViewportFocus({ focusedCycle }: { focusedCycle: CycleFocus | null 
 }
 
 /** Pan, zoom, fit-view (Controls) and a minimap over the laid-out workflow. */
-export function GraphCanvas({ nodes, edges, focusedCycle, onClearFocus }: Props) {
+export function GraphCanvas({ nodes, edges, focusedCycle, onClearFocus, onStubClick }: Props) {
   const displayNodes = useMemo(() => {
     if (!focusedCycle) return nodes;
     const focused = new Set(focusedCycle.ids);
     if (!nodes.some((n) => focused.has(n.id))) return nodes;
-    return nodes.map((n) => ({
-      ...n,
-      data: { ...n.data, focused: focused.has(n.id), dimmed: !focused.has(n.id) },
-    }));
+    return nodes.map((n): WorkflowNode => {
+      if (n.type === "stub") {
+        return { ...n, data: { ...n.data, dimmed: true } };
+      }
+      return {
+        ...n,
+        data: { ...n.data, focused: focused.has(n.id), dimmed: !focused.has(n.id) },
+      };
+    });
   }, [nodes, focusedCycle]);
 
   return (
@@ -58,6 +65,9 @@ export function GraphCanvas({ nodes, edges, focusedCycle, onClearFocus }: Props)
       nodesConnectable={false}
       minZoom={0.1}
       onPaneClick={onClearFocus}
+      onNodeClick={(_event, node) => {
+        if (node.type === "stub") onStubClick();
+      }}
     >
       <CycleViewportFocus focusedCycle={focusedCycle} />
       <Background />

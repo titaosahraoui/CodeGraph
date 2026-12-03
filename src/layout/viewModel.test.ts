@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { CallEdge, CodeNode, GraphData } from "../types/graph";
-import { toFlowElements } from "./viewModel";
+import { toFlowElements, type CallFlowEdge } from "./viewModel";
 import { layoutLeftToRight } from "./elkLayout";
 
 function codeNode(id: string, extra: Partial<CodeNode> = {}): CodeNode {
@@ -46,7 +46,9 @@ describe("toFlowElements", () => {
     const { nodes } = toFlowElements(graph);
     expect(nodes.map((n) => n.id)).toEqual(["src/main.rs::main", "src/main.rs::a", "src/main.rs::b"]);
     expect(nodes[0].type).toBe("code");
-    expect(nodes[0].data.node.entryKind).toBe("main");
+    if (nodes[0].type === "code") {
+      expect(nodes[0].data.node.entryKind).toBe("main");
+    }
   });
 
   it("labels each edge with its step number", () => {
@@ -57,12 +59,72 @@ describe("toFlowElements", () => {
       ["src/main.rs::main->src/main.rs::b", "src/main.rs::main", "src/main.rs::b", "2"],
     ]);
   });
+
+  it('creates "+N more" stub nodes and continuation edges for truncated nodes', () => {
+    const truncatedGraph: GraphData = {
+      nodes: [codeNode("src/main.rs::main", { isEntryPoint: true, entryKind: "main" }), codeNode("src/main.rs::a")],
+      edges: [edge("src/main.rs::main", "src/main.rs::a", 1)],
+      cycles: [],
+      truncated: [
+        { nodeId: "src/main.rs::a", hiddenCount: 3 },
+        { nodeId: "src/main.rs::missing", hiddenCount: 2 },
+        { nodeId: "src/main.rs::main", hiddenCount: 0 },
+      ],
+    };
+    const { nodes, edges } = toFlowElements(truncatedGraph);
+    const stubs = nodes.filter((n) => n.type === "stub");
+    expect(stubs).toHaveLength(1);
+    expect(stubs[0].data).toMatchObject({
+      hiddenCount: 3,
+      label: "+3 more",
+    });
+
+    const stubEdge = edges.find((e) => e.target === stubs[0].id);
+    expect(stubEdge).toBeDefined();
+    expect(stubEdge?.source).toBe("src/main.rs::a");
+    expect(stubEdge?.label).toBeUndefined();
+    expect(stubEdge?.style?.strokeDasharray).toBeDefined();
+  });
+
+  it("omits unconnected container nodes except the root while keeping connected ones", () => {
+    const withContainers: GraphData = {
+      nodes: [
+        codeNode("src/main.rs::main", { isEntryPoint: true, entryKind: "main" }),
+        codeNode("src/main.rs::Repo.work", { kind: "method", parentId: "src/main.rs::Repo" }),
+        codeNode("src/main.rs::Repo", { kind: "struct" }),
+        codeNode("src/main.rs::Session", { kind: "struct" }),
+        codeNode("src/main.rs::Store", { kind: "trait" }),
+      ],
+      edges: [
+        edge("src/main.rs::main", "src/main.rs::Repo.work", 1),
+        edge("src/main.rs::Repo.work", "src/main.rs::Session", 1, { edgeKind: "instantiate" }),
+      ],
+      cycles: [],
+    };
+    expect(toFlowElements(withContainers, "src/main.rs::main").nodes.map((n) => n.id)).toEqual([
+      "src/main.rs::main",
+      "src/main.rs::Repo.work",
+      "src/main.rs::Session",
+    ]);
+
+    const containerRoot: GraphData = {
+      nodes: [codeNode("src/main.rs::Repo", { kind: "struct" })],
+      edges: [],
+      cycles: [],
+    };
+    expect(toFlowElements(containerRoot, "src/main.rs::Repo").nodes.map((n) => n.id)).toEqual([
+      "src/main.rs::Repo",
+    ]);
+  });
 });
 
 describe("edge flags and merging", () => {
   const A = "src/main.rs::a";
   const B = "src/main.rs::b";
-  const flowEdgesFor = (calls: CallEdge[]) => toFlowElements({ nodes: [codeNode(A), codeNode(B)], edges: calls, cycles: [] }).edges;
+  const flowEdgesFor = (calls: CallEdge[]): CallFlowEdge[] =>
+    toFlowElements({ nodes: [codeNode(A), codeNode(B)], edges: calls, cycles: [] }).edges.filter(
+      (e): e is CallFlowEdge => e.data !== undefined && "orders" in e.data,
+    );
   const flowEdgeFor = (call: CallEdge) => flowEdgesFor([call])[0];
 
   it("draws sequential calls solid and without badges", () => {
@@ -171,5 +233,21 @@ describe("layoutLeftToRight", () => {
   it("keeps every node", async () => {
     const { nodes, edges } = toFlowElements(graph);
     expect((await layoutLeftToRight(nodes, edges)).map((n) => n.id).sort()).toEqual(nodes.map((n) => n.id).sort());
+  });
+
+  it("places +N more stubs to the right of their truncated callers", async () => {
+    const truncated: GraphData = {
+      nodes: [codeNode("src/main.rs::main", { isEntryPoint: true, entryKind: "main" }), codeNode("src/main.rs::a")],
+      edges: [edge("src/main.rs::main", "src/main.rs::a", 1)],
+      cycles: [],
+      truncated: [{ nodeId: "src/main.rs::a", hiddenCount: 4 }],
+    };
+    const { nodes, edges } = toFlowElements(truncated);
+    const laid = await layoutLeftToRight(nodes, edges);
+    const x = Object.fromEntries(laid.map((n) => [n.id, n.position.x]));
+    const stub = laid.find((n) => n.type === "stub");
+    expect(stub).toBeDefined();
+    expect(x["src/main.rs::main"]).toBeLessThan(x["src/main.rs::a"]);
+    expect(x["src/main.rs::a"]).toBeLessThan(x[stub!.id]);
   });
 });
