@@ -16,9 +16,9 @@ const project: ProjectSummary = {
 
 const ev = (event: JobEvent): ResolutionAction => ({ type: "event", event });
 const progress = (jobId: number, phase: Phase, done: number, total: number) => ev({ type: "progress", jobId, phase, done, total });
-const snapshot = (jobId: number) => ev({ type: "snapshot", jobId, project });
-const edges = (jobId: number, heuristicEdgeCount: number) =>
-  ev({ type: "edgesResolved", jobId, upgraded: [], added: [], removed: [], edgeCount: 4, heuristicEdgeCount });
+const snapshot = (jobId: number, revision = 1) => ev({ type: "snapshot", jobId, revision, project });
+const edges = (jobId: number, heuristicEdgeCount: number, revision = 2) =>
+  ev({ type: "edgesResolved", jobId, revision, upgraded: [], added: [], removed: [], edgeCount: 4, heuristicEdgeCount });
 const missing: LanguageStatus = {
   language: "rust",
   server: "rust-analyzer",
@@ -51,7 +51,7 @@ describe("resolutionReducer", () => {
   it("keeps the languages that fell back, and finishes at done", () => {
     const state = apply([
       snapshot(2),
-      ev({ type: "resolverStatus", jobId: 2, languages: [missing, resolved] }),
+      ev({ type: "resolverStatus", jobId: 2, revision: 2, languages: [missing, resolved] }),
       progress(2, "done", 1, 1),
     ]);
     expect(state).toMatchObject({ fallbacks: [missing], finished: true });

@@ -212,8 +212,13 @@ fn recent_projects_are_most_recent_first_without_duplicates_and_persist() {
 
 #[test]
 fn edges_resolved_is_part_of_the_event_contract() {
+    use codegraph_app_lib::commands::HoverSignaturesResponse;
+    use codegraph_lsp::FallbackReason;
+    use std::collections::BTreeMap;
+
     let event = JobEvent::EdgesResolved {
         job_id: 7,
+        revision: 2,
         upgraded: Vec::new(),
         added: Vec::new(),
         removed: vec!["a->b#1".to_string()],
@@ -224,8 +229,39 @@ fn edges_resolved_is_part_of_the_event_contract() {
     assert_eq!(
         serde_json::to_value(&event).unwrap(),
         serde_json::json!({
-            "jobId": 7, "upgraded": [], "added": [], "removed": ["a->b#1"],
+            "jobId": 7, "revision": 2, "upgraded": [], "added": [], "removed": ["a->b#1"],
             "edgeCount": 4, "heuristicEdgeCount": 1
         })
+    );
+
+    let meta = JobEvent::MetadataUpgraded {
+        job_id: 7,
+        revision: 3,
+        nodes: Vec::new(),
+        import_edges: Vec::new(),
+    };
+    assert_eq!(meta.name(), "analysis://metadata-upgraded");
+    assert_eq!(
+        serde_json::to_value(&meta).unwrap(),
+        serde_json::json!({
+            "jobId": 7, "revision": 3, "nodes": [], "importEdges": []
+        })
+    );
+
+    let hover = HoverSignaturesResponse {
+        revision: 4,
+        signatures: BTreeMap::from([("a.ts::foo".to_string(), "→ string".to_string())]),
+    };
+    assert_eq!(
+        serde_json::to_value(&hover).unwrap(),
+        serde_json::json!({
+            "revision": 4,
+            "signatures": { "a.ts::foo": "→ string" }
+        })
+    );
+
+    assert_eq!(
+        serde_json::to_value(FallbackReason::Untrusted).unwrap(),
+        "untrusted"
     );
 }

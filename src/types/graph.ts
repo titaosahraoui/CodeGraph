@@ -1,11 +1,41 @@
 // Mirrors the engine's data model (crates/codegraph-core/src/model.rs, docs/design.md §2).
 
-export type NodeKind = "function" | "method" | "class" | "struct" | "trait" | "interface" | "module" | "external";
-export type EdgeKind = "call" | "instantiate" | "render" | "dispatch";
+export type NodeKind =
+  | "function"
+  | "method"
+  | "class"
+  | "struct"
+  | "trait"
+  | "interface"
+  | "typeAlias"
+  | "enum"
+  | "value"
+  | "module"
+  | "external";
+export type Archetype =
+  | "component"
+  | "hook"
+  | "effect"
+  | "handler"
+  | "route"
+  | "middleware"
+  | "context"
+  | "schema"
+  | "test";
+/** Ordered monotonically: heuristic < syntax < lsp (ADR 0006). */
+export type ArchetypeConfidence = "heuristic" | "syntax" | "lsp";
+export type Directive = "client" | "server";
+export type EdgeKind = "call" | "instantiate" | "render" | "dispatch" | "wire" | "typeRef";
+export type ImportMode = "static" | "lazy" | "mixed";
 export type FlowContext = "conditional" | "loop" | "callback";
 export type Resolution = "lsp" | "heuristic";
 export type EntryKind = "main" | "route" | "command" | "test" | "reactRoot" | "module";
 export type Language = "rust" | "python" | "typescript";
+
+export interface OwnerLabel {
+  label: string;
+  kind?: NodeKind;
+}
 
 export interface CodeNode {
   /** `relpath::Qualified.Path`, always `/` separators. */
@@ -20,6 +50,20 @@ export interface CodeNode {
   lineRange: [number, number];
   isEntryPoint: boolean;
   entryKind?: EntryKind;
+  displayLabel?: string;
+  archetype?: Archetype;
+  archetypeConfidence?: ArchetypeConfidence;
+  isExported?: boolean;
+  isDefaultExport?: boolean;
+  isAsync?: boolean;
+  directive?: Directive;
+  isAmbient?: boolean;
+  summary?: string;
+  signature?: string;
+  ownerLabel?: OwnerLabel;
+  overloadCount?: number;
+  /** For `kind === "value"` nodes: whether at least one outgoing edge is Workflow-traversable. */
+  hasOutgoingTraversableEdge?: boolean;
 }
 
 export interface CallEdge {
@@ -35,6 +79,42 @@ export interface CallEdge {
   isAwaited: boolean;
   resolution: Resolution;
   isBackEdge: boolean;
+  detail?: string;
+}
+
+const EXCLUDED_ROOT_KINDS = new Set<NodeKind>([
+  "typeAlias",
+  "interface",
+  "enum",
+  "struct",
+  "trait",
+  "external",
+]);
+const INCLUDED_ROOT_KINDS = new Set<NodeKind>(["function", "method", "module"]);
+const EXCLUDED_ROOT_ARCHETYPES = new Set<Archetype>(["context", "schema"]);
+const INCLUDED_ROOT_ARCHETYPES = new Set<Archetype>([
+  "component",
+  "hook",
+  "effect",
+  "handler",
+  "route",
+  "middleware",
+  "test",
+]);
+
+/** Shared Workflow root / `wire` target / search eligibility predicate (ADR 0009). */
+export function isTraceableRoot(node: CodeNode): boolean {
+  if (EXCLUDED_ROOT_KINDS.has(node.kind)) return false;
+  if (node.archetype && EXCLUDED_ROOT_ARCHETYPES.has(node.archetype)) return false;
+  if (INCLUDED_ROOT_KINDS.has(node.kind)) return true;
+  if (node.archetype && INCLUDED_ROOT_ARCHETYPES.has(node.archetype)) return true;
+  return node.kind === "value" && node.hasOutgoingTraversableEdge === true;
+}
+
+/** Response payload for `get_hover_signatures` (ADR 0006). */
+export interface HoverSignaturesResponse {
+  revision: number;
+  signatures: Record<string, string>;
 }
 
 export interface Truncation {
@@ -70,7 +150,7 @@ export interface ProjectSummary {
 }
 
 /** Why a language's calls stayed matched by name. */
-export type FallbackReason = "missing" | "crashed" | "timedOut" | "failed";
+export type FallbackReason = "missing" | "crashed" | "timedOut" | "failed" | "untrusted";
 
 /** How a language's server did (`analysis://resolver-status`). */
 export interface LanguageStatus {

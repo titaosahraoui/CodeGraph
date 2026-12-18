@@ -3,7 +3,7 @@
 
 import { MarkerType, type Edge, type Node } from "@xyflow/react";
 import type { CodeNode, GraphData } from "../types/graph";
-import type { FileView, MapEdge, MapNode, MapView } from "../types/structure";
+import type { FileView, ImportMode, MapEdge, MapNode, MapView } from "../types/structure";
 import { mergeParallelEdges } from "../layout/viewModel";
 
 export interface MapNodeData extends Record<string, unknown> {
@@ -30,7 +30,8 @@ export type MapGroupNode = Node<MapGroupData, "group">;
 
 export interface ImportEdgeData extends Record<string, unknown> {
   names: string[];
-  lazy: boolean;
+  mode: ImportMode;
+  isTypeOnly: boolean;
 }
 export type ImportFlowEdge = Edge<ImportEdgeData>;
 
@@ -39,9 +40,10 @@ export type MapFlowNode = FileFlowNode | FolderFlowNode | MoreFlowNode;
 const DASHED = { strokeDasharray: "6 4" };
 
 /** Names a hover shows for an import edge. */
-export function importTooltip(edge: Pick<MapEdge, "names" | "lazy">): string {
+export function importTooltip(edge: Pick<MapEdge, "names" | "mode" | "isTypeOnly">): string {
   const names = edge.names.length > 0 ? edge.names.join(", ") : "(whole module)";
-  return edge.lazy ? `${names} (lazy)` : names;
+  const tags = [edge.isTypeOnly && "type", edge.mode !== "static" && edge.mode].filter(Boolean);
+  return tags.length > 0 ? `${names} (${tags.join(", ")})` : names;
 }
 
 /** Overview or folder view → nodes (groups first, as React Flow requires of parents) and unlabelled edges. */
@@ -83,8 +85,8 @@ export function structuralElements(view: MapView): {
     target: e.target,
     type: "import",
     markerEnd: { type: MarkerType.ArrowClosed },
-    data: { names: e.names, lazy: e.lazy },
-    ...(e.lazy && { style: DASHED }),
+    data: { names: e.names, mode: e.mode, isTypeOnly: e.isTypeOnly },
+    ...(e.mode !== "static" && { style: DASHED }),
   }));
   return { nodes: [...groups, ...nodes], edges };
 }

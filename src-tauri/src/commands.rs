@@ -5,15 +5,17 @@
 pub use crate::export::{ExportContents, export_filter, write_export};
 use crate::servers::{ResolverFactory, ServerResolver, detecting_resolvers};
 use crate::{editor, recent, trust};
-use codegraph_core::structure::{FileDetails, FileView, FolderDetails, MapView, TreeEntry};
+use codegraph_core::structure::{
+    FileDetails, FileView, FolderDetails, ImportEdge, MapView, TreeEntry,
+};
 use codegraph_core::walk::{ProjectAnalysis, SkippedFile};
 use codegraph_core::{
     Analysis, AnalyzeError, CallEdge, CancelToken, CodeNode, GraphData, HeuristicResolver,
     JobControl, Phase, Progress, Resolution, analyze_job, reanalyze_job,
 };
 use codegraph_lsp::{LanguageStatus, LspOptions, LspResolver, Servers};
-use serde::Serialize;
-use std::collections::HashMap;
+use serde::{Deserialize, Serialize};
+use std::collections::{BTreeMap, HashMap};
 use std::ffi::OsStr;
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::path::{Component, Path, PathBuf};
@@ -69,10 +71,18 @@ impl Default for AppState {
     }
 }
 
-#[derive(Default)]
+#[derive(Debug, Default)]
 struct Jobs {
     last_id: JobId,
+    revision: u64,
     running: Option<(JobId, CancelToken)>,
+}
+
+impl Jobs {
+    fn next_revision(&mut self) -> u64 {
+        self.revision += 1;
+        self.revision
+    }
 }
 
 /// A panic while holding a lock leaves the data intact: keep going.
@@ -202,6 +212,14 @@ impl ProjectSummary {
     }
 }
 
+/// Response payload for `get_hover_signatures` (ADR 0006).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct HoverSignaturesResponse {
+    pub revision: u64,
+    pub signatures: BTreeMap<String, String>,
+}
+
 /// An event a job emits; [`JobEvent::name`] is its IPC event name.
 #[derive(Debug, Clone, Serialize)]
 #[serde(untagged, rename_all_fields = "camelCase")]
@@ -215,21 +233,32 @@ pub enum JobEvent {
     /// The job succeeded: `project` is now the open project.
     Snapshot {
         job_id: JobId,
+        revision: u64,
         project: ProjectSummary,
     },
     /// Edges upgraded, added or removed (by id) once a language server
     /// answers, after the snapshot; with the project's new edge counts.
     EdgesResolved {
         job_id: JobId,
+        revision: u64,
         upgraded: Vec<CallEdge>,
         added: Vec<CallEdge>,
         removed: Vec<String>,
         edge_count: usize,
         heuristic_edge_count: usize,
     },
+    /// Atomic node archetype/confidence and implicit `isTypeOnly` import-edge
+    /// upgrades after a language pass completes (ADR 0006).
+    MetadataUpgraded {
+        job_id: JobId,
+        revision: u64,
+        nodes: Vec<CodeNode>,
+        import_edges: Vec<ImportEdge>,
+    },
     /// How each language's servers did, once they are done (not when cancelled).
     ResolverStatus {
         job_id: JobId,
+        revision: u64,
         languages: Vec<LanguageStatus>,
     },
     Error {
@@ -247,6 +276,7 @@ impl JobEvent {
             JobEvent::Progress { .. } => "analysis://progress",
             JobEvent::Snapshot { .. } => "analysis://snapshot",
             JobEvent::EdgesResolved { .. } => "analysis://edges-resolved",
+            JobEvent::MetadataUpgraded { .. } => "analysis://metadata-upgraded",
             JobEvent::ResolverStatus { .. } => "analysis://resolver-status",
             JobEvent::Error { .. } => "analysis://error",
             JobEvent::Cancelled { .. } => "analysis://cancelled",
@@ -351,9 +381,10 @@ impl Job {
                     let analysis = Arc::new(analysis);
                     let trusted = state.is_trusted(&analysis.project.root.display().to_string());
                     let summary = ProjectSummary::of(&analysis, trusted);
+                    let revision = jobs.next_revision();
                     // Under the jobs lock, so no newer job can finish first.
                     *lock(&state.analysis) = Some(Arc::clone(&analysis));
-                    Outcome::Opened(summary, analysis)
+                    Outcome::Opened(summary, analysis, revision)
                 }
                 Ok(Err(AnalyzeError::Cancelled)) => Outcome::Cancelled,
                 Ok(Err(e)) => Outcome::Failed(e.to_string()),
@@ -367,13 +398,14 @@ impl Job {
         };
 
         match outcome {
-            Outcome::Opened(summary, analysis) => {
+            Outcome::Opened(summary, analysis, revision) => {
                 if let (Work::Open(_), Some(file)) = (&self.work, &state.recents_file) {
                     // A list that cannot be saved is not worth failing the job over.
                     let _ = recent::record(file, &summary.root_path);
                 }
                 emit(JobEvent::Snapshot {
                     job_id,
+                    revision,
                     project: summary.clone(),
                 });
                 self.resolve_with_servers(state, analysis, summary.trusted, emit);
@@ -431,18 +463,20 @@ impl Job {
                 answers.extend(batch);
                 let next = Arc::new(base.with_answers(&answers));
                 let changes = next.graph.changes_from(&shown.graph);
-                {
-                    let jobs = lock(&state.jobs);
+                let revision = {
+                    let mut jobs = lock(&state.jobs);
                     if !is_running(&jobs, job_id) || self.cancel.is_cancelled() {
                         return;
                     }
                     *lock(&state.analysis) = Some(Arc::clone(&next));
-                }
+                    (!changes.is_empty()).then(|| jobs.next_revision())
+                };
                 shown = next;
-                if !changes.is_empty() {
+                if let Some(revision) = revision {
                     let (edge_count, heuristic_edge_count) = edge_counts(&shown);
                     emit(JobEvent::EdgesResolved {
                         job_id,
+                        revision,
                         upgraded: changes.upgraded,
                         added: changes.added,
                         removed: changes.removed,
@@ -452,16 +486,18 @@ impl Job {
                 }
             });
 
-        {
+        let status_revision = {
             let mut jobs = lock(&state.jobs);
             if !is_running(&jobs, job_id) {
                 return;
             }
             jobs.running = None;
-        }
-        if !self.cancel.is_cancelled() {
+            (!self.cancel.is_cancelled()).then(|| jobs.next_revision())
+        };
+        if let Some(revision) = status_revision {
             emit(JobEvent::ResolverStatus {
                 job_id,
+                revision,
                 languages: statuses,
             });
         }
@@ -500,7 +536,7 @@ fn changed_files(before: &ProjectAnalysis, after: &ProjectAnalysis) -> Vec<Strin
 
 /// How a job ended.
 enum Outcome {
-    Opened(ProjectSummary, Arc<Analysis>),
+    Opened(ProjectSummary, Arc<Analysis>, u64),
     Cancelled,
     Failed(String),
 }

@@ -22,6 +22,10 @@ pub enum Role {
     Hook,
     Store,
     Api,
+    Schema,
+    Config,
+    Types,
+    Barrel,
     /// A source file whose name matches no role.
     Other,
     /// A folder whose name matches no role and whose files share none.
@@ -30,9 +34,10 @@ pub enum Role {
 
 impl Role {
     /// Left-to-right layer of the role: backend runs Entry → Middleware →
-    /// Router → Controller → Registry → Service → Repository/Model → Util,
-    /// frontend Entry → Page → Layout → Component → Hook → Store → Service/API
-    /// → Util. `None` for Other and Mixed, which the layout places itself.
+    /// Router → Controller → Registry → Service → Repository/Model/Schema →
+    /// Util/Config → Types, frontend Entry → Page → Layout → Component → Hook
+    /// → Store → Service/API → Schema → Config → Types. `None` for Barrel,
+    /// Other and Mixed, which the layout places itself.
     pub fn column(self) -> Option<u8> {
         Some(match self {
             Role::Entry => 0,
@@ -42,9 +47,10 @@ impl Role {
             Role::Registry | Role::Hook => 4,
             Role::Store => 5,
             Role::Service | Role::Api => 6,
-            Role::Repository | Role::Model => 7,
-            Role::Util => 8,
-            Role::Other | Role::Mixed => return None,
+            Role::Repository | Role::Model | Role::Schema => 7,
+            Role::Util | Role::Config => 8,
+            Role::Types => 9,
+            Role::Barrel | Role::Other | Role::Mixed => return None,
         })
     }
 }

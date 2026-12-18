@@ -1,7 +1,8 @@
 // Tracks the one analysis job the UI runs at a time, from the `analysis://*`
 // events (src-tauri/src/commands.rs, `JobEvent`).
 
-import type { CallEdge, LanguageStatus, ProjectSummary } from "../types/graph";
+import type { CallEdge, CodeNode, LanguageStatus, ProjectSummary } from "../types/graph";
+import type { ImportEdge } from "../types/structure";
 
 export type Phase = "walking" | "parsing" | "indexing" | "resolving" | "done";
 
@@ -10,19 +11,28 @@ export type JobKind = "open" | "reanalyze";
 
 export type JobEvent =
   | { type: "progress"; jobId: number; phase: Phase; done: number; total: number }
-  | { type: "snapshot"; jobId: number; project: ProjectSummary }
+  | { type: "snapshot"; jobId: number; revision: number; project: ProjectSummary }
   /** After the snapshot: edges a language server confirmed, found or disproved, with the new counts. */
   | {
       type: "edgesResolved";
       jobId: number;
+      revision: number;
       upgraded: CallEdge[];
       added: CallEdge[];
       removed: string[];
       edgeCount: number;
       heuristicEdgeCount: number;
     }
+  /** After a language pass: atomic archetype/confidence and implicit `isTypeOnly` import-edge upgrades. */
+  | {
+      type: "metadataUpgraded";
+      jobId: number;
+      revision: number;
+      nodes: CodeNode[];
+      importEdges: ImportEdge[];
+    }
   /** After the snapshot: how each language's server did. */
-  | { type: "resolverStatus"; jobId: number; languages: LanguageStatus[] }
+  | { type: "resolverStatus"; jobId: number; revision: number; languages: LanguageStatus[] }
   | { type: "error"; jobId: number; message: string }
   | { type: "cancelled"; jobId: number };
 
@@ -84,6 +94,7 @@ function applyEvent(job: ActiveJob, event: JobEvent): ActiveJob {
       if (event.phase === job.phase && event.done < job.done) return job;
       return { ...job, phase: event.phase, done: event.done, total: event.total };
     case "edgesResolved":
+    case "metadataUpgraded":
     case "resolverStatus":
       // The language-server stage after the snapshot: see serverResolution.ts.
       return job;

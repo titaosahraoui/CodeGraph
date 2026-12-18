@@ -1,6 +1,6 @@
 //! Cycle detection (Tarjan SCCs) and DFS back-edge marking.
 
-use crate::model::{CallEdge, CodeNode};
+use crate::model::{CallEdge, CodeNode, EdgeKind};
 use petgraph::Direction;
 use petgraph::algo::tarjan_scc;
 use petgraph::graph::{DiGraph, EdgeIndex, NodeIndex};
@@ -14,12 +14,18 @@ enum VisitState {
 }
 
 /// Strongly connected components of size > 1 or with a self-loop, sorted by id.
+/// Excludes `wire` and `typeRef` edges so callbacks and recursive types do not
+/// appear as execution cycles (ADR 0005, ADR 0009).
 pub(super) fn find_cycles(graph: &DiGraph<CodeNode, CallEdge>) -> Vec<Vec<String>> {
-    let mut cycles: Vec<Vec<String>> = tarjan_scc(graph)
+    let exec = graph.filter_map(
+        |_, node| Some(node),
+        |_, edge| (!matches!(edge.edge_kind, EdgeKind::Wire | EdgeKind::TypeRef)).then_some(edge),
+    );
+    let mut cycles: Vec<Vec<String>> = tarjan_scc(&exec)
         .into_iter()
-        .filter(|scc| scc.len() > 1 || (scc.len() == 1 && graph.contains_edge(scc[0], scc[0])))
+        .filter(|scc| scc.len() > 1 || (scc.len() == 1 && exec.contains_edge(scc[0], scc[0])))
         .map(|scc| {
-            let mut ids: Vec<String> = scc.into_iter().map(|i| graph[i].id.clone()).collect();
+            let mut ids: Vec<String> = scc.into_iter().map(|i| exec[i].id.clone()).collect();
             ids.sort();
             ids
         })
@@ -76,6 +82,7 @@ fn enter_node(
     state[node.index()] = VisitState::Visiting;
     let mut edges: Vec<(EdgeIndex, NodeIndex)> = graph
         .edges_directed(node, Direction::Outgoing)
+        .filter(|e| e.weight().edge_kind != EdgeKind::TypeRef)
         .map(|e| (e.id(), e.target()))
         .collect();
     edges.sort_by(|&(ea, ta), &(eb, tb)| {

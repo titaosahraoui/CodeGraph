@@ -3,7 +3,7 @@
 //! and, for languages without them yet, from calls aggregated by file.
 
 use crate::graph::CodeGraph;
-use crate::model::Language;
+use crate::model::{ImportMode, Language};
 use crate::resolve::{SymbolIndex, defining_file, resolve_specifier};
 use crate::walk::ProjectAnalysis;
 use serde::{Deserialize, Serialize};
@@ -17,8 +17,10 @@ pub struct ImportEdge {
     /// The imported names (`default`, `*`, `a`); the called functions for an
     /// edge aggregated from calls.
     pub names: Vec<String>,
-    /// Every import behind this edge is dynamic.
-    pub lazy: bool,
+    /// Loading mode: `static`, `lazy`, or `mixed` when both occur.
+    pub mode: ImportMode,
+    /// True when this edge represents type-only imports.
+    pub is_type_only: bool,
 }
 
 /// Import edges of the TS/JS files, plus every file some non-test file
@@ -33,7 +35,8 @@ pub struct StaticImports {
 /// Edges of the TS/JS files' module imports.
 pub(crate) fn static_edges(project: &ProjectAnalysis, index: &SymbolIndex) -> StaticImports {
     let mut imported = BTreeSet::new();
-    let mut merged: BTreeMap<(String, String), (BTreeSet<String>, bool)> = BTreeMap::new();
+    let mut merged: BTreeMap<(String, String, bool), (BTreeSet<String>, ImportMode)> =
+        BTreeMap::new();
     for file in project
         .files
         .iter()
@@ -58,14 +61,19 @@ pub(crate) fn static_edges(project: &ProjectAnalysis, index: &SymbolIndex) -> St
                 };
                 hits.push((defined, Some(name)));
             }
+            let mode = if import.lazy {
+                ImportMode::Lazy
+            } else {
+                ImportMode::Static
+            };
             for (to, name) in hits {
                 if to == file.file_path {
                     continue;
                 }
                 let entry = merged
-                    .entry((file.file_path.clone(), to))
-                    .or_insert_with(|| (BTreeSet::new(), true));
-                entry.1 &= import.lazy;
+                    .entry((file.file_path.clone(), to, import.type_only))
+                    .and_modify(|(_, existing)| *existing = existing.merge(mode))
+                    .or_insert_with(|| (BTreeSet::new(), mode));
                 if let Some(name) = name {
                     entry.0.insert(name.to_string());
                 }
@@ -74,11 +82,12 @@ pub(crate) fn static_edges(project: &ProjectAnalysis, index: &SymbolIndex) -> St
     }
     let edges = merged
         .into_iter()
-        .map(|((source, target), (names, lazy))| ImportEdge {
+        .map(|((source, target, is_type_only), (names, mode))| ImportEdge {
             source,
             target,
             names: names.into_iter().collect(),
-            lazy,
+            mode,
+            is_type_only,
         })
         .collect();
     StaticImports { edges, imported }
@@ -110,7 +119,8 @@ pub(crate) fn call_edges(graph: &CodeGraph) -> Vec<ImportEdge> {
             source,
             target,
             names: names.into_iter().collect(),
-            lazy: false,
+            mode: ImportMode::Static,
+            is_type_only: false,
         })
         .collect()
 }

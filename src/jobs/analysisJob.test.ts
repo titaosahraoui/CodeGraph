@@ -21,7 +21,10 @@ const progress = (jobId: number, phase: Phase, done: number, total: number): Job
   type: "event",
   event: { type: "progress", jobId, phase, done, total },
 });
-const snapshot = (jobId: number): JobAction => ({ type: "event", event: { type: "snapshot", jobId, project } });
+const snapshot = (jobId: number, revision = 1): JobAction => ({
+  type: "event",
+  event: { type: "snapshot", jobId, revision, project },
+});
 
 describe("jobReducer", () => {
   it("keeps events that arrive before the job id and replays those of the job", () => {
@@ -47,7 +50,10 @@ describe("jobReducer", () => {
 
   it("ignores edge batches, which only matter once a language server resolves edges", () => {
     const before = apply([{ type: "start", kind: "open" }, { type: "started", jobId: 1 }, progress(1, "resolving", 0, 1)]);
-    const after = jobReducer(before, { type: "event", event: { type: "edgesResolved", jobId: 1, upgraded: [], added: [], removed: [], edgeCount: 1, heuristicEdgeCount: 0 } });
+    const after = jobReducer(before, {
+      type: "event",
+      event: { type: "edgesResolved", jobId: 1, revision: 2, upgraded: [], added: [], removed: [], edgeCount: 1, heuristicEdgeCount: 0 },
+    });
     expect(after).toEqual(before);
   });
 

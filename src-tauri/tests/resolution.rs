@@ -189,6 +189,20 @@ fn server_answers_upgrade_edges_after_the_heuristic_snapshot() {
     assert_eq!(batches.last().unwrap()["heuristicEdgeCount"], 0);
     assert_eq!(batches.last().unwrap()["edgeCount"], 3);
     assert_eq!(events.last().unwrap().1["phase"], "done");
+    let status = &events
+        .iter()
+        .find(|(n, _)| n == "analysis://resolver-status")
+        .unwrap()
+        .1;
+    let snap_rev = snapshot["revision"].as_u64().expect("snapshot revision");
+    let mut prev_rev = snap_rev;
+    for batch in &batches {
+        let rev = batch["revision"].as_u64().expect("batch revision");
+        assert!(rev > prev_rev, "{rev} should exceed {prev_rev}");
+        prev_rev = rev;
+    }
+    let status_rev = status["revision"].as_u64().expect("status revision");
+    assert!(status_rev > prev_rev, "{status_rev} should exceed {prev_rev}");
 
     let graph = commands::get_full_graph(&state).unwrap();
     assert!(
