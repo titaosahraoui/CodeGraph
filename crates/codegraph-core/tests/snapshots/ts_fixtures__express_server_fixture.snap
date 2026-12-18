@@ -1,0 +1,542 @@
+---
+source: crates/codegraph-core/tests/ts_fixtures.rs
+expression: "snap(\"src/server.ts\", include_str!(\"fixtures/ts/server.ts\"),)"
+---
+{
+  "call_sites": [
+    {
+      "callee": {
+        "Plain": {
+          "name": "findAllUsers"
+        }
+      },
+      "caller_id": "src/server.ts::userController.list",
+      "contexts": [],
+      "edge_kind": "call",
+      "is_awaited": false,
+      "order": 1,
+      "position": {
+        "column": 11,
+        "line": 10
+      }
+    },
+    {
+      "callee": {
+        "Plain": {
+          "name": "insertUser"
+        }
+      },
+      "caller_id": "src/server.ts::userController.create",
+      "contexts": [],
+      "edge_kind": "call",
+      "is_awaited": false,
+      "order": 1,
+      "position": {
+        "column": 35,
+        "line": 12
+      }
+    },
+    {
+      "callee": {
+        "Plain": {
+          "name": "next"
+        }
+      },
+      "caller_id": "src/server.ts::authGuard",
+      "contexts": [],
+      "edge_kind": "call",
+      "is_awaited": false,
+      "order": 1,
+      "position": {
+        "column": 2,
+        "line": 16
+      }
+    },
+    {
+      "callee": {
+        "Plain": {
+          "name": "usersRouter"
+        }
+      },
+      "caller_id": "src/server.ts::USE API_PREFIX",
+      "contexts": [],
+      "edge_kind": "call",
+      "is_awaited": false,
+      "order": 1,
+      "position": {
+        "column": 20,
+        "line": 21
+      }
+    },
+    {
+      "callee": {
+        "Path": {
+          "segments": [
+            "res",
+            "send"
+          ]
+        }
+      },
+      "caller_id": "src/server.ts::GET ROUTES.HEALTH",
+      "contexts": [],
+      "edge_kind": "call",
+      "is_awaited": false,
+      "order": 1,
+      "position": {
+        "column": 41,
+        "line": 22
+      }
+    },
+    {
+      "callee": {
+        "Path": {
+          "segments": [
+            "userController",
+            "list"
+          ]
+        }
+      },
+      "caller_id": "src/server.ts::GET /users",
+      "contexts": [],
+      "edge_kind": "call",
+      "is_awaited": false,
+      "order": 1,
+      "position": {
+        "column": 41,
+        "line": 23
+      }
+    },
+    {
+      "callee": {
+        "Path": {
+          "segments": [
+            "userController",
+            "create"
+          ]
+        }
+      },
+      "caller_id": "src/server.ts::POST /users",
+      "contexts": [],
+      "edge_kind": "call",
+      "is_awaited": false,
+      "order": 1,
+      "position": {
+        "column": 42,
+        "line": 24
+      }
+    },
+    {
+      "callee": {
+        "Plain": {
+          "name": "express"
+        }
+      },
+      "caller_id": "src/server.ts::<module>",
+      "contexts": [],
+      "edge_kind": "call",
+      "is_awaited": false,
+      "order": 1,
+      "position": {
+        "column": 19,
+        "line": 5
+      }
+    },
+    {
+      "callee": {
+        "Plain": {
+          "name": "Router"
+        }
+      },
+      "caller_id": "src/server.ts::<module>",
+      "contexts": [],
+      "edge_kind": "call",
+      "is_awaited": false,
+      "order": 2,
+      "position": {
+        "column": 27,
+        "line": 6
+      }
+    },
+    {
+      "callee": {
+        "Path": {
+          "segments": [
+            "express",
+            "json"
+          ]
+        }
+      },
+      "caller_id": "src/server.ts::<module>",
+      "contexts": [],
+      "edge_kind": "call",
+      "is_awaited": false,
+      "order": 3,
+      "position": {
+        "column": 16,
+        "line": 19
+      }
+    },
+    {
+      "callee": {
+        "Path": {
+          "segments": [
+            "app",
+            "use"
+          ]
+        }
+      },
+      "caller_id": "src/server.ts::<module>",
+      "contexts": [],
+      "edge_kind": "call",
+      "is_awaited": false,
+      "order": 4,
+      "position": {
+        "column": 4,
+        "line": 19
+      }
+    },
+    {
+      "callee": {
+        "Path": {
+          "segments": [
+            "app",
+            "use"
+          ]
+        }
+      },
+      "caller_id": "src/server.ts::<module>",
+      "contexts": [],
+      "edge_kind": "call",
+      "is_awaited": false,
+      "order": 5,
+      "position": {
+        "column": 4,
+        "line": 20
+      }
+    }
+  ],
+  "symbols": [
+    {
+      "enclosing_fn": null,
+      "module": [],
+      "name": "API_PREFIX",
+      "node": {
+        "filePath": "src/server.ts",
+        "id": "src/server.ts::API_PREFIX",
+        "isAmbient": false,
+        "isDefaultExport": false,
+        "isEntryPoint": false,
+        "isExported": false,
+        "kind": "value",
+        "label": "API_PREFIX",
+        "language": "typescript",
+        "lineRange": [
+          3,
+          3
+        ]
+      },
+      "owner": null,
+      "trait_name": null
+    },
+    {
+      "enclosing_fn": null,
+      "module": [],
+      "name": "ROUTES",
+      "node": {
+        "filePath": "src/server.ts",
+        "id": "src/server.ts::ROUTES",
+        "isAmbient": false,
+        "isDefaultExport": false,
+        "isEntryPoint": false,
+        "isExported": false,
+        "kind": "value",
+        "label": "ROUTES",
+        "language": "typescript",
+        "lineRange": [
+          4,
+          4
+        ]
+      },
+      "owner": null,
+      "trait_name": null
+    },
+    {
+      "enclosing_fn": null,
+      "module": [],
+      "name": "app",
+      "node": {
+        "filePath": "src/server.ts",
+        "id": "src/server.ts::app",
+        "isAmbient": false,
+        "isDefaultExport": false,
+        "isEntryPoint": false,
+        "isExported": true,
+        "kind": "value",
+        "label": "app",
+        "language": "typescript",
+        "lineRange": [
+          6,
+          6
+        ]
+      },
+      "owner": null,
+      "trait_name": null
+    },
+    {
+      "enclosing_fn": null,
+      "module": [],
+      "name": "usersRouter",
+      "node": {
+        "filePath": "src/server.ts",
+        "id": "src/server.ts::usersRouter",
+        "isAmbient": false,
+        "isDefaultExport": false,
+        "isEntryPoint": false,
+        "isExported": true,
+        "kind": "value",
+        "label": "usersRouter",
+        "language": "typescript",
+        "lineRange": [
+          7,
+          7
+        ]
+      },
+      "owner": null,
+      "trait_name": null
+    },
+    {
+      "enclosing_fn": null,
+      "module": [],
+      "name": "userController",
+      "node": {
+        "filePath": "src/server.ts",
+        "id": "src/server.ts::userController",
+        "isAmbient": false,
+        "isDefaultExport": false,
+        "isEntryPoint": false,
+        "isExported": true,
+        "kind": "value",
+        "label": "userController",
+        "language": "typescript",
+        "lineRange": [
+          9,
+          14
+        ]
+      },
+      "owner": null,
+      "trait_name": null
+    },
+    {
+      "enclosing_fn": null,
+      "module": [],
+      "name": "list",
+      "node": {
+        "filePath": "src/server.ts",
+        "id": "src/server.ts::userController.list",
+        "isAmbient": false,
+        "isAsync": false,
+        "isDefaultExport": false,
+        "isEntryPoint": false,
+        "isExported": false,
+        "kind": "method",
+        "label": "list",
+        "language": "typescript",
+        "lineRange": [
+          10,
+          12
+        ],
+        "ownerLabel": {
+          "kind": "value",
+          "label": "userController"
+        },
+        "parentId": "src/server.ts::userController",
+        "signature": "()"
+      },
+      "owner": "userController",
+      "trait_name": null
+    },
+    {
+      "enclosing_fn": null,
+      "module": [],
+      "name": "create",
+      "node": {
+        "filePath": "src/server.ts",
+        "id": "src/server.ts::userController.create",
+        "isAmbient": false,
+        "isAsync": true,
+        "isDefaultExport": false,
+        "isEntryPoint": false,
+        "isExported": false,
+        "kind": "method",
+        "label": "create",
+        "language": "typescript",
+        "lineRange": [
+          13,
+          13
+        ],
+        "ownerLabel": {
+          "kind": "value",
+          "label": "userController"
+        },
+        "parentId": "src/server.ts::userController",
+        "signature": "(body: unknown)"
+      },
+      "owner": "userController",
+      "trait_name": null
+    },
+    {
+      "enclosing_fn": null,
+      "module": [],
+      "name": "authGuard",
+      "node": {
+        "archetype": "middleware",
+        "archetypeConfidence": "syntax",
+        "filePath": "src/server.ts",
+        "id": "src/server.ts::authGuard",
+        "isAmbient": false,
+        "isAsync": false,
+        "isDefaultExport": false,
+        "isEntryPoint": false,
+        "isExported": true,
+        "kind": "function",
+        "label": "authGuard",
+        "language": "typescript",
+        "lineRange": [
+          16,
+          18
+        ],
+        "signature": "(req: Request, res: Response, next: NextFunction)"
+      },
+      "owner": null,
+      "trait_name": null
+    },
+    {
+      "enclosing_fn": null,
+      "module": [],
+      "name": "USE API_PREFIX",
+      "node": {
+        "archetype": "route",
+        "archetypeConfidence": "syntax",
+        "displayLabel": "USE API_PREFIX",
+        "entryKind": "route",
+        "filePath": "src/server.ts",
+        "id": "src/server.ts::USE API_PREFIX",
+        "isAmbient": false,
+        "isAsync": false,
+        "isDefaultExport": false,
+        "isEntryPoint": true,
+        "isExported": false,
+        "kind": "function",
+        "label": "USE API_PREFIX",
+        "language": "typescript",
+        "lineRange": [
+          22,
+          22
+        ]
+      },
+      "owner": null,
+      "trait_name": null
+    },
+    {
+      "enclosing_fn": null,
+      "module": [],
+      "name": "GET ROUTES.HEALTH",
+      "node": {
+        "archetype": "route",
+        "archetypeConfidence": "syntax",
+        "displayLabel": "GET ROUTES.HEALTH",
+        "entryKind": "route",
+        "filePath": "src/server.ts",
+        "id": "src/server.ts::GET ROUTES.HEALTH",
+        "isAmbient": false,
+        "isAsync": false,
+        "isDefaultExport": false,
+        "isEntryPoint": true,
+        "isExported": false,
+        "kind": "function",
+        "label": "GET ROUTES.HEALTH",
+        "language": "typescript",
+        "lineRange": [
+          23,
+          23
+        ]
+      },
+      "owner": null,
+      "trait_name": null
+    },
+    {
+      "enclosing_fn": null,
+      "module": [],
+      "name": "GET /users",
+      "node": {
+        "archetype": "route",
+        "archetypeConfidence": "syntax",
+        "displayLabel": "GET /users",
+        "entryKind": "route",
+        "filePath": "src/server.ts",
+        "id": "src/server.ts::GET /users",
+        "isAmbient": false,
+        "isAsync": false,
+        "isDefaultExport": false,
+        "isEntryPoint": true,
+        "isExported": false,
+        "kind": "function",
+        "label": "GET /users",
+        "language": "typescript",
+        "lineRange": [
+          24,
+          24
+        ]
+      },
+      "owner": null,
+      "trait_name": null
+    },
+    {
+      "enclosing_fn": null,
+      "module": [],
+      "name": "POST /users",
+      "node": {
+        "archetype": "route",
+        "archetypeConfidence": "syntax",
+        "displayLabel": "POST /users",
+        "entryKind": "route",
+        "filePath": "src/server.ts",
+        "id": "src/server.ts::POST /users",
+        "isAmbient": false,
+        "isAsync": false,
+        "isDefaultExport": false,
+        "isEntryPoint": true,
+        "isExported": false,
+        "kind": "function",
+        "label": "POST /users",
+        "language": "typescript",
+        "lineRange": [
+          25,
+          25
+        ]
+      },
+      "owner": null,
+      "trait_name": null
+    },
+    {
+      "enclosing_fn": null,
+      "module": [],
+      "name": "<module>",
+      "node": {
+        "displayLabel": "module init",
+        "filePath": "src/server.ts",
+        "id": "src/server.ts::<module>",
+        "isEntryPoint": false,
+        "kind": "module",
+        "label": "<module>",
+        "language": "typescript",
+        "lineRange": [
+          1,
+          25
+        ]
+      },
+      "owner": null,
+      "trait_name": null
+    }
+  ]
+}

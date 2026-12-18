@@ -1,6 +1,7 @@
 //! Call sites: callee shape, evaluation (post-order) order per caller,
 //! control-flow contexts, `await`, `new` and JSX render edges.
 
+use super::classify::is_use_memo_callback;
 use super::defs::Body;
 use super::{is_function_value, string_value, text, unparenthesized};
 use crate::analyzers::{CallSite, CalleeExpr, EntryTarget, Receiver, text as pos};
@@ -11,15 +12,24 @@ use tree_sitter::Node;
 pub(super) struct Collector<'a> {
     source: &'a str,
     boundaries: &'a HashSet<usize>,
+    react_ns: &'a HashSet<String>,
+    use_memo_names: &'a HashSet<String>,
     sites: Vec<CallSite>,
     entry_targets: Vec<EntryTarget>,
 }
 
 impl<'a> Collector<'a> {
-    pub fn new(source: &'a str, boundaries: &'a HashSet<usize>) -> Self {
+    pub fn new(
+        source: &'a str,
+        boundaries: &'a HashSet<usize>,
+        react_ns: &'a HashSet<String>,
+        use_memo_names: &'a HashSet<String>,
+    ) -> Self {
         Self {
             source,
             boundaries,
+            react_ns,
+            use_memo_names,
             sites: Vec::new(),
             entry_targets: Vec::new(),
         }
@@ -86,7 +96,13 @@ impl<'a> Walker<'_, 'a> {
     fn children(&mut self, node: Node) {
         let mut cursor = node.walk();
         for child in node.named_children(&mut cursor) {
-            match governing_context(node, child, self.collector.source) {
+            match governing_context(
+                node,
+                child,
+                self.collector.source,
+                self.collector.react_ns,
+                self.collector.use_memo_names,
+            ) {
                 Some(context) => {
                     self.contexts.push(context);
                     self.visit(child);
@@ -108,6 +124,8 @@ impl<'a> Walker<'_, 'a> {
                     | "class"
                     | "interface_declaration"
                     | "type_alias_declaration"
+                    | "enum_declaration"
+                    | "ambient_declaration"
                     | "type_annotation"
                     | "type_arguments"
                     | "import_statement"
@@ -290,7 +308,13 @@ impl<'a> Walker<'_, 'a> {
 /// The context `parent` imposes on calls inside its `child`, if any. Only the
 /// governed part gets it: an `if` condition or `switch` value stays
 /// sequential, while branches and cases may not run.
-fn governing_context(parent: Node, child: Node, source: &str) -> Option<FlowContext> {
+fn governing_context(
+    parent: Node,
+    child: Node,
+    source: &str,
+    react_ns: &HashSet<String>,
+    use_memo_names: &HashSet<String>,
+) -> Option<FlowContext> {
     let is_field = |field: &str| parent.child_by_field_name(field) == Some(child);
     let operator = || {
         parent
@@ -324,14 +348,16 @@ fn governing_context(parent: Node, child: Node, source: &str) -> Option<FlowCont
         "while_statement" | "do_statement" if is_field("condition") || is_field("body") => {
             Some(FlowContext::Loop)
         }
-        // Anonymous functions: run per item for array iteration methods,
-        // maybe never (or later, elsewhere) otherwise.
+        // Anonymous functions: synchronous inside `useMemo`, loop per item for
+        // array iteration methods, callback otherwise.
         _ if is_function_value(parent) && is_field("body") => {
-            Some(if is_iteration_callback(parent, source) {
-                FlowContext::Loop
+            if is_use_memo_callback(parent, source, react_ns, use_memo_names) {
+                None
+            } else if is_iteration_callback(parent, source) {
+                Some(FlowContext::Loop)
             } else {
-                FlowContext::Callback
-            })
+                Some(FlowContext::Callback)
+            }
         }
         // Object-literal methods.
         "method_definition" if is_field("body") => Some(FlowContext::Callback),

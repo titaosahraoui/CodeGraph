@@ -1,0 +1,278 @@
+---
+source: crates/codegraph-core/tests/ts_fixtures.rs
+expression: "snap(\"src/hooks/useAuth.ts\", include_str!(\"fixtures/ts/useAuth.ts\"),)"
+---
+{
+  "call_sites": [
+    {
+      "callee": {
+        "Plain": {
+          "name": "useState"
+        }
+      },
+      "caller_id": "src/hooks/useAuth.ts::useAuth",
+      "contexts": [],
+      "edge_kind": "call",
+      "is_awaited": false,
+      "order": 1,
+      "position": {
+        "column": 26,
+        "line": 6
+      }
+    },
+    {
+      "callee": {
+        "Plain": {
+          "name": "useState"
+        }
+      },
+      "caller_id": "src/hooks/useAuth.ts::useAuth",
+      "contexts": [],
+      "edge_kind": "call",
+      "is_awaited": false,
+      "order": 2,
+      "position": {
+        "column": 32,
+        "line": 7
+      }
+    },
+    {
+      "callee": {
+        "Plain": {
+          "name": "useCallback"
+        }
+      },
+      "caller_id": "src/hooks/useAuth.ts::useAuth",
+      "contexts": [],
+      "edge_kind": "call",
+      "is_awaited": false,
+      "order": 3,
+      "position": {
+        "column": 16,
+        "line": 9
+      }
+    },
+    {
+      "callee": {
+        "Plain": {
+          "name": "useEffect"
+        }
+      },
+      "caller_id": "src/hooks/useAuth.ts::useAuth",
+      "contexts": [],
+      "edge_kind": "call",
+      "is_awaited": false,
+      "order": 4,
+      "position": {
+        "column": 2,
+        "line": 16
+      }
+    },
+    {
+      "callee": {
+        "Plain": {
+          "name": "setUser"
+        }
+      },
+      "caller_id": "src/hooks/useAuth.ts::useAuth",
+      "contexts": [
+        "callback"
+      ],
+      "edge_kind": "call",
+      "is_awaited": false,
+      "order": 5,
+      "position": {
+        "column": 47,
+        "line": 20
+      }
+    },
+    {
+      "callee": {
+        "Plain": {
+          "name": "setLoading"
+        }
+      },
+      "caller_id": "src/hooks/useAuth.ts::useAuth.login",
+      "contexts": [],
+      "edge_kind": "call",
+      "is_awaited": false,
+      "order": 1,
+      "position": {
+        "column": 4,
+        "line": 10
+      }
+    },
+    {
+      "callee": {
+        "Plain": {
+          "name": "signIn"
+        }
+      },
+      "caller_id": "src/hooks/useAuth.ts::useAuth.login",
+      "contexts": [],
+      "edge_kind": "call",
+      "is_awaited": true,
+      "order": 2,
+      "position": {
+        "column": 25,
+        "line": 11
+      }
+    },
+    {
+      "callee": {
+        "Plain": {
+          "name": "setUser"
+        }
+      },
+      "caller_id": "src/hooks/useAuth.ts::useAuth.login",
+      "contexts": [],
+      "edge_kind": "call",
+      "is_awaited": false,
+      "order": 3,
+      "position": {
+        "column": 4,
+        "line": 12
+      }
+    },
+    {
+      "callee": {
+        "Plain": {
+          "name": "setLoading"
+        }
+      },
+      "caller_id": "src/hooks/useAuth.ts::useAuth.login",
+      "contexts": [],
+      "edge_kind": "call",
+      "is_awaited": false,
+      "order": 4,
+      "position": {
+        "column": 4,
+        "line": 13
+      }
+    },
+    {
+      "callee": {
+        "Plain": {
+          "name": "loadSession"
+        }
+      },
+      "caller_id": "src/hooks/useAuth.ts::useAuth.hydrateSession",
+      "contexts": [],
+      "edge_kind": "call",
+      "is_awaited": false,
+      "order": 1,
+      "position": {
+        "column": 4,
+        "line": 17
+      }
+    }
+  ],
+  "symbols": [
+    {
+      "enclosing_fn": null,
+      "module": [],
+      "name": "useAuth",
+      "node": {
+        "archetype": "hook",
+        "archetypeConfidence": "syntax",
+        "filePath": "src/hooks/useAuth.ts",
+        "hooks": [
+          {
+            "label": "[user, setUser]",
+            "line": 7,
+            "name": "useState"
+          },
+          {
+            "label": "[loading, setLoading]",
+            "line": 8,
+            "name": "useState"
+          },
+          {
+            "deps": "once",
+            "label": "login",
+            "line": 10,
+            "name": "useCallback"
+          }
+        ],
+        "id": "src/hooks/useAuth.ts::useAuth",
+        "isAmbient": false,
+        "isAsync": false,
+        "isDefaultExport": false,
+        "isEntryPoint": false,
+        "isExported": true,
+        "kind": "function",
+        "label": "useAuth",
+        "language": "typescript",
+        "lineRange": [
+          6,
+          22
+        ],
+        "returns": "{ user, loading, login, logout }",
+        "signature": "(redirectTo: string)",
+        "summary": "Manages authentication state and signIn actions."
+      },
+      "owner": null,
+      "trait_name": null
+    },
+    {
+      "enclosing_fn": "src/hooks/useAuth.ts::useAuth",
+      "module": [],
+      "name": "login",
+      "node": {
+        "filePath": "src/hooks/useAuth.ts",
+        "id": "src/hooks/useAuth.ts::useAuth.login",
+        "isAmbient": false,
+        "isAsync": true,
+        "isDefaultExport": false,
+        "isEntryPoint": false,
+        "isExported": false,
+        "kind": "function",
+        "label": "login",
+        "language": "typescript",
+        "lineRange": [
+          10,
+          15
+        ],
+        "ownerLabel": {
+          "kind": "function",
+          "label": "useAuth"
+        },
+        "parentId": "src/hooks/useAuth.ts::useAuth",
+        "signature": "(email: string)"
+      },
+      "owner": null,
+      "trait_name": null
+    },
+    {
+      "enclosing_fn": "src/hooks/useAuth.ts::useAuth",
+      "module": [],
+      "name": "hydrateSession",
+      "node": {
+        "archetype": "effect",
+        "archetypeConfidence": "syntax",
+        "displayLabel": "hydrateSession",
+        "filePath": "src/hooks/useAuth.ts",
+        "id": "src/hooks/useAuth.ts::useAuth.hydrateSession",
+        "isAmbient": false,
+        "isAsync": false,
+        "isDefaultExport": false,
+        "isEntryPoint": false,
+        "isExported": false,
+        "kind": "function",
+        "label": "hydrateSession",
+        "language": "typescript",
+        "lineRange": [
+          17,
+          19
+        ],
+        "ownerLabel": {
+          "kind": "function",
+          "label": "useAuth"
+        },
+        "parentId": "src/hooks/useAuth.ts::useAuth"
+      },
+      "owner": null,
+      "trait_name": null
+    }
+  ]
+}

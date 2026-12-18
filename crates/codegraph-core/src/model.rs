@@ -123,6 +123,35 @@ pub struct OwnerLabel {
     pub kind: Option<NodeKind>,
 }
 
+/// One row of a component or custom hook's `Hooks & state` strip (ADR 0003, ADR 0004).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct HookEntry {
+    /// Hook callee name (`useState`, `useMemo`, `useCallback`, `useAuth`, ...).
+    pub name: String,
+    /// Display row label: variable binding name, else `memo (on ...)` / `callback (on ...)` / callee name.
+    pub label: String,
+    /// 1-based line number of the hook call.
+    pub line: usize,
+    /// Dependency summary when present (e.g. `items, sortBy`, `once`, `every render`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub deps: Option<String>,
+}
+
+/// One JSX event prop fact attributed to its enclosing component (ADR 0004).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct EventFact {
+    /// Event prop name (`onClick`, `onSubmit`, ...).
+    pub prop: String,
+    /// Compact handler identifier or inline callback summary.
+    pub handler: String,
+    /// 1-based line number of the JSX attribute.
+    pub line: usize,
+    /// True when the handler is an inline arrow/function expression.
+    pub inline: bool,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct CodeNode {
@@ -158,12 +187,24 @@ pub struct CodeNode {
     pub is_ambient: Option<bool>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub summary: Option<String>,
+    /// `@deprecated` reason text from TSDoc/JSDoc (empty string when bare `@deprecated`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub deprecated: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub signature: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub owner_label: Option<OwnerLabel>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub overload_count: Option<usize>,
+    /// Non-effect built-in hooks and custom `use*` calls for the `Hooks & state` strip.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub hooks: Vec<HookEntry>,
+    /// Compact static return shape summary for custom hooks.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub returns: Option<String>,
+    /// JSX `on[A-Z]*` event prop facts attributed to a component.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub events: Vec<EventFact>,
     /// For `kind === "value"` nodes: whether at least one outgoing edge is Workflow-traversable.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub has_outgoing_traversable_edge: Option<bool>,

@@ -1,0 +1,97 @@
+---
+source: crates/codegraph-core/tests/ts_fixtures.rs
+expression: "serde_json::json!({\n    \"pure\":\n    { \"symbols\": pure.symbols, \"module_imports\": pure.module_imports, },\n    \"mixed\":\n    {\n        \"symbols\": mixed.symbols, \"call_sites\": mixed.call_sites,\n        \"module_imports\": mixed.module_imports,\n    },\n})"
+---
+{
+  "mixed": {
+    "call_sites": [
+      {
+        "callee": {
+          "Plain": {
+            "name": "compute"
+          }
+        },
+        "caller_id": "src/mixed.ts::localHelper",
+        "contexts": [],
+        "edge_kind": "call",
+        "is_awaited": false,
+        "order": 1,
+        "position": {
+          "column": 9,
+          "line": 5
+        }
+      }
+    ],
+    "module_imports": [
+      {
+        "lazy": false,
+        "names": [
+          "useAuth"
+        ],
+        "specifier": "./useAuth",
+        "type_only": false
+      },
+      {
+        "lazy": false,
+        "names": [
+          "ThemeContext"
+        ],
+        "specifier": "./contracts",
+        "type_only": false
+      }
+    ],
+    "symbols": [
+      {
+        "enclosing_fn": null,
+        "module": [],
+        "name": "localHelper",
+        "node": {
+          "filePath": "src/mixed.ts",
+          "id": "src/mixed.ts::localHelper",
+          "isAmbient": false,
+          "isAsync": false,
+          "isDefaultExport": false,
+          "isEntryPoint": false,
+          "isExported": true,
+          "kind": "function",
+          "label": "localHelper",
+          "language": "typescript",
+          "lineRange": [
+            5,
+            7
+          ],
+          "signature": "()"
+        },
+        "owner": null,
+        "trait_name": null
+      }
+    ]
+  },
+  "pure": {
+    "module_imports": [
+      {
+        "lazy": false,
+        "names": [
+          "*"
+        ],
+        "specifier": "./contracts",
+        "type_only": false
+      },
+      {
+        "lazy": false,
+        "names": [
+          "UserCard"
+        ],
+        "specifier": "./UserCard",
+        "type_only": false
+      },
+      {
+        "lazy": false,
+        "names": [],
+        "specifier": "./UserCard",
+        "type_only": true
+      }
+    ],
+    "symbols": []
+  }
+}

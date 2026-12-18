@@ -84,13 +84,16 @@ fn ctx(pairs: &[(&str, &[FlowContext])]) -> Vec<(String, Vec<FlowContext>)> {
 }
 
 fn entry(fa: &FileAnalysis, id: &str) -> Option<EntryKind> {
-    let id = format!("{}::{id}", fa.file_path);
-    fa.symbols
+    node(fa, id).entry_kind
+}
+
+fn node<'a>(fa: &'a FileAnalysis, id: &str) -> &'a codegraph_core::CodeNode {
+    let full = format!("{}::{id}", fa.file_path);
+    &fa.symbols
         .iter()
-        .find(|s| s.node.id == id)
-        .unwrap_or_else(|| panic!("no node {id} in {:#?}", nodes(fa)))
+        .find(|s| s.node.id == full)
+        .unwrap_or_else(|| panic!("no node {full} in {:#?}", nodes(fa)))
         .node
-        .entry_kind
 }
 
 #[test]
@@ -571,5 +574,681 @@ fn imports_and_reexports_bind_local_names_to_specifier_and_export() {
             "three=./nums:two",
             "React=react:default",
         ]
+    );
+}
+
+#[test]
+fn tsdoc_summary_deprecated_and_annotated_signatures() {
+    let fa = analyze(
+        "/** File header separated by blank line. */\n\
+         \n\
+         /**\n\
+          * Loads a {@link User} record via {@linkcode fetchUser} or {@link api.get | API get}.\n\
+          * Supports {@linkplain RetryPolicy retries}.\n\
+          *\n\
+          * Extra details after blank line stay out of summary.\n\
+          * @param id - Target identifier\n\
+          * @deprecated Use {@link loadUserV2} instead.\n\
+          */\n\
+         export async function loadUser<T>(id: string, ...tags: string[]): Promise<T> { return null as T; }\n\
+         \n\
+         /** @deprecated */\n\
+         export const legacyFn = (x: number): string => String(x);\n\
+         \n\
+         /* Regular block comment is not TSDoc. */\n\
+         export function plain({ name }: { name: string }, count = 1) {}\n\
+         \n\
+         /** Parses input values. */\n\
+         export function parse(a: string): string;\n\
+         export function parse(a: number): number;\n\
+         export function parse(a: any) { return a; }\n",
+    );
+
+    let load = node(&fa, "loadUser");
+    assert_eq!(
+        load.summary.as_deref(),
+        Some("Loads a User record via fetchUser or API get. Supports retries.")
+    );
+    assert_eq!(
+        load.deprecated.as_deref(),
+        Some("Use loadUserV2 instead.")
+    );
+    assert_eq!(
+        load.signature.as_deref(),
+        Some("<T>(id: string, ...tags: string[]): Promise<T>")
+    );
+
+    let legacy = node(&fa, "legacyFn");
+    assert_eq!(legacy.summary, None);
+    assert_eq!(legacy.deprecated.as_deref(), Some(""));
+    assert_eq!(legacy.signature.as_deref(), Some("(x: number): string"));
+
+    let plain = node(&fa, "plain");
+    assert_eq!(plain.summary, None);
+    assert_eq!(plain.deprecated, None);
+    assert_eq!(
+        plain.signature.as_deref(),
+        Some("({ name }: { name: string }, count = 1)")
+    );
+
+    let parse = node(&fa, "parse");
+    assert_eq!(parse.summary.as_deref(), Some("Parses input values."));
+    assert_eq!(parse.signature.as_deref(), Some("(a: string): string"));
+}
+
+#[test]
+fn taxonomy_nodes_and_all_five_facets() {
+    let fa = analyze_as(
+        "src/mod.tsx",
+        "'use client';\n\
+         export type UserId = string;\n\
+         export enum Role { Admin, User }\n\
+         export const enum Flag { On = 1, Off = 0 }\n\
+         export const config: AppConfig = { retries: 3 } as const;\n\
+         export const userController = {\n\
+           list() { return fetchAll(); },\n\
+           save: async (id: string) => persist(id),\n\
+           limit: 10,\n\
+         };\n\
+         export namespace MathUtils {\n\
+           export function double(n: number) { return n * 2; }\n\
+         }\n\
+         export function both() {}\n\
+         export default both;\n\
+         export function serverAction() {\n\
+           'use server';\n\
+           return save();\n\
+         }\n\
+         declare const ENV: string;\n\
+         declare function ext(): void;\n\
+         type Local = number;\n\
+         export type { Local };\n\
+         export let mutableCount = 0;\n",
+    );
+
+    assert_eq!(node(&fa, "UserId").kind, NodeKind::TypeAlias);
+    assert_eq!(node(&fa, "UserId").signature.as_deref(), Some("string"));
+    assert_eq!(node(&fa, "UserId").is_exported, Some(true));
+    assert_eq!(node(&fa, "UserId").is_default_export, Some(false));
+    assert_eq!(node(&fa, "UserId").is_ambient, Some(false));
+    assert_eq!(node(&fa, "UserId").directive, None);
+
+    assert_eq!(node(&fa, "Role").kind, NodeKind::Enum);
+    assert_eq!(node(&fa, "Role").signature.as_deref(), Some("Admin | User"));
+    assert_eq!(node(&fa, "Flag").kind, NodeKind::Enum);
+    assert_eq!(node(&fa, "Flag").signature.as_deref(), Some("On | Off"));
+
+    assert_eq!(node(&fa, "config").kind, NodeKind::Value);
+    assert_eq!(node(&fa, "config").signature.as_deref(), Some(": AppConfig"));
+    assert_eq!(
+        node(&fa, "config").directive,
+        Some(codegraph_core::Directive::Client)
+    );
+
+    let ctrl = node(&fa, "userController");
+    assert_eq!(ctrl.kind, NodeKind::Value);
+    let list = node(&fa, "userController.list");
+    assert_eq!(list.kind, NodeKind::Method);
+    assert_eq!(list.parent_id.as_deref(), Some("src/mod.tsx::userController"));
+    assert_eq!(list.is_async, Some(false));
+    let save = node(&fa, "userController.save");
+    assert_eq!(save.kind, NodeKind::Method);
+    assert_eq!(save.parent_id.as_deref(), Some("src/mod.tsx::userController"));
+    assert_eq!(save.is_async, Some(true));
+    assert_eq!(order(&fa, "userController.list"), calls(&[("fetchAll", 1)]));
+    assert_eq!(order(&fa, "userController.save"), calls(&[("persist", 1)]));
+
+    let ns = node(&fa, "MathUtils");
+    assert_eq!(ns.kind, NodeKind::Module);
+    assert_eq!(ns.is_exported, Some(true));
+    let dbl = node(&fa, "MathUtils.double");
+    assert_eq!(dbl.kind, NodeKind::Function);
+    assert_eq!(dbl.parent_id.as_deref(), Some("src/mod.tsx::MathUtils"));
+
+    let both = node(&fa, "both");
+    assert_eq!(both.is_exported, Some(true));
+    assert_eq!(both.is_default_export, Some(true));
+
+    let action = node(&fa, "serverAction");
+    assert_eq!(
+        action.directive,
+        Some(codegraph_core::Directive::Server),
+        "inline function prologue overrides file directive"
+    );
+
+    assert_eq!(node(&fa, "ENV").kind, NodeKind::Value);
+    assert_eq!(node(&fa, "ENV").is_ambient, Some(true));
+    assert_eq!(node(&fa, "ENV").directive, None);
+    assert_eq!(node(&fa, "ext").is_ambient, Some(true));
+    assert_eq!(node(&fa, "ext").directive, None);
+
+    assert_eq!(node(&fa, "Local").is_exported, Some(true));
+    assert_eq!(
+        node(&fa, "Local").is_ambient,
+        Some(false),
+        "export type {{ Local }} must not set isAmbient"
+    );
+
+    assert_eq!(node(&fa, "mutableCount").kind, NodeKind::Value);
+    assert_eq!(node(&fa, "mutableCount").is_exported, Some(true));
+
+    // Declaration files mark every symbol ambient.
+    let dts = analyze_as(
+        "src/global.d.ts",
+        "export interface Env { NODE_ENV: string; }\nexport type Mode = 'dev' | 'prod';\n",
+    );
+    assert_eq!(node(&dts, "Env").is_ambient, Some(true));
+    assert_eq!(node(&dts, "Mode").is_ambient, Some(true));
+
+    // Pure barrel emits no fabricated <module> node.
+    let barrel = analyze_as(
+        "src/index.ts",
+        "export * from './a';\nexport { foo } from './b';\nexport type { Bar } from './c';\n",
+    );
+    assert!(barrel.symbols.is_empty(), "{:#?}", barrel.symbols);
+}
+
+#[test]
+fn wrappers_archetypes_confidence_effects_and_callback_contexts() {
+    use codegraph_core::{Archetype, ArchetypeConfidence};
+
+    let fa = analyze_as(
+        "src/Dashboard.tsx",
+        "import React, { createContext, forwardRef, lazy, memo, useCallback, useEffect, useLayoutEffect, useMemo, useState } from 'react';\n\
+         import { z } from 'zod';\n\
+         import express, { Router, type NextFunction, type Request, type Response } from 'express';\n\
+         \n\
+         export const app = express();\n\
+         export const apiRouter = Router();\n\
+         export const ThemeContext = createContext('light');\n\
+         export const UserSchema = z.object({ id: z.string() });\n\
+         export const HeuristicSchema = yup.object({ name: yup.string() });\n\
+         export function authMw(req: Request, res: Response, next: NextFunction) { next(); }\n\
+         export function looseMw(_req: any, _res: any, _next: any) {}\n\
+         export const Modal = lazy(() => import('./Modal'));\n\
+         export const Card = memo(function Card({ title }: { title: string }) {\n\
+           return <div>{title}</div>;\n\
+         });\n\
+         export const Input = forwardRef<HTMLInputElement, { id: string }>((props, ref) => (\n\
+           <input ref={ref} id={props.id} />\n\
+         ));\n\
+         export function useUsers(userId: string) {\n\
+           const [users, setUsers] = useState([]);\n\
+           useEffect(() => { fetchUsers(userId); }, [userId]);\n\
+           return users;\n\
+         }\n\
+         export function useConfig() { return { api: '/v1' }; }\n\
+         export function Dashboard({ userId }: { userId: string }) {\n\
+           const sorted = useMemo(() => sortItems(userId), [userId]);\n\
+           const handleRefresh = useCallback(() => reload(userId), [userId]);\n\
+           const submit = useCallback(() => send(), []);\n\
+           const format = useCallback((v: string) => trim(v), []);\n\
+           useEffect(function syncTitle() { setTitle(); }, []);\n\
+           useLayoutEffect(() => { measure(); });\n\
+           useCallback(() => ping(), []);\n\
+           return <><button onClick={submit}>{format(sorted)}</button><Card title='x' /></>;\n\
+         }\n",
+    );
+
+    // app and Router stay value / None.
+    assert_eq!(node(&fa, "app").kind, NodeKind::Value);
+    assert_eq!(node(&fa, "app").archetype, None);
+    assert_eq!(node(&fa, "apiRouter").kind, NodeKind::Value);
+    assert_eq!(node(&fa, "apiRouter").archetype, None);
+
+    // context & schema with direct package imports vs heuristic.
+    assert_eq!(node(&fa, "ThemeContext").archetype, Some(Archetype::Context));
+    assert_eq!(
+        node(&fa, "ThemeContext").archetype_confidence,
+        Some(ArchetypeConfidence::Syntax)
+    );
+    assert_eq!(node(&fa, "UserSchema").archetype, Some(Archetype::Schema));
+    assert_eq!(
+        node(&fa, "UserSchema").archetype_confidence,
+        Some(ArchetypeConfidence::Syntax)
+    );
+    assert_eq!(
+        node(&fa, "HeuristicSchema").archetype,
+        Some(Archetype::Schema)
+    );
+    assert_eq!(
+        node(&fa, "HeuristicSchema").archetype_confidence,
+        Some(ArchetypeConfidence::Heuristic)
+    );
+
+    // middleware: NextFunction from express => syntax; name heuristic => heuristic.
+    assert_eq!(node(&fa, "authMw").archetype, Some(Archetype::Middleware));
+    assert_eq!(
+        node(&fa, "authMw").archetype_confidence,
+        Some(ArchetypeConfidence::Syntax)
+    );
+    assert_eq!(node(&fa, "looseMw").archetype, Some(Archetype::Middleware));
+    assert_eq!(
+        node(&fa, "looseMw").archetype_confidence,
+        Some(ArchetypeConfidence::Heuristic)
+    );
+
+    // wrappers unwrapped.
+    assert_eq!(node(&fa, "Modal").kind, NodeKind::Value);
+    assert_eq!(node(&fa, "Modal").archetype, Some(Archetype::Component));
+    assert_eq!(
+        node(&fa, "Modal").archetype_confidence,
+        Some(ArchetypeConfidence::Syntax)
+    );
+    assert_eq!(node(&fa, "Card").kind, NodeKind::Function);
+    assert_eq!(node(&fa, "Card").archetype, Some(Archetype::Component));
+    assert_eq!(node(&fa, "Input").kind, NodeKind::Function);
+    assert_eq!(node(&fa, "Input").archetype, Some(Archetype::Component));
+    assert_eq!(
+        node(&fa, "Input").signature.as_deref(),
+        Some("(props, ref)")
+    );
+
+    // hooks: calling react hook => syntax, naming only => heuristic.
+    assert_eq!(node(&fa, "useUsers").archetype, Some(Archetype::Hook));
+    assert_eq!(
+        node(&fa, "useUsers").archetype_confidence,
+        Some(ArchetypeConfidence::Syntax)
+    );
+    assert_eq!(node(&fa, "useConfig").archetype, Some(Archetype::Hook));
+    assert_eq!(
+        node(&fa, "useConfig").archetype_confidence,
+        Some(ArchetypeConfidence::Heuristic)
+    );
+
+    // assigned useCallback: event-named or event-wired => handler; otherwise None.
+    assert_eq!(
+        node(&fa, "Dashboard.handleRefresh").archetype,
+        Some(Archetype::Handler)
+    );
+    assert_eq!(
+        node(&fa, "Dashboard.submit").archetype,
+        Some(Archetype::Handler)
+    );
+    assert_eq!(node(&fa, "Dashboard.format").archetype, None);
+
+    // Nested effect nodes (incl. named inner fn, deps, mount, every render).
+    let hook_effect = node(&fa, "useUsers.effect");
+    assert_eq!(hook_effect.archetype, Some(Archetype::Effect));
+    assert_eq!(hook_effect.parent_id.as_deref(), Some("src/Dashboard.tsx::useUsers"));
+    assert_eq!(hook_effect.display_label.as_deref(), Some("effect (on userId)"));
+    assert_eq!(contexts(&fa, "useUsers.effect"), ctx(&[("fetchUsers", &[])]));
+
+    let named_effect = node(&fa, "Dashboard.syncTitle");
+    assert_eq!(named_effect.archetype, Some(Archetype::Effect));
+    assert_eq!(named_effect.display_label.as_deref(), Some("syncTitle"));
+    assert_eq!(contexts(&fa, "Dashboard.syncTitle"), ctx(&[("setTitle", &[])]));
+
+    let layout_effect = node(&fa, "Dashboard.effect");
+    assert_eq!(layout_effect.archetype, Some(Archetype::Effect));
+    assert_eq!(
+        layout_effect.display_label.as_deref(),
+        Some("effect (every render)")
+    );
+    assert_eq!(contexts(&fa, "Dashboard.effect"), ctx(&[("measure", &[])]));
+
+    // useMemo drops FlowContext::Callback and creates no standalone node.
+    assert!(
+        fa.symbols.iter().all(|s| !s.node.id.contains("sorted")),
+        "useMemo must not create a standalone node"
+    );
+    assert!(
+        fa.call_sites
+            .iter()
+            .any(|c| c.caller_id == "src/Dashboard.tsx::Dashboard"
+                && show(&c.callee) == "sortItems"
+                && c.contexts.is_empty()),
+        "useMemo body must drop Callback context: {:#?}",
+        contexts(&fa, "Dashboard")
+    );
+
+    // Dashboard itself is a Component because it returns a JSX fragment <>...</>.
+    assert_eq!(node(&fa, "Dashboard").archetype, Some(Archetype::Component));
+    assert_eq!(
+        node(&fa, "Dashboard").archetype_confidence,
+        Some(ArchetypeConfidence::Syntax)
+    );
+}
+
+#[test]
+fn display_labels_owner_labels_and_overload_counts() {
+    use codegraph_core::OwnerLabel;
+
+    // 1. Module init displayLabel vs stable <module> id + Express dynamic path & no USE * node.
+    let server = analyze_as(
+        "src/server.ts",
+        "import express from 'express';\n\
+         const USERS_PATH = '/v1/users';\n\
+         const app = express();\n\
+         app.use(express.json());\n\
+         app.use(authMiddleware, auditMiddleware);\n\
+         app.use(USERS_PATH, usersRouter);\n\
+         app.get(ROUTES.HEALTH, (req, res) => res.send('ok'));\n",
+    );
+    assert_eq!(node(&server, "<module>").label, "<module>");
+    assert_eq!(
+        node(&server, "<module>").display_label.as_deref(),
+        Some("module init")
+    );
+    assert!(
+        server.symbols.iter().all(|s| !s.node.label.starts_with("USE *")),
+        "pathless app.use must never emit synthetic USE * node"
+    );
+    assert_eq!(
+        node(&server, "USE USERS_PATH").display_label.as_deref(),
+        Some("USE USERS_PATH")
+    );
+    assert_eq!(
+        node(&server, "USE USERS_PATH").archetype_confidence,
+        Some(codegraph_core::ArchetypeConfidence::Syntax)
+    );
+    assert_eq!(
+        node(&server, "GET ROUTES.HEALTH").display_label.as_deref(),
+        Some("GET ROUTES.HEALTH")
+    );
+
+    // 2. Next.js App Router drops (routeGroup), keeps [id], ignores default export.
+    let app_route = analyze_as(
+        "src/app/(admin)/users/[id]/route.ts",
+        "export async function GET(req: Request) { return list(); }\n\
+         export default function ignored() {}\n",
+    );
+    assert_eq!(
+        node(&app_route, "GET").display_label.as_deref(),
+        Some("GET /users/[id]")
+    );
+    assert_eq!(node(&app_route, "ignored").entry_kind, None);
+    assert_eq!(node(&app_route, "ignored").archetype, None);
+
+    // Root app/route.ts => "/".
+    let root_route = analyze_as("app/route.ts", "export function POST() {}\n");
+    assert_eq!(
+        node(&root_route, "POST").display_label.as_deref(),
+        Some("POST /")
+    );
+
+    // 3. Next.js Pages API uses ANY /derived/path (never GET).
+    let pages_api = analyze_as(
+        "src/pages/api/items/[id].ts",
+        "export default async (req: any, res: any) => res.end();\n",
+    );
+    assert_eq!(
+        node(&pages_api, "default").display_label.as_deref(),
+        Some("ANY /api/items/[id]")
+    );
+
+    // 4. Anonymous default exports use stem, or parent/stem for generic stems; named keeps identifier.
+    let btn = analyze_as(
+        "src/components/Button.tsx",
+        "export default function () { return <button />; }\n",
+    );
+    assert_eq!(
+        node(&btn, "default").display_label.as_deref(),
+        Some("default (Button)")
+    );
+    let page = analyze_as(
+        "src/app/dashboard/page.tsx",
+        "export default () => <main />;\n",
+    );
+    assert_eq!(
+        node(&page, "default").display_label.as_deref(),
+        Some("default (dashboard/page)")
+    );
+    let named = analyze_as(
+        "src/components/Badge.tsx",
+        "export default function Badge() { return <span />; }\n",
+    );
+    assert_eq!(node(&named, "Badge").display_label, None);
+    assert_eq!(node(&named, "Badge").is_default_export, Some(true));
+
+    // 5. ownerLabel on class, object literal, component, and test suite children.
+    let owned = analyze_as(
+        "src/owned.tsx",
+        "class User { greet() {} }\n\
+         const ctrl = { save() {} };\n\
+         function Panel() { const handleClick = () => {}; return <div onClick={handleClick} />; }\n\
+         describe('Suite', () => { it('works', () => {}); });\n",
+    );
+    assert_eq!(
+        node(&owned, "User.greet").owner_label,
+        Some(OwnerLabel {
+            label: "User".into(),
+            kind: Some(NodeKind::Class)
+        })
+    );
+    assert_eq!(
+        node(&owned, "ctrl.save").owner_label,
+        Some(OwnerLabel {
+            label: "ctrl".into(),
+            kind: Some(NodeKind::Value)
+        })
+    );
+    assert_eq!(
+        node(&owned, "Panel.handleClick").owner_label,
+        Some(OwnerLabel {
+            label: "Panel".into(),
+            kind: Some(NodeKind::Function)
+        })
+    );
+    assert_eq!(
+        node(&owned, "Suite.works").owner_label,
+        Some(OwnerLabel {
+            label: "Suite".into(),
+            kind: Some(NodeKind::Function)
+        })
+    );
+
+    // 6. Overloads merge with overloadCount >= 2; single overload stays None.
+    let overloads = analyze_as(
+        "src/overloads.ts",
+        "export function pick(a: string): string;\n\
+         export function pick(a: number): number;\n\
+         export function pick(a: any) { return a; }\n\
+         export function single(a: string): string;\n\
+         export function single(a: any) { return a; }\n\
+         declare function amb(a: string): void;\n\
+         declare function amb(a: number): void;\n",
+    );
+    assert_eq!(node(&overloads, "pick").overload_count, Some(2));
+    assert_eq!(node(&overloads, "single").overload_count, None);
+    assert_eq!(node(&overloads, "amb").overload_count, Some(2));
+}
+
+#[test]
+fn hooks_state_strip_custom_hook_returns_and_events_facts() {
+    use codegraph_core::{EventFact, HookEntry};
+
+    let fa = analyze_as(
+        "src/Profile.tsx",
+        "import { useCallback, useContext, useEffect, useMemo, useState } from 'react';\n\
+         import { ThemeContext } from './theme';\n\
+         import { useAuth } from './useAuth';\n\
+         \n\
+         export function useCounter(initial: number) {\n\
+           const [count, setCount] = useState(initial);\n\
+           const inc = useCallback(() => setCount(c => c + 1), []);\n\
+           return { count, inc, reset: () => setCount(initial) };\n\
+         }\n\
+         \n\
+         export function useToggle(init = false) {\n\
+           const [on, setOn] = useState(init);\n\
+           return [on, () => setOn(v => !v)] as const;\n\
+         }\n\
+         \n\
+         export function Profile() {\n\
+           const theme = useContext(ThemeContext);\n\
+           const { user } = useAuth();\n\
+           const [tab, setTab] = useState('info');\n\
+           const sorted = useMemo(() => sort(user), [user]);\n\
+           useMemo(() => derive(theme));\n\
+           const handleSave = useCallback(() => save(user), [user]);\n\
+           useCallback(() => ping(), []);\n\
+           useEffect(() => { track(user); }, [user]);\n\
+           app.use(notAHook);\n\
+           return (\n\
+             <div onKeyDown={() => close()}>\n\
+               <button onClick={handleSave}>{sorted}</button>\n\
+             </div>\n\
+           );\n\
+         }\n",
+    );
+
+    let counter = node(&fa, "useCounter");
+    assert_eq!(
+        counter.returns.as_deref(),
+        Some("{ count, inc, reset }")
+    );
+    assert_eq!(
+        counter.hooks,
+        vec![
+            HookEntry {
+                name: "useState".into(),
+                label: "[count, setCount]".into(),
+                line: 6,
+                deps: None,
+            },
+            HookEntry {
+                name: "useCallback".into(),
+                label: "inc".into(),
+                line: 7,
+                deps: Some("once".into()),
+            },
+        ]
+    );
+
+    let toggle = node(&fa, "useToggle");
+    assert_eq!(
+        toggle.returns.as_deref(),
+        Some("[on, () => setOn(v => !v)]")
+    );
+
+    let profile = node(&fa, "Profile");
+    assert_eq!(profile.returns, None);
+    assert_eq!(
+        profile.hooks,
+        vec![
+            HookEntry {
+                name: "useContext".into(),
+                label: "theme".into(),
+                line: 17,
+                deps: None,
+            },
+            HookEntry {
+                name: "useAuth".into(),
+                label: "{ user }".into(),
+                line: 18,
+                deps: None,
+            },
+            HookEntry {
+                name: "useState".into(),
+                label: "[tab, setTab]".into(),
+                line: 19,
+                deps: None,
+            },
+            HookEntry {
+                name: "useMemo".into(),
+                label: "sorted".into(),
+                line: 20,
+                deps: Some("user".into()),
+            },
+            HookEntry {
+                name: "useMemo".into(),
+                label: "memo (every render)".into(),
+                line: 21,
+                deps: Some("every render".into()),
+            },
+            HookEntry {
+                name: "useCallback".into(),
+                label: "handleSave".into(),
+                line: 22,
+                deps: Some("user".into()),
+            },
+            HookEntry {
+                name: "useCallback".into(),
+                label: "callback (once)".into(),
+                line: 23,
+                deps: Some("once".into()),
+            },
+        ]
+    );
+    assert_eq!(
+        profile.events,
+        vec![
+            EventFact {
+                prop: "onKeyDown".into(),
+                handler: "() => close()".into(),
+                line: 27,
+                inline: true,
+            },
+            EventFact {
+                prop: "onClick".into(),
+                handler: "handleSave".into(),
+                line: 28,
+                inline: false,
+            },
+        ]
+    );
+    // Custom hook call still emits its real CallSite.
+    assert!(
+        fa.call_sites
+            .iter()
+            .any(|c| c.caller_id == "src/Profile.tsx::Profile" && show(&c.callee) == "useAuth")
+    );
+}
+
+#[test]
+fn review_regressions_overloads_lazy_and_use_memo_comment() {
+    use codegraph_core::Archetype;
+
+    // 1. Interface method overloads merge; private class overloads are excluded from count.
+    let iface = analyze(
+        "interface Repo {\n\
+           find(id: string): User;\n\
+           find(ids: string[]): User[];\n\
+         }\n\
+         class Service {\n\
+           private run(a: string): void;\n\
+           private run(a: number): void;\n\
+           private run(a: any) {}\n\
+         }\n",
+    );
+    assert_eq!(node(&iface, "Repo.find").overload_count, Some(2));
+    assert_eq!(node(&iface, "Service.run").overload_count, None);
+
+    // 2. Overloaded component preserves archetype, hooks, and events from implementation.
+    let ov_comp = analyze_as(
+        "src/Box.tsx",
+        "import { useState } from 'react';\n\
+         export function Box(props: { mode: 'a' }): JSX.Element;\n\
+         export function Box(props: { mode: 'b' }): JSX.Element;\n\
+         export function Box(props: any) {\n\
+           const [open, setOpen] = useState(false);\n\
+           return <button onClick={() => setOpen(!open)} />;\n\
+         }\n",
+    );
+    let box_node = node(&ov_comp, "Box");
+    assert_eq!(box_node.overload_count, Some(2));
+    assert_eq!(box_node.archetype, Some(Archetype::Component));
+    assert_eq!(box_node.hooks.len(), 1);
+    assert_eq!(box_node.events.len(), 1);
+
+    // 3. Bare lazy(() => compute()) without dynamic import() is NOT a component.
+    let not_lazy = analyze("export const thing = lazy(() => compute());\n");
+    assert_eq!(node(&not_lazy, "thing").kind, NodeKind::Value);
+    assert_eq!(node(&not_lazy, "thing").archetype, None);
+
+    // 4. Leading comment inside useMemo(...) still drops FlowContext::Callback.
+    let memo_comment = analyze(
+        "function Comp() { const x = useMemo(/* memo */ () => compute(), []); return x; }\n",
+    );
+    assert!(
+        memo_comment
+            .call_sites
+            .iter()
+            .any(|c| c.caller_id == "src/a.ts::Comp"
+                && show(&c.callee) == "compute"
+                && c.contexts.is_empty()),
+        "useMemo with leading comment must drop Callback context: {:#?}",
+        contexts(&memo_comment, "Comp")
     );
 }

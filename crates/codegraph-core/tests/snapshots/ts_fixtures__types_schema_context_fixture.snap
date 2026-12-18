@@ -1,0 +1,406 @@
+---
+source: crates/codegraph-core/tests/ts_fixtures.rs
+expression: "snap(\"src/contracts.ts\", include_str!(\"fixtures/ts/contracts.ts\"),)"
+---
+{
+  "call_sites": [
+    {
+      "callee": {
+        "Path": {
+          "segments": [
+            "Math",
+            "min"
+          ]
+        }
+      },
+      "caller_id": "src/contracts.ts::Limits.clamp",
+      "contexts": [],
+      "edge_kind": "call",
+      "is_awaited": false,
+      "order": 1,
+      "position": {
+        "column": 16,
+        "line": 30
+      }
+    },
+    {
+      "callee": {
+        "Plain": {
+          "name": "createContext"
+        }
+      },
+      "caller_id": "src/contracts.ts::<module>",
+      "contexts": [],
+      "edge_kind": "call",
+      "is_awaited": false,
+      "order": 1,
+      "position": {
+        "column": 28,
+        "line": 20
+      }
+    },
+    {
+      "callee": {
+        "Path": {
+          "segments": [
+            "z",
+            "string"
+          ]
+        }
+      },
+      "caller_id": "src/contracts.ts::<module>",
+      "contexts": [],
+      "edge_kind": "call",
+      "is_awaited": false,
+      "order": 2,
+      "position": {
+        "column": 8,
+        "line": 23
+      }
+    },
+    {
+      "callee": {
+        "Path": {
+          "segments": [
+            "z",
+            "string"
+          ]
+        }
+      },
+      "caller_id": "src/contracts.ts::<module>",
+      "contexts": [],
+      "edge_kind": "call",
+      "is_awaited": false,
+      "order": 3,
+      "position": {
+        "column": 11,
+        "line": 24
+      }
+    },
+    {
+      "callee": {
+        "Method": {
+          "name": "email",
+          "receiver": "Other"
+        }
+      },
+      "caller_id": "src/contracts.ts::<module>",
+      "contexts": [],
+      "edge_kind": "call",
+      "is_awaited": false,
+      "order": 4,
+      "position": {
+        "column": 20,
+        "line": 24
+      }
+    },
+    {
+      "callee": {
+        "Path": {
+          "segments": [
+            "z",
+            "object"
+          ]
+        }
+      },
+      "caller_id": "src/contracts.ts::<module>",
+      "contexts": [],
+      "edge_kind": "call",
+      "is_awaited": false,
+      "order": 5,
+      "position": {
+        "column": 28,
+        "line": 22
+      }
+    }
+  ],
+  "symbols": [
+    {
+      "enclosing_fn": null,
+      "module": [],
+      "name": "UserId",
+      "node": {
+        "filePath": "src/contracts.ts",
+        "id": "src/contracts.ts::UserId",
+        "isAmbient": false,
+        "isDefaultExport": false,
+        "isEntryPoint": false,
+        "isExported": true,
+        "kind": "typeAlias",
+        "label": "UserId",
+        "language": "typescript",
+        "lineRange": [
+          5,
+          5
+        ],
+        "signature": "string",
+        "summary": "Unique identifier for a user."
+      },
+      "owner": null,
+      "trait_name": null
+    },
+    {
+      "enclosing_fn": null,
+      "module": [],
+      "name": "BaseEntity",
+      "node": {
+        "filePath": "src/contracts.ts",
+        "id": "src/contracts.ts::BaseEntity",
+        "isAmbient": false,
+        "isDefaultExport": false,
+        "isEntryPoint": false,
+        "isExported": true,
+        "kind": "interface",
+        "label": "BaseEntity",
+        "language": "typescript",
+        "lineRange": [
+          7,
+          9
+        ]
+      },
+      "owner": null,
+      "trait_name": null
+    },
+    {
+      "enclosing_fn": null,
+      "module": [],
+      "name": "UserRole",
+      "node": {
+        "filePath": "src/contracts.ts",
+        "id": "src/contracts.ts::UserRole",
+        "isAmbient": false,
+        "isDefaultExport": false,
+        "isEntryPoint": false,
+        "isExported": true,
+        "kind": "enum",
+        "label": "UserRole",
+        "language": "typescript",
+        "lineRange": [
+          11,
+          14
+        ],
+        "signature": "Admin | Member"
+      },
+      "owner": null,
+      "trait_name": null
+    },
+    {
+      "enclosing_fn": null,
+      "module": [],
+      "name": "Visibility",
+      "node": {
+        "filePath": "src/contracts.ts",
+        "id": "src/contracts.ts::Visibility",
+        "isAmbient": false,
+        "isDefaultExport": false,
+        "isEntryPoint": false,
+        "isExported": true,
+        "kind": "enum",
+        "label": "Visibility",
+        "language": "typescript",
+        "lineRange": [
+          16,
+          19
+        ],
+        "signature": "Public | Private"
+      },
+      "owner": null,
+      "trait_name": null
+    },
+    {
+      "enclosing_fn": null,
+      "module": [],
+      "name": "ThemeContext",
+      "node": {
+        "archetype": "context",
+        "archetypeConfidence": "syntax",
+        "filePath": "src/contracts.ts",
+        "id": "src/contracts.ts::ThemeContext",
+        "isAmbient": false,
+        "isDefaultExport": false,
+        "isEntryPoint": false,
+        "isExported": true,
+        "kind": "value",
+        "label": "ThemeContext",
+        "language": "typescript",
+        "lineRange": [
+          21,
+          21
+        ]
+      },
+      "owner": null,
+      "trait_name": null
+    },
+    {
+      "enclosing_fn": null,
+      "module": [],
+      "name": "UserSchema",
+      "node": {
+        "archetype": "schema",
+        "archetypeConfidence": "syntax",
+        "filePath": "src/contracts.ts",
+        "id": "src/contracts.ts::UserSchema",
+        "isAmbient": false,
+        "isDefaultExport": false,
+        "isEntryPoint": false,
+        "isExported": true,
+        "kind": "value",
+        "label": "UserSchema",
+        "language": "typescript",
+        "lineRange": [
+          23,
+          26
+        ]
+      },
+      "owner": null,
+      "trait_name": null
+    },
+    {
+      "enclosing_fn": null,
+      "module": [],
+      "name": "Limits",
+      "node": {
+        "filePath": "src/contracts.ts",
+        "id": "src/contracts.ts::Limits",
+        "isAmbient": false,
+        "isDefaultExport": false,
+        "isEntryPoint": false,
+        "isExported": true,
+        "kind": "module",
+        "label": "Limits",
+        "language": "typescript",
+        "lineRange": [
+          28,
+          33
+        ]
+      },
+      "owner": null,
+      "trait_name": null
+    },
+    {
+      "enclosing_fn": null,
+      "module": [],
+      "name": "MAX_ITEMS",
+      "node": {
+        "filePath": "src/contracts.ts",
+        "id": "src/contracts.ts::Limits.MAX_ITEMS",
+        "isAmbient": false,
+        "isDefaultExport": false,
+        "isEntryPoint": false,
+        "isExported": true,
+        "kind": "value",
+        "label": "MAX_ITEMS",
+        "language": "typescript",
+        "lineRange": [
+          29,
+          29
+        ],
+        "ownerLabel": {
+          "kind": "module",
+          "label": "Limits"
+        },
+        "parentId": "src/contracts.ts::Limits"
+      },
+      "owner": null,
+      "trait_name": null
+    },
+    {
+      "enclosing_fn": null,
+      "module": [],
+      "name": "clamp",
+      "node": {
+        "filePath": "src/contracts.ts",
+        "id": "src/contracts.ts::Limits.clamp",
+        "isAmbient": false,
+        "isAsync": false,
+        "isDefaultExport": false,
+        "isEntryPoint": false,
+        "isExported": true,
+        "kind": "function",
+        "label": "clamp",
+        "language": "typescript",
+        "lineRange": [
+          30,
+          32
+        ],
+        "ownerLabel": {
+          "kind": "module",
+          "label": "Limits"
+        },
+        "parentId": "src/contracts.ts::Limits",
+        "signature": "(n: number)"
+      },
+      "owner": null,
+      "trait_name": null
+    },
+    {
+      "enclosing_fn": null,
+      "module": [],
+      "name": "LegacyConfig",
+      "node": {
+        "deprecated": "Use UserSchema instead.",
+        "filePath": "src/contracts.ts",
+        "id": "src/contracts.ts::LegacyConfig",
+        "isAmbient": true,
+        "isDefaultExport": false,
+        "isEntryPoint": false,
+        "isExported": false,
+        "kind": "value",
+        "label": "LegacyConfig",
+        "language": "typescript",
+        "lineRange": [
+          36,
+          36
+        ],
+        "signature": ": Record<string, string>"
+      },
+      "owner": null,
+      "trait_name": null
+    },
+    {
+      "enclosing_fn": null,
+      "module": [],
+      "name": "parse",
+      "node": {
+        "filePath": "src/contracts.ts",
+        "id": "src/contracts.ts::parse",
+        "isAmbient": false,
+        "isAsync": false,
+        "isDefaultExport": false,
+        "isEntryPoint": false,
+        "isExported": true,
+        "kind": "function",
+        "label": "parse",
+        "language": "typescript",
+        "lineRange": [
+          38,
+          42
+        ],
+        "overloadCount": 2,
+        "signature": "(a: string): string"
+      },
+      "owner": null,
+      "trait_name": null
+    },
+    {
+      "enclosing_fn": null,
+      "module": [],
+      "name": "<module>",
+      "node": {
+        "displayLabel": "module init",
+        "filePath": "src/contracts.ts",
+        "id": "src/contracts.ts::<module>",
+        "isEntryPoint": false,
+        "kind": "module",
+        "label": "<module>",
+        "language": "typescript",
+        "lineRange": [
+          1,
+          42
+        ]
+      },
+      "owner": null,
+      "trait_name": null
+    }
+  ]
+}
