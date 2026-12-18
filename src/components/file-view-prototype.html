@@ -1,0 +1,2951 @@
+<!doctype html>
+<!--
+  PROTOTYPE — THROWAWAY (Wayfinder Issue #59)
+  Three structurally different File view layout variants (A, B, C), switchable via ?variant=
+  and the floating bottom bar, across all 4 required TypeScript file archetypes:
+  React component, Server module, Types/Schemas/Context file, and Pure barrel re-export file.
+  Open directly in a browser or via Vite (/src/components/file-view-prototype.html).
+  Do NOT ship to production; capture validated decisions in ADRs and move this file to a throwaway branch.
+-->
+<html lang="en" data-theme="dark">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>PROTOTYPE · CodeGraph File View Mockups (#59)</title>
+  <style>
+    :root {
+      color-scheme: dark;
+      /* CodeGraph Dark Modern tokens (src/App.css) */
+      --bg: #1f1f1f;
+      --panel: #181818;
+      --surface: #252526;
+      --surface-elev: #2b2b2d;
+      --border: #2b2b2b;
+      --border-strong: #3e3e42;
+      --text: #cccccc;
+      --text-strong: #e7e7e7;
+      --muted: #9d9d9d;
+      --accent: #0078d4;
+      --link: #4daafc;
+      --hover: #2a2d2e;
+      --list-active: #37373d;
+      --input-bg: #313131;
+      --input-border: #3c3c3c;
+
+      /* Provisional semantic accents (for #59 stress-testing; not yet locked) */
+      --arch-component: #9b7de8;
+      --arch-effect: #c084fc;
+      --arch-hook: #d46fd0;
+      --arch-route: #e5a50a;
+      --arch-middleware: #d9822b;
+      --arch-handler: #4daafc;
+      --arch-context: #4fb7c4;
+      --arch-schema: #3fb27f;
+      --arch-type: #7090b5;
+      --arch-value: #8a94a6;
+      --arch-module: #7b8190;
+      --arch-barrel: #c4a03a;
+
+      /* Provisional edge encodings (6 closed kinds per ADR 0005) */
+      --edge-call: #89b4fa;
+      --edge-render: #b794f6;
+      --edge-instantiate: #4ec9a0;
+      --edge-dispatch: #e5a50a;
+      --edge-wire: #4fc1b0;
+      --edge-type: #788296;
+
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe WPC", "Segoe UI", system-ui, Ubuntu, sans-serif;
+      font-size: 13px;
+      color: var(--text);
+      background: var(--bg);
+    }
+
+    :root[data-theme="light"] {
+      color-scheme: light;
+      /* CodeGraph Light Modern tokens (src/App.css) */
+      --bg: #f6f6f7;
+      --panel: #ffffff;
+      --surface: #ffffff;
+      --surface-elev: #f0f2f5;
+      --border: #e2e4e8;
+      --border-strong: #c8cdd6;
+      --text: #3b3b3b;
+      --text-strong: #1f1f1f;
+      --muted: #69707d;
+      --accent: #005fb8;
+      --link: #005fb8;
+      --hover: #f2f3f5;
+      --list-active: #e4e6f1;
+      --input-bg: #ffffff;
+      --input-border: #cecece;
+
+      --arch-component: #6d28d9;
+      --arch-effect: #9333ea;
+      --arch-hook: #a21caf;
+      --arch-route: #b45309;
+      --arch-middleware: #c2410c;
+      --arch-handler: #0369a1;
+      --arch-context: #0e7490;
+      --arch-schema: #15803d;
+      --arch-type: #475569;
+      --arch-value: #64748b;
+      --arch-module: #525866;
+      --arch-barrel: #a16207;
+
+      --edge-call: #2563eb;
+      --edge-render: #7c3aed;
+      --edge-instantiate: #0d9488;
+      --edge-dispatch: #b45309;
+      --edge-wire: #0f766e;
+      --edge-type: #94a3b8;
+    }
+
+    * { box-sizing: border-box; }
+    html, body { margin: 0; height: 100%; overflow: hidden; }
+    body { display: flex; flex-direction: column; background: var(--bg); color: var(--text); }
+    button { font: inherit; color: inherit; }
+
+    /* Top app chrome (mimics CodeGraph breadcrumb + toolbar) */
+    .topbar {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      padding: 6px 12px;
+      min-height: 40px;
+      flex-wrap: wrap;
+      background: var(--panel);
+      border-bottom: 1px solid var(--border);
+      z-index: 20;
+    }
+    .proto-pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      padding: 2px 7px;
+      border-radius: 4px;
+      background: color-mix(in srgb, #e5a50a 18%, transparent);
+      border: 1px solid color-mix(in srgb, #e5a50a 48%, transparent);
+      color: var(--arch-route);
+      font-size: 11px;
+      font-weight: 700;
+      letter-spacing: 0.04em;
+      text-transform: uppercase;
+      white-space: nowrap;
+    }
+    .breadcrumb {
+      display: flex;
+      align-items: center;
+      gap: 5px;
+      font-size: 12px;
+      color: var(--muted);
+      margin-right: 4px;
+    }
+    .breadcrumb strong { color: var(--text-strong); font-weight: 600; }
+
+    .file-tabs {
+      display: flex;
+      align-items: center;
+      gap: 3px;
+      padding: 2px;
+      border-radius: 6px;
+      background: var(--bg);
+      border: 1px solid var(--border);
+    }
+    .file-tab {
+      border: 0;
+      background: transparent;
+      color: var(--muted);
+      padding: 4px 9px;
+      border-radius: 4px;
+      cursor: pointer;
+      font-size: 12px;
+      white-space: nowrap;
+    }
+    .file-tab:hover { color: var(--text-strong); background: var(--hover); }
+    .file-tab.active {
+      background: var(--list-active);
+      color: var(--text-strong);
+      font-weight: 600;
+    }
+
+    .toolbar-controls {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      margin-left: auto;
+      flex-wrap: wrap;
+    }
+    .ctrl-btn {
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      height: 26px;
+      padding: 0 9px;
+      border-radius: 5px;
+      border: 1px solid var(--input-border);
+      background: var(--input-bg);
+      color: var(--text);
+      font-size: 12px;
+      cursor: pointer;
+      white-space: nowrap;
+    }
+    .ctrl-btn:hover { background: var(--hover); color: var(--text-strong); }
+    .ctrl-btn.on {
+      border-color: var(--accent);
+      background: color-mix(in srgb, var(--accent) 16%, var(--input-bg));
+      color: var(--text-strong);
+    }
+    .ctrl-dot {
+      width: 7px; height: 7px; border-radius: 50%;
+      background: var(--muted);
+    }
+    .ctrl-btn.on .ctrl-dot { background: var(--accent); }
+
+    /* Provisional Legend Ribbon */
+    .legend-bar {
+      display: flex;
+      align-items: center;
+      gap: 14px;
+      padding: 5px 14px;
+      font-size: 11px;
+      color: var(--muted);
+      background: color-mix(in srgb, var(--panel) 85%, var(--bg));
+      border-bottom: 1px solid var(--border);
+      flex-wrap: wrap;
+    }
+    .legend-title {
+      font-weight: 600;
+      text-transform: uppercase;
+      letter-spacing: 0.05em;
+      font-size: 10px;
+      color: var(--muted);
+    }
+    .legend-item {
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      white-space: nowrap;
+    }
+    .legend-item.dim { opacity: 0.45; }
+    .legend-swatch { display: inline-flex; align-items: center; }
+
+    /* Main Workspace */
+    .workspace {
+      display: flex;
+      flex: 1;
+      min-height: 0;
+      overflow: hidden;
+    }
+    .canvas-scroll {
+      position: relative;
+      flex: 1;
+      overflow: auto;
+      padding: 22px 24px 92px;
+      background-image: radial-gradient(color-mix(in srgb, var(--border-strong) 45%, transparent) 1px, transparent 1px);
+      background-size: 20px 20px;
+    }
+    .stage-wrap {
+      position: relative;
+      display: inline-block;
+      min-width: 100%;
+    }
+    .edge-layer {
+      position: absolute;
+      inset: 0;
+      pointer-events: none;
+      overflow: visible;
+      z-index: 4;
+    }
+    .edge-hit {
+      pointer-events: stroke;
+      cursor: pointer;
+    }
+
+    /* Tooltip */
+    .edge-tooltip {
+      position: fixed;
+      z-index: 80;
+      pointer-events: none;
+      padding: 6px 9px;
+      border-radius: 6px;
+      background: var(--panel);
+      border: 1px solid var(--border-strong);
+      box-shadow: 0 8px 24px rgba(0, 0, 0, 0.35);
+      font-size: 11px;
+      line-height: 1.45;
+      color: var(--text);
+      max-width: 300px;
+      display: none;
+    }
+    .edge-tooltip strong { color: var(--text-strong); }
+    .edge-tooltip .tt-kind {
+      display: inline-block;
+      padding: 0 5px;
+      border-radius: 3px;
+      font-family: ui-monospace, "Cascadia Code", Consolas, monospace;
+      font-size: 10px;
+      margin-right: 4px;
+      border: 1px solid currentColor;
+    }
+
+    /* ================= SHARED CARD ANATOMY (ADR 0003) ================= */
+    .node-card {
+      position: relative;
+      background: var(--surface);
+      border: 1px solid var(--border-strong);
+      border-left: 3.5px solid var(--cat, var(--arch-value));
+      border-radius: 6px;
+      padding: 8px 10px;
+      min-width: 210px;
+      max-width: 290px;
+      cursor: pointer;
+      transition: border-color 120ms ease, box-shadow 120ms ease, background 120ms ease;
+      z-index: 6;
+    }
+    .node-card:hover { background: var(--surface-elev); border-color: var(--cat, var(--accent)); }
+    .node-card.selected {
+      border-color: var(--accent);
+      box-shadow: 0 0 0 2px color-mix(in srgb, var(--accent) 35%, transparent);
+    }
+    .node-card.ambient {
+      border-style: dashed;
+      border-left-style: dashed;
+    }
+    .node-card.promoted {
+      box-shadow: 0 0 0 1px color-mix(in srgb, var(--accent) 28%, transparent);
+    }
+    .node-card.nested-child {
+      min-width: 0;
+      max-width: none;
+      width: 100%;
+      background: color-mix(in srgb, var(--bg) 55%, var(--surface));
+      padding: 6px 9px;
+    }
+    .node-card.neighbour {
+      min-width: 190px;
+      max-width: 235px;
+      padding: 7px 9px;
+    }
+
+    /* Anchor dots for SVG edge attachment */
+    .anchor {
+      position: absolute;
+      width: 6px;
+      height: 6px;
+      border-radius: 50%;
+      background: var(--border-strong);
+      top: 50%;
+      transform: translateY(-50%);
+      pointer-events: none;
+    }
+    .anchor.in { left: -3.5px; }
+    .anchor.out { right: -3.5px; }
+
+    /* Band 1: Header (glyph + display label + <=3 modifier chips) */
+    .card-b1 {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      min-width: 0;
+    }
+    .glyph {
+      width: 16px;
+      height: 16px;
+      flex-shrink: 0;
+      display: inline-grid;
+      place-items: center;
+      border-radius: 4px;
+      font-size: 10px;
+      font-weight: 700;
+      font-family: ui-monospace, "Cascadia Code", Consolas, monospace;
+      color: var(--cat, var(--arch-value));
+      background: color-mix(in srgb, var(--cat, var(--arch-value)) 15%, transparent);
+    }
+    .entry-mark {
+      color: var(--arch-route);
+      font-size: 10px;
+      flex-shrink: 0;
+    }
+    .card-label {
+      font-weight: 600;
+      font-size: 12.5px;
+      color: var(--text-strong);
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+      flex: 1;
+      min-width: 0;
+    }
+    .card-chips {
+      display: inline-flex;
+      align-items: center;
+      gap: 3px;
+      flex-shrink: 0;
+    }
+    .chip {
+      padding: 0 5px;
+      height: 16px;
+      line-height: 14px;
+      border-radius: 3px;
+      font-size: 10px;
+      font-weight: 500;
+      border: 1px solid var(--border-strong);
+      color: var(--muted);
+      background: color-mix(in srgb, var(--bg) 50%, transparent);
+      white-space: nowrap;
+    }
+    .chip.export { color: var(--muted); opacity: 0.9; }
+    .chip.default {
+      color: var(--accent);
+      border-color: color-mix(in srgb, var(--accent) 45%, transparent);
+      background: color-mix(in srgb, var(--accent) 12%, transparent);
+    }
+    .chip.async {
+      color: var(--arch-handler);
+      border-color: color-mix(in srgb, var(--arch-handler) 40%, transparent);
+      background: color-mix(in srgb, var(--arch-handler) 10%, transparent);
+    }
+    .chip.directive {
+      color: var(--arch-component);
+      border-color: color-mix(in srgb, var(--arch-component) 42%, transparent);
+      background: color-mix(in srgb, var(--arch-component) 12%, transparent);
+      font-family: ui-monospace, "Cascadia Code", Consolas, monospace;
+      font-size: 9.5px;
+    }
+    .chip.promoted-tag {
+      color: var(--arch-context);
+      border-color: color-mix(in srgb, var(--arch-context) 45%, transparent);
+      background: color-mix(in srgb, var(--arch-context) 10%, transparent);
+    }
+    .chip.type-only {
+      color: var(--arch-type);
+      border-color: color-mix(in srgb, var(--arch-type) 55%, transparent);
+      border-style: dashed;
+      font-family: ui-monospace, "Cascadia Code", Consolas, monospace;
+      font-size: 9.5px;
+    }
+    .chip.overload {
+      color: var(--arch-route);
+      border-color: color-mix(in srgb, var(--arch-route) 40%, transparent);
+    }
+    .chip.overflow {
+      color: var(--muted);
+      font-size: 9.5px;
+    }
+
+    /* Band 2: Identity tag (archetype OR node kind) + :line */
+    .card-b2 {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      margin-top: 3px;
+      font-size: 10.5px;
+      color: var(--muted);
+    }
+    .id-tag {
+      color: var(--cat, var(--muted));
+      font-weight: 500;
+      display: inline-flex;
+      align-items: center;
+      gap: 3px;
+    }
+    .heuristic-ring {
+      display: inline-block;
+      width: 7px;
+      height: 7px;
+      border-radius: 50%;
+      border: 1.5px dotted currentColor;
+      vertical-align: middle;
+    }
+    .line-loc {
+      margin-left: auto;
+      font-family: ui-monospace, "Cascadia Code", Consolas, monospace;
+      font-size: 10px;
+      color: var(--muted);
+      opacity: 0.85;
+    }
+
+    /* Band 3: Optional deterministic summary line */
+    .card-b3 {
+      margin-top: 4px;
+      font-size: 11px;
+      color: var(--muted);
+      font-family: ui-monospace, "Cascadia Code", Consolas, monospace;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+
+    /* Container card (Component or Object controller with nested children) */
+    .container-card {
+      position: relative;
+      background: color-mix(in srgb, var(--cat, var(--arch-component)) 5%, var(--surface));
+      border: 1.5px solid color-mix(in srgb, var(--cat, var(--arch-component)) 55%, var(--border-strong));
+      border-left: 4px solid var(--cat, var(--arch-component));
+      border-radius: 8px;
+      padding: 10px;
+      z-index: 6;
+      cursor: pointer;
+    }
+    .container-card.selected {
+      box-shadow: 0 0 0 2px color-mix(in srgb, var(--accent) 45%, transparent);
+    }
+    .container-card-head {
+      padding-bottom: 8px;
+      border-bottom: 1px dashed color-mix(in srgb, var(--border-strong) 80%, transparent);
+      margin-bottom: 8px;
+    }
+    .container-children {
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+      margin-top: 8px;
+      padding-left: 10px;
+      border-left: 1.5px solid color-mix(in srgb, var(--cat, var(--arch-component)) 30%, var(--border));
+    }
+
+    /* Collapsible Hooks & state strip (ADR 0004) */
+    .hooks-strip {
+      border: 1px solid var(--border-strong);
+      border-radius: 5px;
+      background: var(--bg);
+      overflow: hidden;
+    }
+    .hooks-strip-head {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      width: 100%;
+      padding: 5px 8px;
+      border: 0;
+      background: color-mix(in srgb, var(--arch-hook) 8%, var(--panel));
+      color: var(--text);
+      font-size: 11px;
+      cursor: pointer;
+      text-align: left;
+    }
+    .hooks-strip-head:hover { background: color-mix(in srgb, var(--arch-hook) 15%, var(--panel)); }
+    .hooks-strip-title { font-weight: 600; color: var(--arch-hook); }
+    .hooks-strip-counts {
+      color: var(--muted);
+      font-size: 10.5px;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+    .hooks-strip-rows {
+      display: flex;
+      flex-direction: column;
+      border-top: 1px solid var(--border);
+    }
+    .hook-row {
+      position: relative;
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      padding: 4px 8px;
+      font-size: 11px;
+      border-bottom: 1px solid color-mix(in srgb, var(--border) 60%, transparent);
+    }
+    .hook-row:last-child { border-bottom: 0; }
+    .hook-row.custom { background: color-mix(in srgb, var(--arch-hook) 6%, transparent); }
+    .hook-kind {
+      font-family: ui-monospace, "Cascadia Code", Consolas, monospace;
+      font-size: 10px;
+      padding: 0 4px;
+      border-radius: 3px;
+      background: color-mix(in srgb, var(--border-strong) 55%, transparent);
+      color: var(--muted);
+      flex-shrink: 0;
+    }
+    .hook-row.custom .hook-kind {
+      color: var(--arch-hook);
+      background: color-mix(in srgb, var(--arch-hook) 16%, transparent);
+    }
+    .hook-name { font-weight: 600; color: var(--text-strong); white-space: nowrap; }
+    .hook-detail {
+      color: var(--muted);
+      font-family: ui-monospace, "Cascadia Code", Consolas, monospace;
+      font-size: 10px;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+      flex: 1;
+    }
+
+    /* Compact stacked symbol rows (ADR 0003 / 0004) */
+    .compact-list {
+      display: flex;
+      flex-direction: column;
+      border: 1px solid var(--border);
+      border-radius: 5px;
+      background: var(--surface);
+      overflow: hidden;
+    }
+    .compact-row {
+      position: relative;
+      display: flex;
+      align-items: center;
+      gap: 7px;
+      padding: 5px 9px;
+      font-size: 11.5px;
+      border-bottom: 1px solid var(--border);
+      cursor: pointer;
+      background: transparent;
+      text-align: left;
+      width: 100%;
+    }
+    .compact-row:last-child { border-bottom: 0; }
+    .compact-row:hover { background: var(--hover); }
+    .compact-row.selected { background: var(--list-active); }
+    .compact-row.ambient { border-left: 2.5px dashed var(--arch-type); }
+    .compact-name {
+      font-weight: 600;
+      color: var(--text-strong);
+      font-family: ui-monospace, "Cascadia Code", Consolas, monospace;
+      font-size: 11.5px;
+      white-space: nowrap;
+    }
+    .compact-preview {
+      color: var(--muted);
+      font-family: ui-monospace, "Cascadia Code", Consolas, monospace;
+      font-size: 10.5px;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+      flex: 1;
+    }
+    .compact-src {
+      color: var(--link);
+      font-family: ui-monospace, "Cascadia Code", Consolas, monospace;
+      font-size: 10.5px;
+      white-space: nowrap;
+    }
+    .compact-meta {
+      margin-left: auto;
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+      flex-shrink: 0;
+    }
+
+    /* Compartments */
+    .compartment {
+      border: 1px solid var(--border);
+      border-radius: 6px;
+      background: color-mix(in srgb, var(--panel) 62%, transparent);
+      padding: 8px 10px;
+    }
+    .compartment-head {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      width: 100%;
+      padding: 0;
+      margin-bottom: 7px;
+      border: 0;
+      background: transparent;
+      color: var(--muted);
+      font-size: 10.5px;
+      font-weight: 700;
+      letter-spacing: 0.06em;
+      text-transform: uppercase;
+      cursor: default;
+      text-align: left;
+    }
+    .compartment-head.collapsible { cursor: pointer; }
+    .compartment-head.collapsible:hover { color: var(--text-strong); }
+    .compartment.collapsed .compartment-head { margin-bottom: 0; }
+    .comp-count {
+      font-weight: 600;
+      padding: 0 5px;
+      border-radius: 999px;
+      font-size: 10px;
+      background: color-mix(in srgb, var(--border-strong) 65%, transparent);
+      color: var(--text);
+      font-variant-numeric: tabular-nums;
+    }
+    .comp-note {
+      margin-left: auto;
+      font-size: 10px;
+      font-weight: 500;
+      letter-spacing: 0;
+      text-transform: none;
+      color: var(--arch-context);
+    }
+    .comp-stack {
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+    }
+    .comp-wrap {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+      align-items: flex-start;
+    }
+
+    /* File group frames */
+    .group-box {
+      border: 1px solid var(--border-strong);
+      border-radius: 8px;
+      background: color-mix(in srgb, var(--panel) 78%, transparent);
+      padding: 10px 12px 12px;
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+    }
+    .group-box.centre {
+      border: 2px solid var(--accent);
+      background: color-mix(in srgb, var(--accent) 4%, var(--panel));
+    }
+    .group-head {
+      display: flex;
+      align-items: center;
+      gap: 7px;
+      padding-bottom: 6px;
+      border-bottom: 1px solid var(--border);
+      min-width: 0;
+    }
+    .group-file {
+      font-weight: 600;
+      font-size: 12px;
+      color: var(--text-strong);
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+    .group-this { color: var(--muted); font-weight: 400; }
+    .role-badge {
+      padding: 1px 6px;
+      border-radius: 999px;
+      font-size: 10px;
+      font-weight: 600;
+      background: color-mix(in srgb, var(--rc, var(--accent)) 18%, transparent);
+      color: var(--rc, var(--accent));
+      border: 1px solid color-mix(in srgb, var(--rc, var(--accent)) 45%, transparent);
+      white-space: nowrap;
+    }
+    .col-heading {
+      font-size: 10px;
+      font-weight: 700;
+      letter-spacing: 0.08em;
+      text-transform: uppercase;
+      color: var(--muted);
+      margin-bottom: 4px;
+      padding-left: 2px;
+    }
+    .info-banner {
+      padding: 8px 10px;
+      border-radius: 6px;
+      border: 1px dashed var(--border-strong);
+      background: color-mix(in srgb, var(--surface) 60%, transparent);
+      font-size: 11.5px;
+      line-height: 1.45;
+      color: var(--muted);
+    }
+    .info-banner strong { color: var(--text-strong); }
+
+    /* ================= VARIANT A: Layered 3-Column Graph Canvas ================= */
+    .layout-a {
+      display: grid;
+      grid-template-columns: 225px minmax(420px, 500px) 235px;
+      gap: 64px;
+      align-items: start;
+      width: max-content;
+      margin: 0 auto;
+    }
+    .layout-a.barrel-mode {
+      grid-template-columns: 260px minmax(460px, 560px);
+      gap: 36px;
+    }
+    .col-stack {
+      display: flex;
+      flex-direction: column;
+      gap: 14px;
+    }
+
+    /* ================= VARIANT B: Split Flow Canvas + Sticky Declaration Rail ================= */
+    .layout-b {
+      display: grid;
+      grid-template-columns: 215px minmax(360px, 420px) 300px 225px;
+      gap: 44px;
+      align-items: start;
+      width: max-content;
+      margin: 0 auto;
+    }
+    .layout-b.no-rail {
+      grid-template-columns: 215px minmax(380px, 460px) 225px;
+      gap: 54px;
+    }
+    .layout-b.barrel-mode {
+      grid-template-columns: minmax(480px, 600px) 270px;
+      gap: 28px;
+    }
+    .rail-box {
+      border: 1px solid color-mix(in srgb, var(--arch-type) 55%, var(--border-strong));
+      border-radius: 8px;
+      background: color-mix(in srgb, var(--arch-type) 5%, var(--panel));
+      padding: 10px;
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+      position: sticky;
+      top: 0;
+    }
+    .rail-tag {
+      font-size: 10px;
+      font-weight: 700;
+      letter-spacing: 0.08em;
+      text-transform: uppercase;
+      color: var(--arch-type);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+    }
+
+    /* ================= VARIANT C: Compact Ledger / Dense Outline ================= */
+    .layout-c {
+      max-width: 980px;
+      margin: 0 auto;
+      border: 2px solid var(--accent);
+      border-radius: 8px;
+      background: var(--panel);
+      overflow: hidden;
+    }
+    .ledger-header {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      padding: 10px 14px;
+      border-bottom: 1px solid var(--border-strong);
+      background: color-mix(in srgb, var(--accent) 8%, var(--panel));
+    }
+    .ledger-grid {
+      display: grid;
+      grid-template-columns: 185px minmax(0, 1fr) 215px;
+      border-top: 0;
+    }
+    .ledger-col-head {
+      padding: 5px 12px;
+      font-size: 10px;
+      font-weight: 700;
+      text-transform: uppercase;
+      letter-spacing: 0.07em;
+      color: var(--muted);
+      border-bottom: 1px solid var(--border);
+      background: var(--bg);
+    }
+    .ledger-col-head + .ledger-col-head { border-left: 1px solid var(--border); }
+    .ledger-side {
+      padding: 10px;
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+      background: color-mix(in srgb, var(--bg) 50%, var(--panel));
+    }
+    .ledger-side.left { border-right: 1px solid var(--border); }
+    .ledger-side.right { border-left: 1px solid var(--border); }
+    .ledger-centre {
+      padding: 10px 14px;
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+    }
+    .ledger-chip-card {
+      position: relative;
+      display: flex;
+      flex-direction: column;
+      gap: 2px;
+      padding: 6px 8px;
+      border: 1px solid var(--border-strong);
+      border-left: 3px solid var(--cat, var(--arch-value));
+      border-radius: 5px;
+      background: var(--surface);
+      cursor: pointer;
+      font-size: 11px;
+    }
+    .ledger-chip-card:hover { background: var(--surface-elev); }
+    .ledger-chip-card.selected { border-color: var(--accent); }
+    .ledger-chip-top { display: flex; align-items: center; gap: 4px; color: var(--text-strong); font-weight: 600; }
+    .ledger-chip-sub { color: var(--muted); font-size: 10px; font-family: ui-monospace, Consolas, monospace; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .ledger-band {
+      border-top: 1px solid var(--border);
+      padding-top: 8px;
+    }
+    .ledger-band:first-child { border-top: 0; padding-top: 0; }
+    .ledger-row {
+      position: relative;
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      padding: 5px 8px;
+      border-radius: 4px;
+      border-left: 3px solid var(--cat, var(--arch-value));
+      background: color-mix(in srgb, var(--surface) 72%, transparent);
+      margin-bottom: 4px;
+      cursor: pointer;
+      border-top: 1px solid var(--border);
+      border-right: 1px solid var(--border);
+      border-bottom: 1px solid var(--border);
+    }
+    .ledger-row:hover { background: var(--hover); }
+    .ledger-row.selected { border-color: var(--accent); background: var(--list-active); }
+    .ledger-row.ambient { border-style: dashed; }
+    .ledger-row.child { margin-left: 18px; }
+    .ledger-row-main {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      min-width: 0;
+      flex: 1;
+    }
+    .ledger-row-name { font-weight: 600; color: var(--text-strong); white-space: nowrap; }
+    .ledger-row-summary {
+      font-family: ui-monospace, "Cascadia Code", Consolas, monospace;
+      font-size: 10.5px;
+      color: var(--muted);
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+      flex: 1;
+    }
+
+    /* ================= RIGHT DETAILS PANEL (ADR 0003) ================= */
+    .details {
+      width: 320px;
+      flex-shrink: 0;
+      background: var(--panel);
+      border-left: 1px solid var(--border);
+      padding: 14px;
+      overflow-y: auto;
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+    }
+    .details h3 {
+      margin: 0 0 6px;
+      font-size: 10.5px;
+      text-transform: uppercase;
+      letter-spacing: 0.06em;
+      color: var(--muted);
+    }
+    .details-empty {
+      color: var(--muted);
+      font-size: 12px;
+      line-height: 1.5;
+      padding: 16px 4px;
+    }
+    .details-kind { font-size: 11px; color: var(--accent); font-weight: 600; }
+    .details-title { font-size: 16px; font-weight: 600; color: var(--text-strong); overflow-wrap: anywhere; }
+    .details-loc {
+      font-family: ui-monospace, "Cascadia Code", Consolas, monospace;
+      font-size: 11px;
+      color: var(--muted);
+      margin-top: 3px;
+    }
+    .details-sig {
+      padding: 8px;
+      border-radius: 5px;
+      background: var(--bg);
+      border: 1px solid var(--border);
+      font-family: ui-monospace, "Cascadia Code", Consolas, monospace;
+      font-size: 11.5px;
+      color: var(--text-strong);
+      overflow-wrap: anywhere;
+      white-space: pre-wrap;
+    }
+    .details-facets { display: flex; flex-wrap: wrap; gap: 4px; }
+    .details-kv {
+      display: flex;
+      flex-direction: column;
+      gap: 5px;
+      font-size: 12px;
+    }
+    .details-list-item {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      padding: 4px 7px;
+      border-radius: 4px;
+      background: var(--bg);
+      border: 1px solid var(--border);
+      font-size: 11.5px;
+    }
+    .trace-btn {
+      width: 100%;
+      padding: 7px 10px;
+      border-radius: 5px;
+      border: 1px solid var(--accent);
+      background: color-mix(in srgb, var(--accent) 18%, transparent);
+      color: var(--text-strong);
+      font-weight: 600;
+      font-size: 12px;
+      cursor: pointer;
+    }
+    .trace-btn:hover { background: color-mix(in srgb, var(--accent) 30%, transparent); }
+    .trace-btn:disabled { opacity: 0.4; cursor: default; border-color: var(--border-strong); background: transparent; }
+
+    /* ================= FLOATING BOTTOM VARIANT SWITCHER (prototype/UI.md) ================= */
+    .switcher {
+      position: fixed;
+      left: 50%;
+      bottom: 16px;
+      transform: translateX(-50%);
+      z-index: 90;
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+      padding: 5px 6px;
+      border-radius: 999px;
+      background: #111318;
+      color: #f3f4f6;
+      border: 1px solid #3f4756;
+      box-shadow: 0 10px 30px rgba(0, 0, 0, 0.45);
+      font-size: 12px;
+    }
+    .switcher button {
+      width: 28px;
+      height: 28px;
+      border-radius: 50%;
+      border: 1px solid #353b47;
+      background: #1e222b;
+      color: #f3f4f6;
+      cursor: pointer;
+      display: grid;
+      place-items: center;
+      font-size: 14px;
+      line-height: 1;
+    }
+    .switcher button:hover { background: #2c3340; }
+    .switcher-label {
+      padding: 0 12px;
+      font-weight: 600;
+      white-space: nowrap;
+      display: inline-flex;
+      align-items: center;
+      gap: 7px;
+    }
+    .switcher-key {
+      display: inline-grid;
+      place-items: center;
+      width: 19px;
+      height: 19px;
+      border-radius: 4px;
+      background: #0078d4;
+      color: #fff;
+      font-size: 11px;
+      font-weight: 700;
+    }
+    .switcher-hint {
+      color: #9ca3af;
+      font-weight: 400;
+      font-size: 11px;
+    }
+  </style>
+</head>
+<body>
+
+<header class="topbar">
+  <span class="proto-pill" title="Throwaway prototype for Wayfinder Issue #59">Prototype · #59</span>
+  <div class="breadcrumb" id="breadcrumb"></div>
+
+  <div class="file-tabs" role="tablist" aria-label="File view fixtures">
+    <button class="file-tab" data-file="react">React component</button>
+    <button class="file-tab" data-file="server">Server module</button>
+    <button class="file-tab" data-file="types">Types / Schema / Context</button>
+    <button class="file-tab" data-file="barrel">Pure barrel</button>
+  </div>
+
+  <div class="toolbar-controls">
+    <button class="ctrl-btn" id="btn-hooks" title="Toggle Hooks &amp; state strip (React fixture)">
+      <span class="ctrl-dot"></span><span id="btn-hooks-label">Hooks &amp; state: Expanded</span>
+    </button>
+    <button class="ctrl-btn" id="btn-types" title="ADR 0005: typeRef edges &amp; type-only imports hidden by default">
+      <span class="ctrl-dot"></span><span id="btn-types-label">Types: Off</span>
+    </button>
+    <button class="ctrl-btn" id="btn-internal" title="Toggle collapsible Internal compartment">
+      <span class="ctrl-dot"></span><span id="btn-internal-label">Internal: Open</span>
+    </button>
+    <button class="ctrl-btn" id="btn-theme" title="Toggle Dark / Light theme">Theme: Dark</button>
+  </div>
+</header>
+
+<div class="legend-bar" id="legend-bar"></div>
+
+<main class="workspace">
+  <div class="canvas-scroll" id="canvas-scroll">
+    <div class="stage-wrap" id="stage-wrap">
+      <div id="stage"></div>
+      <svg class="edge-layer" id="edge-svg"></svg>
+    </div>
+  </div>
+  <aside class="details" id="details-panel" aria-label="Symbol details"></aside>
+</main>
+
+<div class="edge-tooltip" id="edge-tooltip"></div>
+
+<nav class="switcher" aria-label="Layout variant switcher">
+  <button id="var-prev" title="Previous variant (←)">←</button>
+  <span class="switcher-label" id="var-label"></span>
+  <button id="var-next" title="Next variant (→)">→</button>
+</nav>
+
+<script>
+// ==================== VARIANT DEFINITIONS (prototype/UI.md) ====================
+const VARIANTS = [
+  { key: "A", name: "Layered 3-Column Canvas" },
+  { key: "B", name: "Split Flow + Declaration Rail" },
+  { key: "C", name: "Compact Ledger Outline" },
+];
+
+// ==================== FIXTURES (grounded in ADRs 0002–0005) ====================
+const FIXTURES = {
+  react: {
+    id: "react",
+    tab: "React component",
+    fileLabel: "UserProfileCard.tsx",
+    repoPath: "src/components/UserProfileCard.tsx",
+    role: "Component",
+    roleColor: "var(--arch-component)",
+    directive: '"use client"',
+    summary: "Interactive profile card with inline name editing, permission hook, and user fetch effect.",
+    usedBy: [
+      {
+        file: "pages/TeamPage.tsx",
+        repoPath: "src/pages/TeamPage.tsx",
+        role: "Page",
+        roleColor: "#e06c4f",
+        nodes: [
+          {
+            id: "TeamPage",
+            label: "TeamPage",
+            tag: "Component",
+            kind: "function",
+            cat: "var(--arch-component)",
+            glyph: "C",
+            line: 28,
+            summary: "renders UserProfileCard",
+            facets: ["exported", "default"],
+          },
+        ],
+      },
+      {
+        file: "pages/AccountSettings.tsx",
+        repoPath: "src/pages/AccountSettings.tsx",
+        role: "Page",
+        roleColor: "#e06c4f",
+        nodes: [
+          {
+            id: "AccountSettings",
+            label: "AccountSettings",
+            tag: "Component",
+            kind: "function",
+            cat: "var(--arch-component)",
+            glyph: "C",
+            line: 41,
+            summary: "renders UserProfileCard",
+            facets: ["exported"],
+          },
+        ],
+      },
+    ],
+    right: [
+      {
+        file: "hooks/useUserPermissions.ts",
+        repoPath: "src/hooks/useUserPermissions.ts",
+        role: "Hook",
+        roleColor: "var(--arch-hook)",
+        nodes: [
+          {
+            id: "useUserPermissions",
+            label: "useUserPermissions",
+            tag: "Hook",
+            kind: "function",
+            cat: "var(--arch-hook)",
+            glyph: "H",
+            line: 12,
+            summary: "returns { canEdit, role }",
+            facets: ["exported"],
+            sig: "function useUserPermissions(userId: string): { canEdit: boolean; role: AuthRole }",
+          },
+        ],
+      },
+      {
+        file: "api/users.ts",
+        repoPath: "src/api/users.ts",
+        role: "API",
+        roleColor: "#4fb7c4",
+        nodes: [
+          {
+            id: "fetchUser",
+            label: "fetchUser",
+            tag: "Function",
+            kind: "function",
+            cat: "var(--arch-handler)",
+            glyph: "ƒ",
+            line: 14,
+            summary: "(id) → Promise<User>",
+            facets: ["exported", "async"],
+            sig: "export async function fetchUser(id: string): Promise<User>",
+          },
+          {
+            id: "saveUser",
+            label: "saveUser",
+            tag: "Function",
+            kind: "function",
+            cat: "var(--arch-handler)",
+            glyph: "ƒ",
+            line: 32,
+            summary: "(id, patch) → Promise<User>",
+            facets: ["exported", "async"],
+            sig: "export async function saveUser(id: string, patch: Partial<User>): Promise<User>",
+          },
+        ],
+      },
+      {
+        file: "Avatar.tsx",
+        repoPath: "src/components/Avatar.tsx",
+        role: "Component",
+        roleColor: "var(--arch-component)",
+        nodes: [
+          {
+            id: "Avatar",
+            label: "Avatar",
+            tag: "Component",
+            kind: "function",
+            cat: "var(--arch-component)",
+            glyph: "C",
+            line: 8,
+            summary: "props: src, size",
+            facets: ["exported"],
+          },
+        ],
+      },
+      {
+        file: "Badge.tsx",
+        repoPath: "src/components/Badge.tsx",
+        role: "Component",
+        roleColor: "var(--arch-component)",
+        nodes: [
+          {
+            id: "Badge",
+            label: "Badge",
+            tag: "Component",
+            kind: "function",
+            cat: "var(--arch-component)",
+            glyph: "C",
+            line: 5,
+            summary: "props: tone, label",
+            facets: ["exported"],
+          },
+        ],
+      },
+      {
+        file: "auth/authContracts.ts",
+        repoPath: "src/auth/authContracts.ts",
+        role: "Types",
+        roleColor: "var(--arch-type)",
+        nodes: [
+          {
+            id: "AuthContext",
+            label: "AuthContext",
+            tag: "Context",
+            kind: "value",
+            cat: "var(--arch-context)",
+            glyph: "◈",
+            line: 22,
+            summary: "createContext<AuthContextValue | null>",
+            facets: ["exported"],
+          },
+        ],
+      },
+      {
+        file: "types/user.ts",
+        repoPath: "src/types/user.ts",
+        role: "Types",
+        roleColor: "var(--arch-type)",
+        typesOnly: true,
+        nodes: [
+          {
+            id: "UserType",
+            label: "User",
+            tag: "Interface",
+            kind: "interface",
+            cat: "var(--arch-type)",
+            glyph: "I",
+            line: 4,
+            summary: "{ id, name, handle, role }",
+            facets: ["exported"],
+            typesOnly: true,
+          },
+        ],
+      },
+    ],
+    entry: [
+      {
+        id: "UserProfileCard",
+        label: "UserProfileCard",
+        tag: "Component",
+        kind: "function",
+        cat: "var(--arch-component)",
+        glyph: "C",
+        line: 18,
+        facets: ["exported", "default"],
+        summary: "props: UserProfileCardProps · renders Avatar, Badge",
+        sig: "export default function UserProfileCard({ user, onClose }: UserProfileCardProps): JSX.Element",
+        jsdoc: "Displays a team member card with inline editing guarded by project permissions.",
+        events: ["onClose={() => onClose()} (inline JSX callback, attributed to UserProfileCard)"],
+        traceable: true,
+        hooksStrip: {
+          counts: "2 state · 1 ref · 1 ctx · 1 memo · 1 custom hook",
+          rows: [
+            { kind: "useState", name: "editing", detail: "useState(false) :20" },
+            { kind: "useState", name: "draftName", detail: "useState(user.name) :21" },
+            { kind: "useRef", name: "inputRef", detail: "useRef<HTMLInputElement>(null) :22" },
+            { kind: "useContext", name: "auth", detail: "useContext(AuthContext) :23 → wire", custom: true },
+            { kind: "useMemo", name: "displayName", detail: "on [user.name, draftName] :24 (sync render)" },
+            { kind: "use*", name: "perms", detail: "useUserPermissions(user.id) :26 → call", custom: true },
+          ],
+        },
+        children: [
+          {
+            id: "effect_fetch",
+            label: "effect (on user.id)",
+            qualified: "UserProfileCard › effect (on user.id)",
+            tag: "Effect",
+            kind: "function",
+            cat: "var(--arch-effect)",
+            glyph: "E",
+            line: 29,
+            facets: [],
+            summary: "on [user.id] · calls fetchUser",
+            sig: "useEffect(() => { void fetchUser(user.id); }, [user.id])",
+            traceable: true,
+          },
+          {
+            id: "handleSave",
+            label: "handleSave",
+            qualified: "UserProfileCard.handleSave",
+            tag: "Handler",
+            kind: "function",
+            cat: "var(--arch-handler)",
+            glyph: "h",
+            line: 38,
+            facets: ["async"],
+            summary: "() → Promise<void> · unwrapped useCallback",
+            sig: "const handleSave = useCallback(async (): Promise<void> => { ... }, [user.id, draftName])",
+            jsdoc: "Persists inline profile edits; unwrapped from useCallback per ADR 0002.",
+            traceable: true,
+          },
+          {
+            id: "handleToggleEdit",
+            label: "handleToggleEdit",
+            qualified: "UserProfileCard.handleToggleEdit",
+            tag: "Handler",
+            kind: "function",
+            cat: "var(--arch-handler)",
+            glyph: "h",
+            line: 46,
+            facets: [],
+            summary: "() → void · focuses inputRef",
+            sig: "function handleToggleEdit(): void",
+            traceable: true,
+          },
+        ],
+      },
+    ],
+    internal: [
+      {
+        id: "formatHandle",
+        label: "formatHandle",
+        tag: "Function",
+        kind: "function",
+        cat: "var(--arch-value)",
+        glyph: "ƒ",
+        line: 58,
+        facets: [],
+        summary: "(handle: string) → string",
+        sig: "function formatHandle(handle: string): string",
+        traceable: true,
+      },
+      {
+        id: "initialsOf",
+        label: "initialsOf",
+        tag: "Function",
+        kind: "function",
+        cat: "var(--arch-value)",
+        glyph: "ƒ",
+        line: 64,
+        facets: [],
+        summary: "(name: string) → string",
+        sig: "function initialsOf(name: string): string",
+        traceable: true,
+      },
+    ],
+    moduleInit: [],
+    types: [
+      {
+        id: "UserProfileCardProps",
+        label: "UserProfileCardProps",
+        tag: "Interface",
+        kind: "interface",
+        cat: "var(--arch-type)",
+        glyph: "I",
+        line: 9,
+        facets: ["exported"],
+        preview: "{ user: User; onClose?: () => void }",
+        summary: "{ user: User; onClose?: () => void }",
+        sig: "export interface UserProfileCardProps {\n  user: User;\n  onClose?: () => void;\n}",
+        promoteWhenTypes: true,
+      },
+      {
+        id: "ProfileTab",
+        label: "ProfileTab",
+        tag: "Type alias",
+        kind: "typeAlias",
+        cat: "var(--arch-type)",
+        glyph: "T",
+        line: 15,
+        facets: [],
+        preview: '"summary" | "activity" | "permissions"',
+        summary: '"summary" | "activity" | "permissions"',
+        sig: 'type ProfileTab = "summary" | "activity" | "permissions";',
+      },
+    ],
+    schemas: [
+      {
+        id: "MAX_BIO_CHARS",
+        label: "MAX_BIO_CHARS",
+        tag: "Value",
+        kind: "value",
+        cat: "var(--arch-value)",
+        glyph: "v",
+        line: 16,
+        facets: [],
+        preview: "280",
+        summary: "const MAX_BIO_CHARS = 280",
+        sig: "const MAX_BIO_CHARS = 280;",
+      },
+    ],
+    reexports: [],
+    edges: [
+      { from: "TeamPage", to: "UserProfileCard", kind: "render", detail: "<UserProfileCard />" },
+      { from: "AccountSettings", to: "UserProfileCard", kind: "render", detail: "<UserProfileCard />" },
+      { from: "UserProfileCard", to: "effect_fetch", kind: "wire", detail: "useEffect [user.id]", internal: true },
+      { from: "UserProfileCard", to: "handleSave", kind: "wire", detail: "onSave (useCallback)", internal: true },
+      { from: "UserProfileCard", to: "handleToggleEdit", kind: "wire", detail: "onClick", internal: true },
+      { from: "effect_fetch", to: "fetchUser", kind: "call", detail: "awaited", awaited: true },
+      { from: "handleSave", to: "saveUser", kind: "call", detail: "awaited", awaited: true },
+      { from: "UserProfileCard", to: "useUserPermissions", kind: "call", detail: "custom hook" },
+      { from: "UserProfileCard", to: "AuthContext", kind: "wire", detail: "useContext" },
+      { from: "UserProfileCard", to: "Avatar", kind: "render", detail: "<Avatar />" },
+      { from: "UserProfileCard", to: "Badge", kind: "render", detail: "<Badge />" },
+      { from: "UserProfileCard", to: "formatHandle", kind: "call", count: 2, detail: "2 call sites", internal: true },
+      { from: "UserProfileCard", to: "initialsOf", kind: "call", detail: "fallback avatar label", internal: true },
+      { from: "UserProfileCard", to: "UserProfileCardProps", kind: "typeRef", detail: "Props", typesOnly: true },
+      { from: "UserProfileCardProps", to: "UserType", kind: "typeRef", detail: "field: user", typesOnly: true },
+    ],
+  },
+
+  server: {
+    id: "server",
+    tab: "Server module",
+    fileLabel: "usersController.ts",
+    repoPath: "src/server/usersController.ts",
+    role: "Controller",
+    roleColor: "#4f8ff0",
+    summary: "Express users router, object-literal controller, middleware, validation schema, and init.",
+    usedBy: [
+      {
+        file: "server/app.ts",
+        repoPath: "src/server/app.ts",
+        role: "Entry",
+        roleColor: "#e5a50a",
+        nodes: [
+          {
+            id: "mountUsers",
+            label: "USE /users",
+            tag: "Route",
+            kind: "function",
+            cat: "var(--arch-route)",
+            glyph: "R",
+            line: 24,
+            entry: true,
+            summary: 'app.use("/users", usersRouter)',
+            facets: [],
+          },
+        ],
+      },
+      {
+        file: "server/adminRoutes.ts",
+        repoPath: "src/server/adminRoutes.ts",
+        role: "Router",
+        roleColor: "#c75d8e",
+        nodes: [
+          {
+            id: "adminListRoute",
+            label: "GET /admin/users",
+            tag: "Route",
+            kind: "function",
+            cat: "var(--arch-route)",
+            glyph: "R",
+            line: 11,
+            entry: true,
+            summary: "wires usersController.list",
+            facets: [],
+          },
+        ],
+      },
+    ],
+    right: [
+      {
+        file: "middleware/requestLogger.ts",
+        repoPath: "src/middleware/requestLogger.ts",
+        role: "Middleware",
+        roleColor: "var(--arch-middleware)",
+        nodes: [
+          {
+            id: "requestLogger",
+            label: "requestLogger",
+            tag: "Middleware",
+            kind: "function",
+            cat: "var(--arch-middleware)",
+            glyph: "M",
+            line: 6,
+            summary: "(req, res, next) → void",
+            facets: ["exported"],
+          },
+        ],
+      },
+      {
+        file: "repositories/userRepo.ts",
+        repoPath: "src/repositories/userRepo.ts",
+        role: "Repository",
+        roleColor: "#2aa6a6",
+        nodes: [
+          {
+            id: "repoFindAll",
+            label: "UserRepository.findAll",
+            tag: "Method",
+            kind: "method",
+            cat: "var(--arch-handler)",
+            glyph: "m",
+            line: 14,
+            summary: "(bounds) → Promise<UserRow[]>",
+            facets: ["async"],
+          },
+          {
+            id: "repoDelete",
+            label: "UserRepository.delete",
+            tag: "Method",
+            kind: "method",
+            cat: "var(--arch-handler)",
+            glyph: "m",
+            line: 38,
+            summary: "(id) → Promise<void>",
+            facets: ["async"],
+          },
+        ],
+      },
+      {
+        file: "errors/AppError.ts",
+        repoPath: "src/errors/AppError.ts",
+        role: "Model",
+        roleColor: "#7ab648",
+        nodes: [
+          {
+            id: "AppError",
+            label: "AppError",
+            tag: "Class",
+            kind: "class",
+            cat: "var(--arch-schema)",
+            glyph: "K",
+            line: 4,
+            summary: "new AppError(status, msg)",
+            facets: ["exported"],
+          },
+        ],
+      },
+      {
+        file: "types/user.ts",
+        repoPath: "src/types/user.ts",
+        role: "Types",
+        roleColor: "var(--arch-type)",
+        typesOnly: true,
+        nodes: [
+          {
+            id: "UserTypeSrv",
+            label: "User",
+            tag: "Interface",
+            kind: "interface",
+            cat: "var(--arch-type)",
+            glyph: "I",
+            line: 4,
+            summary: "{ id, name, email, role }",
+            facets: ["exported"],
+            typesOnly: true,
+          },
+        ],
+      },
+    ],
+    entry: [
+      {
+        id: "routeGetUsers",
+        label: "GET /users",
+        tag: "Route",
+        kind: "function",
+        cat: "var(--arch-route)",
+        glyph: "R",
+        line: 22,
+        entry: true,
+        facets: [],
+        summary: "GET /users → UserRow[]",
+        sig: 'usersRouter.get("/", usersController.list)',
+        traceable: true,
+      },
+      {
+        id: "routePostUsers",
+        label: "POST /users",
+        tag: "Route",
+        kind: "function",
+        cat: "var(--arch-route)",
+        glyph: "R",
+        line: 26,
+        entry: true,
+        facets: [],
+        summary: "POST /users → UserRow",
+        sig: 'usersRouter.post("/", requireAdmin, usersController.create)',
+        traceable: true,
+      },
+      {
+        id: "usersRouter",
+        label: "usersRouter",
+        tag: "Value",
+        kind: "value",
+        cat: "var(--arch-value)",
+        glyph: "v",
+        line: 18,
+        facets: ["exported"],
+        summary: "Router() · 2 routes, 1 middleware",
+        sig: "export const usersRouter = Router();",
+        jsdoc: "Exported router stays in Entry & Public API (kind: value, archetype: None).",
+      },
+      {
+        id: "usersController",
+        label: "usersController",
+        tag: "Value",
+        kind: "value",
+        cat: "var(--arch-handler)",
+        glyph: "{}",
+        line: 32,
+        facets: ["exported"],
+        summary: "object controller · 3 methods",
+        sig: "export const usersController = { list, create, remove }",
+        children: [
+          {
+            id: "ctrlList",
+            label: "list",
+            qualified: "usersController.list",
+            tag: "Method",
+            kind: "method",
+            cat: "var(--arch-handler)",
+            glyph: "m",
+            line: 33,
+            facets: ["async"],
+            summary: "(req, res) → Promise<void>",
+            sig: "async list(req: Request, res: Response): Promise<void>",
+            traceable: true,
+          },
+          {
+            id: "ctrlCreate",
+            label: "create",
+            qualified: "usersController.create",
+            tag: "Method",
+            kind: "method",
+            cat: "var(--arch-handler)",
+            glyph: "m",
+            line: 44,
+            facets: ["async"],
+            summary: "(req, res) → Promise<void>",
+            sig: "async create(req: Request, res: Response): Promise<void>",
+            traceable: true,
+          },
+          {
+            id: "ctrlRemove",
+            label: "remove",
+            qualified: "usersController.remove",
+            tag: "Method",
+            kind: "method",
+            cat: "var(--arch-handler)",
+            glyph: "m",
+            line: 59,
+            facets: ["async"],
+            summary: "(req, res) → Promise<void>",
+            sig: "async remove(req: Request, res: Response): Promise<void>",
+            traceable: true,
+          },
+        ],
+      },
+      {
+        id: "requireAdmin",
+        label: "requireAdmin",
+        tag: "Middleware",
+        kind: "function",
+        cat: "var(--arch-middleware)",
+        glyph: "M",
+        line: 72,
+        facets: ["exported"],
+        heuristic: true,
+        summary: "(req, res, next) → void",
+        sig: "export function requireAdmin(req: Request, res: Response, next: NextFunction): void",
+        jsdoc: "Heuristic archetype: inferred from (req, res, next) signature + name.",
+        traceable: true,
+      },
+    ],
+    internal: [
+      {
+        id: "normalizeEmail",
+        label: "normalizeEmail",
+        tag: "Function",
+        kind: "function",
+        cat: "var(--arch-value)",
+        glyph: "ƒ",
+        line: 81,
+        facets: [],
+        summary: "(raw: string) → string",
+        sig: "function normalizeEmail(raw: string): string",
+        traceable: true,
+      },
+      {
+        id: "normalizePage",
+        label: "normalizePage",
+        tag: "Function",
+        kind: "function",
+        cat: "var(--arch-value)",
+        glyph: "ƒ",
+        line: 88,
+        facets: [],
+        overloads: 2,
+        summary: "(input) → PageBounds",
+        sig: "function normalizePage(raw: string): PageBounds\nfunction normalizePage(raw: { page: number; size: number }): PageBounds",
+        traceable: true,
+      },
+    ],
+    moduleInit: [
+      {
+        id: "moduleInit",
+        label: "module init",
+        tag: "Module",
+        kind: "module",
+        cat: "var(--arch-module)",
+        glyph: "◇",
+        line: 18,
+        facets: [],
+        summary: "usersRouter.use(requestLogger) · no USE * node",
+        sig: "usersRouter.use(requestLogger);\nusersRouter.get('/', usersController.list);\nusersRouter.post('/', requireAdmin, usersController.create);",
+        jsdoc: "Pathless middleware registration stays in Module init (no synthetic USE * node per ADR 0004) and emits wire → requestLogger (ADR 0005).",
+      },
+    ],
+    types: [
+      {
+        id: "CreateUserInput",
+        label: "CreateUserInput",
+        tag: "Interface",
+        kind: "interface",
+        cat: "var(--arch-type)",
+        glyph: "I",
+        line: 8,
+        facets: ["exported"],
+        preview: "{ email: string; name: string }",
+        summary: "{ email: string; name: string }",
+        sig: "export interface CreateUserInput { email: string; name: string; }",
+        promoteWhenTypes: true,
+      },
+      {
+        id: "UserRow",
+        label: "UserRow",
+        tag: "Type alias",
+        kind: "typeAlias",
+        cat: "var(--arch-type)",
+        glyph: "T",
+        line: 13,
+        facets: ["exported"],
+        preview: 'Pick<User, "id" | "email" | "name">',
+        summary: 'Pick<User, "id" | "email" | "name">',
+        sig: 'export type UserRow = Pick<User, "id" | "email" | "name">;',
+        promoteWhenTypes: true,
+      },
+    ],
+    schemas: [
+      {
+        id: "createUserSchema",
+        label: "createUserSchema",
+        tag: "Schema",
+        kind: "value",
+        cat: "var(--arch-schema)",
+        glyph: "S",
+        line: 5,
+        facets: ["exported"],
+        preview: "z.object({ email, name })",
+        summary: "z.object({ email, name })",
+        sig: "export const createUserSchema = z.object({ email: z.string().email(), name: z.string().min(1) });",
+      },
+      {
+        id: "MAX_USERS_PER_PAGE",
+        label: "MAX_USERS_PER_PAGE",
+        tag: "Value",
+        kind: "value",
+        cat: "var(--arch-value)",
+        glyph: "v",
+        line: 16,
+        facets: [],
+        preview: "50",
+        summary: "const MAX_USERS_PER_PAGE = 50",
+        sig: "const MAX_USERS_PER_PAGE = 50;",
+      },
+    ],
+    reexports: [],
+    edges: [
+      { from: "mountUsers", to: "usersRouter", kind: "wire", detail: "use /users" },
+      { from: "adminListRoute", to: "ctrlList", kind: "wire", detail: "handler" },
+      { from: "moduleInit", to: "requestLogger", kind: "wire", detail: "use (pathless)" },
+      { from: "usersRouter", to: "routeGetUsers", kind: "wire", detail: "route GET /users", internal: true },
+      { from: "usersRouter", to: "routePostUsers", kind: "wire", detail: "route POST /users", internal: true },
+      { from: "routeGetUsers", to: "ctrlList", kind: "wire", detail: "handler", internal: true },
+      { from: "routePostUsers", to: "requireAdmin", kind: "wire", detail: "middleware", internal: true },
+      { from: "routePostUsers", to: "ctrlCreate", kind: "wire", detail: "handler", internal: true },
+      { from: "ctrlList", to: "repoFindAll", kind: "dispatch", detail: "UserRepository interface" },
+      { from: "ctrlList", to: "normalizePage", kind: "call", detail: "pagination", internal: true },
+      { from: "ctrlCreate", to: "normalizeEmail", kind: "call", detail: "sanitize", internal: true },
+      { from: "ctrlCreate", to: "AppError", kind: "instantiate", count: 2, detail: "2 throw sites (400 / 409)" },
+      { from: "ctrlRemove", to: "repoDelete", kind: "dispatch", detail: "UserRepository interface" },
+      { from: "ctrlCreate", to: "CreateUserInput", kind: "typeRef", detail: "param", typesOnly: true },
+      { from: "UserRow", to: "UserTypeSrv", kind: "typeRef", detail: "Pick<User>", typesOnly: true },
+    ],
+  },
+
+  types: {
+    id: "types",
+    tab: "Types / Schema / Context",
+    fileLabel: "authContracts.ts",
+    repoPath: "src/auth/authContracts.ts",
+    role: "Types",
+    roleColor: "var(--arch-type)",
+    summary: "Declaration-heavy file: compact stacked rows with live promotion on edge-connected declarations.",
+    usedBy: [
+      {
+        file: "components/UserProfileCard.tsx",
+        repoPath: "src/components/UserProfileCard.tsx",
+        role: "Component",
+        roleColor: "var(--arch-component)",
+        nodes: [
+          {
+            id: "upcConsumer",
+            label: "UserProfileCard",
+            tag: "Component",
+            kind: "function",
+            cat: "var(--arch-component)",
+            glyph: "C",
+            line: 23,
+            summary: "useContext(AuthContext)",
+            facets: ["exported", "default"],
+          },
+        ],
+      },
+      {
+        file: "hooks/useAuth.ts",
+        repoPath: "src/hooks/useAuth.ts",
+        role: "Hook",
+        roleColor: "var(--arch-hook)",
+        nodes: [
+          {
+            id: "useAuthConsumer",
+            label: "useAuth",
+            tag: "Hook",
+            kind: "function",
+            cat: "var(--arch-hook)",
+            glyph: "H",
+            line: 9,
+            summary: "useContext(AuthContext)",
+            facets: ["exported"],
+          },
+        ],
+      },
+      {
+        file: "server/authService.ts",
+        repoPath: "src/server/authService.ts",
+        role: "Service",
+        roleColor: "#3fb27f",
+        typesOnly: true,
+        nodes: [
+          {
+            id: "verifySession",
+            label: "verifySession",
+            tag: "Function",
+            kind: "function",
+            cat: "var(--arch-handler)",
+            glyph: "ƒ",
+            line: 19,
+            summary: "(token: SessionToken) → User",
+            facets: ["exported"],
+            typesOnly: true,
+          },
+        ],
+      },
+    ],
+    right: [
+      {
+        file: "types/user.ts",
+        repoPath: "src/types/user.ts",
+        role: "Types",
+        roleColor: "var(--arch-type)",
+        typesOnly: true,
+        nodes: [
+          {
+            id: "UserTypeAuth",
+            label: "User",
+            tag: "Interface",
+            kind: "interface",
+            cat: "var(--arch-type)",
+            glyph: "I",
+            line: 4,
+            summary: "{ id, name, email, role }",
+            facets: ["exported"],
+            typesOnly: true,
+          },
+        ],
+      },
+    ],
+    entry: [],
+    internal: [],
+    moduleInit: [],
+    types: [
+      {
+        id: "AuthState",
+        label: "AuthState",
+        tag: "Interface",
+        kind: "interface",
+        cat: "var(--arch-type)",
+        glyph: "I",
+        line: 4,
+        facets: ["exported"],
+        preview: "{ user: User | null; status: AuthStatus }",
+        summary: "{ user: User | null; status: AuthStatus }",
+        sig: "export interface AuthState {\n  user: User | null;\n  status: \"loading\" | \"authed\" | \"guest\";\n}",
+        promoteWhenTypes: true,
+      },
+      {
+        id: "AuthContextValue",
+        label: "AuthContextValue",
+        tag: "Interface",
+        kind: "interface",
+        cat: "var(--arch-type)",
+        glyph: "I",
+        line: 14,
+        facets: ["exported"],
+        preview: "{ state: AuthState; signOut: () => void }",
+        summary: "{ state: AuthState; signOut: () => void }",
+        sig: "export interface AuthContextValue {\n  state: AuthState;\n  signOut: () => Promise<void>;\n}",
+        promoteWhenTypes: true,
+      },
+      {
+        id: "SessionToken",
+        label: "SessionToken",
+        tag: "Type alias",
+        kind: "typeAlias",
+        cat: "var(--arch-type)",
+        glyph: "T",
+        line: 10,
+        facets: ["exported"],
+        preview: 'string & { readonly __brand: "jwt" }',
+        summary: 'string & { readonly __brand: "jwt" }',
+        sig: 'export type SessionToken = string & { readonly __brand: "jwt" };',
+        promoteWhenTypes: true,
+      },
+      {
+        id: "AuthRole",
+        label: "AuthRole",
+        tag: "Enum",
+        kind: "enum",
+        cat: "var(--arch-type)",
+        glyph: "ε",
+        line: 12,
+        facets: ["exported"],
+        preview: 'Admin | Member | Guest',
+        summary: 'Admin | Member | Guest',
+        sig: 'export enum AuthRole { Admin = "admin", Member = "member", Guest = "guest" }',
+      },
+      {
+        id: "LegacyAuthEnv",
+        label: "LegacyAuthEnv",
+        tag: "Interface",
+        kind: "interface",
+        cat: "var(--arch-type)",
+        glyph: "I",
+        line: 26,
+        facets: ["ambient"],
+        ambient: true,
+        preview: "declare interface { AUTH_ISSUER: string }",
+        summary: "ambient declaration (dashed border)",
+        sig: "declare interface LegacyAuthEnv {\n  AUTH_ISSUER: string;\n}",
+      },
+    ],
+    schemas: [
+      {
+        id: "AuthContext",
+        label: "AuthContext",
+        tag: "Context",
+        kind: "value",
+        cat: "var(--arch-context)",
+        glyph: "◈",
+        line: 22,
+        facets: ["exported"],
+        alwaysPromote: true,
+        promoteReason: "connected by wire edge",
+        summary: "createContext<AuthContextValue | null>",
+        sig: "export const AuthContext = createContext<AuthContextValue | null>(null);",
+        jsdoc: "Promoted from compact row to full 3-band card because UserProfileCard and useAuth connect via wire (useContext).",
+      },
+      {
+        id: "loginSchema",
+        label: "loginSchema",
+        tag: "Schema",
+        kind: "value",
+        cat: "var(--arch-schema)",
+        glyph: "S",
+        line: 29,
+        facets: ["exported"],
+        preview: "z.object({ email, password })",
+        summary: "z.object({ email, password })",
+        sig: "export const loginSchema = z.object({ email: z.string().email(), password: z.string().min(8) });",
+      },
+      {
+        id: "registerSchema",
+        label: "registerSchema",
+        tag: "Schema",
+        kind: "value",
+        cat: "var(--arch-schema)",
+        glyph: "S",
+        line: 35,
+        facets: ["exported"],
+        preview: "z.object({ email, name, password })",
+        summary: "z.object({ email, name, password })",
+        sig: "export const registerSchema = z.object({ email: z.string().email(), name: z.string(), password: z.string().min(8) });",
+      },
+      {
+        id: "SESSION_TTL_MS",
+        label: "SESSION_TTL_MS",
+        tag: "Value",
+        kind: "value",
+        cat: "var(--arch-value)",
+        glyph: "v",
+        line: 41,
+        facets: ["exported"],
+        preview: "86_400_000 (24h)",
+        summary: "86_400_000",
+        sig: "export const SESSION_TTL_MS = 86_400_000;",
+      },
+    ],
+    reexports: [],
+    edges: [
+      { from: "upcConsumer", to: "AuthContext", kind: "wire", detail: "useContext" },
+      { from: "useAuthConsumer", to: "AuthContext", kind: "wire", detail: "useContext" },
+      { from: "AuthContext", to: "AuthContextValue", kind: "typeRef", detail: "generic arg", typesOnly: true },
+      { from: "AuthState", to: "UserTypeAuth", kind: "typeRef", detail: "field: user", typesOnly: true },
+      { from: "verifySession", to: "SessionToken", kind: "typeRef", detail: "param: token", typesOnly: true },
+    ],
+  },
+
+  barrel: {
+    id: "barrel",
+    tab: "Pure barrel",
+    fileLabel: "components/index.ts",
+    repoPath: "src/components/index.ts",
+    role: "Barrel",
+    roleColor: "var(--arch-barrel)",
+    summary: "Pure re-export barrel: no <module> node, Re-exports compartment only.",
+    usedBy: [],
+    right: [],
+    entry: [],
+    internal: [],
+    moduleInit: [],
+    types: [],
+    schemas: [],
+    reexports: [
+      { id: "re_Button", name: "Button", from: "./Button", target: "src/components/Button.tsx", reKind: "value", line: 1 },
+      { id: "re_Card", name: "Card", from: "./Card", target: "src/components/Card.tsx", reKind: "value", line: 2 },
+      { id: "re_Avatar", name: "Avatar", from: "./Avatar", target: "src/components/Avatar.tsx", reKind: "value", line: 3 },
+      { id: "re_Dialog", name: "Dialog", from: "./Dialog (default)", target: "src/components/Dialog.tsx", reKind: "default alias", line: 4 },
+      { id: "re_CardProps", name: "CardProps", from: "./Card", target: "src/components/Card.tsx", reKind: "type", typeOnly: true, line: 6 },
+      { id: "re_ButtonVariant", name: "ButtonVariant", from: "./Button", target: "src/components/Button.tsx", reKind: "type", typeOnly: true, line: 7 },
+      { id: "re_AvatarSize", name: "AvatarSize", from: "./Avatar", target: "src/components/Avatar.tsx", reKind: "type", typeOnly: true, line: 8 },
+      { id: "re_icons", name: "*", from: "./icons", target: "src/components/icons/index.ts", reKind: "wildcard", line: 10 },
+    ],
+    edges: [],
+  },
+};
+
+// ==================== STATE (URL search params + hash fallback for file://) ====================
+function readParam(name, fallback) {
+  try {
+    const sp = new URLSearchParams(window.location.search);
+    if (sp.has(name)) return sp.get(name);
+    if (window.location.hash.length > 1) {
+      const hp = new URLSearchParams(window.location.hash.slice(1));
+      if (hp.has(name)) return hp.get(name);
+    }
+  } catch {}
+  return fallback;
+}
+
+const state = {
+  variant: ["A", "B", "C"].includes(readParam("variant", "A")) ? readParam("variant", "A") : "A",
+  file: FIXTURES[readParam("file", "react")] ? readParam("file", "react") : "react",
+  hooksOpen: readParam("hooks", "expanded") !== "collapsed",
+  showTypes: readParam("types", "0") === "1",
+  internalOpen: readParam("internal", "open") !== "closed",
+  theme: readParam("theme", "dark") === "light" ? "light" : "dark",
+  selectedId: null,
+};
+
+function syncUrl() {
+  const params = new URLSearchParams();
+  params.set("variant", state.variant);
+  params.set("file", state.file);
+  params.set("hooks", state.hooksOpen ? "expanded" : "collapsed");
+  params.set("types", state.showTypes ? "1" : "0");
+  params.set("internal", state.internalOpen ? "open" : "closed");
+  params.set("theme", state.theme);
+  const qs = params.toString();
+  try {
+    window.history.replaceState(null, "", `?${qs}`);
+  } catch {
+    try { window.location.hash = qs; } catch {}
+  }
+}
+
+// ==================== HELPERS ====================
+function esc(s) {
+  return String(s ?? "")
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;");
+}
+
+function getAllItems(fx) {
+  const map = new Map();
+  const add = (n, extra = {}) => { if (n && n.id) map.set(n.id, { ...n, ...extra }); };
+  fx.usedBy.forEach((g) => g.nodes.forEach((n) => add(n, { filePath: g.repoPath, group: g.file, side: "Used by" })));
+  fx.right.forEach((g) => g.nodes.forEach((n) => add(n, { filePath: g.repoPath, group: g.file, side: "Callee / Dep" })));
+  fx.entry.forEach((n) => {
+    add(n, { filePath: fx.repoPath, side: "Entry & Public API" });
+    (n.children || []).forEach((c) => add(c, { filePath: fx.repoPath, side: `Nested in ${n.label}` }));
+  });
+  fx.internal.forEach((n) => add(n, { filePath: fx.repoPath, side: "Internal" }));
+  fx.moduleInit.forEach((n) => add(n, { filePath: fx.repoPath, side: "Module init" }));
+  fx.types.forEach((n) => add(n, { filePath: fx.repoPath, side: "Types & Contracts" }));
+  fx.schemas.forEach((n) => add(n, { filePath: fx.repoPath, side: "Schemas, Contexts & Config" }));
+  fx.reexports.forEach((r) => add({
+    id: r.id,
+    label: r.typeOnly ? `type ${r.name}` : r.name,
+    tag: r.typeOnly ? "Type re-export" : r.reKind === "wildcard" ? "Wildcard re-export" : "Re-export",
+    kind: r.reKind,
+    cat: r.typeOnly ? "var(--arch-type)" : "var(--arch-barrel)",
+    line: r.line,
+    facets: r.typeOnly ? ["exported", "type-only"] : ["exported"],
+    sig: r.reKind === "wildcard"
+      ? `export * from "${r.from}";`
+      : r.typeOnly
+        ? `export type { ${r.name} } from "${r.from}";`
+        : r.reKind === "default alias"
+          ? `export { default as ${r.name} } from "${r.from.replace(" (default)", "")}";`
+          : `export { ${r.name} } from "${r.from}";`,
+    targetFile: r.target,
+    filePath: fx.repoPath,
+    side: "Re-exports",
+    traceable: false,
+  }));
+  return map;
+}
+
+function isPromoted(item, fx) {
+  if (item.alwaysPromote) return true;
+  if (item.promoteWhenTypes && state.showTypes) {
+    return fx.edges.some((e) => e.typesOnly && (e.from === item.id || e.to === item.id));
+  }
+  return false;
+}
+
+function visibleEdges(fx) {
+  return fx.edges.filter((e) => {
+    if (e.typesOnly && !state.showTypes) return false;
+    if (!state.internalOpen) {
+      const internalIds = new Set(fx.internal.map((n) => n.id));
+      if (internalIds.has(e.from) || internalIds.has(e.to)) return false;
+    }
+    return true;
+  });
+}
+
+function renderChips(node, max = 3) {
+  const list = [];
+  if (node.facets?.includes("default")) list.push({ cls: "default", text: "default" });
+  if (node.facets?.includes("export") || node.facets?.includes("exported")) {
+    if (!node.facets?.includes("default")) list.push({ cls: "export", text: "export" });
+    else list.push({ cls: "export", text: "export" });
+  }
+  if (node.facets?.includes("async")) list.push({ cls: "async", text: "async" });
+  if (node.overloads && node.overloads >= 2) list.push({ cls: "overload", text: `${node.overloads} overloads` });
+  if (node.promoteReason) list.push({ cls: "promoted-tag", text: "edge" });
+  if (list.length === 0) return "";
+  const shown = list.slice(0, max);
+  const extra = list.length - shown.length;
+  return `<span class="card-chips">${shown.map((c) => `<span class="chip ${c.cls}">${esc(c.text)}</span>`).join("")}${extra > 0 ? `<span class="chip overflow">+${extra}</span>` : ""}</span>`;
+}
+
+function renderCard(node, opts = {}) {
+  const cls = [
+    "node-card",
+    opts.nested ? "nested-child" : "",
+    opts.neighbour ? "neighbour" : "",
+    node.ambient ? "ambient" : "",
+    opts.promoted ? "promoted" : "",
+    state.selectedId === node.id ? "selected" : "",
+  ].filter(Boolean).join(" ");
+
+  const tagHtml = node.heuristic
+    ? `<span class="id-tag" title="Archetype inferred heuristically">${esc(node.tag)} <span class="heuristic-ring"></span></span>`
+    : `<span class="id-tag">${esc(node.tag)}</span>`;
+
+  return `
+    <div class="${cls}" style="--cat:${node.cat}" data-node-id="${esc(node.id)}" data-select-id="${esc(node.id)}" title="${esc(node.sig || node.label)}">
+      <span class="anchor in"></span>
+      <div class="card-b1">
+        <span class="glyph">${esc(node.glyph || "·")}</span>
+        ${node.entry ? '<span class="entry-mark" title="Entry point">▶</span>' : ""}
+        <span class="card-label">${esc(node.label)}</span>
+        ${renderChips(node)}
+      </div>
+      <div class="card-b2">
+        ${tagHtml}
+        ${opts.promoted ? '<span class="chip promoted-tag">promoted</span>' : ""}
+        <span class="line-loc">:${node.line}</span>
+      </div>
+      ${node.summary ? `<div class="card-b3">${esc(node.summary)}</div>` : ""}
+      <span class="anchor out"></span>
+    </div>`;
+}
+
+function renderContainer(node) {
+  const hs = node.hooksStrip;
+  const hooksHtml = hs ? `
+    <div class="hooks-strip">
+      <button type="button" class="hooks-strip-head" data-toggle-hooks="1">
+        <span>${state.hooksOpen ? "▾" : "▸"}</span>
+        <span class="hooks-strip-title">Hooks &amp; state</span>
+        <span class="hooks-strip-counts">${esc(hs.counts)}</span>
+      </button>
+      ${state.hooksOpen ? `
+        <div class="hooks-strip-rows">
+          ${hs.rows.map((r) => `
+            <div class="hook-row ${r.custom ? "custom" : ""}">
+              <span class="hook-kind">${esc(r.kind)}</span>
+              <span class="hook-name">${esc(r.name)}</span>
+              <span class="hook-detail">${esc(r.detail)}</span>
+            </div>`).join("")}
+        </div>` : ""}
+    </div>` : "";
+
+  const childrenHtml = (node.children || []).map((c) => renderCard(c, { nested: true })).join("");
+
+  return `
+    <div class="container-card ${state.selectedId === node.id ? "selected" : ""}" style="--cat:${node.cat}" data-node-id="${esc(node.id)}" data-select-id="${esc(node.id)}">
+      <span class="anchor in"></span>
+      <div class="container-card-head">
+        <div class="card-b1">
+          <span class="glyph">${esc(node.glyph || "C")}</span>
+          ${node.entry ? '<span class="entry-mark">▶</span>' : ""}
+          <span class="card-label">${esc(node.label)}</span>
+          ${renderChips(node)}
+        </div>
+        <div class="card-b2">
+          <span class="id-tag">${esc(node.tag)}</span>
+          <span class="line-loc">:${node.line}</span>
+        </div>
+        ${node.summary ? `<div class="card-b3">${esc(node.summary)}</div>` : ""}
+      </div>
+      ${hooksHtml}
+      <div class="container-children">${childrenHtml}</div>
+      <span class="anchor out"></span>
+    </div>`;
+}
+
+function renderEntryNode(node) {
+  return node.children && node.children.length ? renderContainer(node) : renderCard(node);
+}
+
+function renderCompactRow(item) {
+  return `
+    <button type="button" class="compact-row ${item.ambient ? "ambient" : ""} ${state.selectedId === item.id ? "selected" : ""}"
+      data-node-id="${esc(item.id)}" data-select-id="${esc(item.id)}" style="--cat:${item.cat}">
+      <span class="glyph">${esc(item.glyph || "·")}</span>
+      <span class="compact-name">${esc(item.label)}</span>
+      <span class="compact-preview">${esc(item.preview || "")}</span>
+      <span class="compact-meta">
+        ${item.ambient ? '<span class="chip type-only">declare</span>' : ""}
+        <span class="chip">${esc(item.tag)}</span>
+        <span class="line-loc">:${item.line}</span>
+      </span>
+    </button>`;
+}
+
+function renderDeclCompartment(title, items, fx, extraClass = "") {
+  if (!items.length) return "";
+  const promoted = items.filter((it) => isPromoted(it, fx));
+  const compact = items.filter((it) => !isPromoted(it, fx));
+  const note = promoted.length ? `${promoted.length} promoted (connected by edge)` : "";
+  return `
+    <section class="compartment ${extraClass}">
+      <div class="compartment-head">
+        <span>${esc(title)}</span>
+        <span class="comp-count">${items.length}</span>
+        ${note ? `<span class="comp-note">${esc(note)}</span>` : ""}
+      </div>
+      <div class="comp-stack">
+        ${promoted.map((it) => renderCard(it, { promoted: true })).join("")}
+        ${compact.length ? `<div class="compact-list">${compact.map(renderCompactRow).join("")}</div>` : ""}
+      </div>
+    </section>`;
+}
+
+function renderReexportCompartment(items) {
+  if (!items.length) return "";
+  return `
+    <section class="compartment">
+      <div class="compartment-head">
+        <span>Re-exports</span>
+        <span class="comp-count">${items.length}</span>
+        <span class="comp-note">click row to inspect source</span>
+      </div>
+      <div class="compact-list">
+        ${items.map((r) => `
+          <button type="button" class="compact-row ${state.selectedId === r.id ? "selected" : ""}"
+            data-select-id="${esc(r.id)}" style="--cat:${r.typeOnly ? "var(--arch-type)" : "var(--arch-barrel)"}">
+            <span class="glyph">${r.typeOnly ? "T" : r.reKind === "wildcard" ? "*" : "→"}</span>
+            ${r.typeOnly ? '<span class="chip type-only">type</span>' : ""}
+            <span class="compact-name">${esc(r.name)}</span>
+            <span class="compact-src">← ${esc(r.from)}</span>
+            <span class="compact-meta">
+              ${r.reKind === "wildcard" ? '<span class="chip">wildcard</span>' : ""}
+              ${r.reKind === "default alias" ? '<span class="chip default">default</span>' : ""}
+              <span class="line-loc">:${r.line}</span>
+            </span>
+          </button>`).join("")}
+      </div>
+    </section>`;
+}
+
+function renderSideColumn(groups, heading, extraNote) {
+  const visible = groups.filter((g) => !g.typesOnly || state.showTypes);
+  if (!visible.length && !extraNote) return `<div class="col-stack"><div class="col-heading">${esc(heading)}</div></div>`;
+  return `
+    <div class="col-stack">
+      <div class="col-heading">${esc(heading)}</div>
+      ${visible.map((g) => `
+        <div class="group-box">
+          <div class="group-head">
+            <span class="group-file" title="${esc(g.repoPath)}">${esc(g.file)}</span>
+            <span class="role-badge" style="--rc:${g.roleColor}">${esc(g.role)}</span>
+          </div>
+          <div class="comp-stack">${g.nodes.map((n) => renderCard(n, { neighbour: true })).join("")}</div>
+        </div>`).join("")}
+      ${extraNote || ""}
+    </div>`;
+}
+
+function renderCentreHeader(fx) {
+  return `
+    <div class="group-head">
+      <span class="group-file" title="${esc(fx.repoPath)}">${esc(fx.fileLabel)} <span class="group-this">(this file)</span></span>
+      ${fx.directive ? `<span class="chip directive">${esc(fx.directive)}</span>` : ""}
+      <span class="role-badge" style="--rc:${fx.roleColor}">${esc(fx.role)}</span>
+    </div>`;
+}
+
+function renderInternalCompartment(fx) {
+  if (!fx.internal.length) return "";
+  return `
+    <section class="compartment ${state.internalOpen ? "" : "collapsed"}">
+      <button type="button" class="compartment-head collapsible" data-toggle-internal="1">
+        <span>${state.internalOpen ? "▾" : "▸"}</span>
+        <span>Internal</span>
+        <span class="comp-count">${fx.internal.length}</span>
+      </button>
+      ${state.internalOpen ? `<div class="comp-stack">${fx.internal.map((n) => renderCard(n)).join("")}</div>` : ""}
+    </section>`;
+}
+
+function renderBarrelNote() {
+  return `
+    <div class="info-banner">
+      <strong>Pure barrel (no &lt;module&gt; node)</strong><br />
+      Structural edges bypass barrels to the defining file (<code>./Button</code>, <code>./Card</code>, …) per ADR 0001/0005.
+      <strong>Explorer</strong> still counts literal barrel imports in <code>reached()</code> so this file is not falsely dimmed.
+    </div>`;
+}
+
+// ==================== VARIANT A: Layered 3-Column Graph Canvas ====================
+function renderVariantA(fx) {
+  if (fx.id === "barrel") {
+    return `
+      <div class="layout-a barrel-mode">
+        ${renderSideColumn([], "Used by", renderBarrelNote())}
+        <div class="group-box centre">
+          ${renderCentreHeader(fx)}
+          ${renderReexportCompartment(fx.reexports)}
+        </div>
+      </div>`;
+  }
+  return `
+    <div class="layout-a">
+      ${renderSideColumn(fx.usedBy, "Used by")}
+      <div class="group-box centre">
+        ${renderCentreHeader(fx)}
+        ${fx.entry.length ? `
+          <section class="compartment">
+            <div class="compartment-head"><span>Entry &amp; Public API</span><span class="comp-count">${fx.entry.length}</span></div>
+            <div class="comp-stack">${fx.entry.map(renderEntryNode).join("")}</div>
+          </section>` : ""}
+        ${renderInternalCompartment(fx)}
+        ${fx.moduleInit.length ? `
+          <section class="compartment">
+            <div class="compartment-head"><span>Module init</span><span class="comp-count">${fx.moduleInit.length}</span></div>
+            <div class="comp-stack">${fx.moduleInit.map((n) => renderCard(n)).join("")}</div>
+          </section>` : ""}
+        ${renderDeclCompartment("Types & Contracts", fx.types, fx)}
+        ${renderDeclCompartment("Schemas, Contexts & Config", fx.schemas, fx)}
+        ${renderReexportCompartment(fx.reexports)}
+      </div>
+      ${renderSideColumn(fx.right, "Callees & Dependencies")}
+    </div>`;
+}
+
+// ==================== VARIANT B: Split Flow Canvas + Declaration Rail ====================
+function renderVariantB(fx) {
+  if (fx.id === "barrel") {
+    return `
+      <div class="layout-b barrel-mode">
+        <div class="group-box centre">
+          ${renderCentreHeader(fx)}
+          ${renderReexportCompartment(fx.reexports)}
+        </div>
+        <aside class="rail-box">
+          <div class="rail-tag"><span>Barrel Semantics</span></div>
+          ${renderBarrelNote()}
+        </aside>
+      </div>`;
+  }
+
+  const execCount = fx.entry.length + fx.internal.length + fx.moduleInit.length;
+  const allDecls = [...fx.types, ...fx.schemas];
+  const promotedDecls = allDecls.filter((d) => isPromoted(d, fx));
+  const compactTypes = fx.types.filter((d) => !isPromoted(d, fx));
+  const compactSchemas = fx.schemas.filter((d) => !isPromoted(d, fx));
+  const hasRail = compactTypes.length > 0 || compactSchemas.length > 0;
+
+  return `
+    <div class="layout-b ${hasRail ? "" : "no-rail"}">
+      ${renderSideColumn(fx.usedBy, "Used by")}
+      <div class="group-box centre">
+        ${renderCentreHeader(fx)}
+        ${execCount === 0 && promotedDecls.length === 0 ? `<div class="info-banner">No executable entry points or edge-promoted declarations in this file.</div>` : ""}
+        ${fx.entry.length ? `
+          <section class="compartment">
+            <div class="compartment-head"><span>Entry &amp; Public API</span><span class="comp-count">${fx.entry.length}</span></div>
+            <div class="comp-stack">${fx.entry.map(renderEntryNode).join("")}</div>
+          </section>` : ""}
+        ${renderInternalCompartment(fx)}
+        ${fx.moduleInit.length ? `
+          <section class="compartment">
+            <div class="compartment-head"><span>Module init</span><span class="comp-count">${fx.moduleInit.length}</span></div>
+            <div class="comp-stack">${fx.moduleInit.map((n) => renderCard(n)).join("")}</div>
+          </section>` : ""}
+        ${promotedDecls.length ? `
+          <section class="compartment">
+            <div class="compartment-head">
+              <span>Promoted Declarations</span>
+              <span class="comp-count">${promotedDecls.length}</span>
+              <span class="comp-note">pulled from rail by active edge</span>
+            </div>
+            <div class="comp-stack">${promotedDecls.map((d) => renderCard(d, { promoted: true })).join("")}</div>
+          </section>` : ""}
+      </div>
+      ${hasRail ? `
+        <aside class="rail-box">
+          <div class="rail-tag"><span>Static Declarations Rail</span><span class="comp-count">${compactTypes.length + compactSchemas.length}</span></div>
+          ${compactTypes.length ? `
+            <div>
+              <div class="col-heading">Types &amp; Contracts</div>
+              <div class="compact-list">${compactTypes.map(renderCompactRow).join("")}</div>
+            </div>` : ""}
+          ${compactSchemas.length ? `
+            <div>
+              <div class="col-heading">Schemas, Contexts &amp; Config</div>
+              <div class="compact-list">${compactSchemas.map(renderCompactRow).join("")}</div>
+            </div>` : ""}
+        </aside>` : ""}
+      ${renderSideColumn(fx.right, "Callees & Dependencies")}
+    </div>`;
+}
+
+// ==================== VARIANT C: Compact Ledger Outline ====================
+function renderLedgerSide(groups, emptyNote) {
+  const visible = groups.filter((g) => !g.typesOnly || state.showTypes);
+  if (!visible.length) return emptyNote || `<span class="details-muted" style="font-size:11px;color:var(--muted)">None</span>`;
+  return visible.map((g) => `
+    <div style="font-size:10px;color:var(--muted);margin-top:4px;font-weight:600" title="${esc(g.repoPath)}">${esc(g.file)}</div>
+    ${g.nodes.map((n) => `
+      <div class="ledger-chip-card ${state.selectedId === n.id ? "selected" : ""}" style="--cat:${n.cat}" data-node-id="${esc(n.id)}" data-select-id="${esc(n.id)}">
+        <div class="ledger-chip-top">
+          ${n.entry ? '<span class="entry-mark">▶</span>' : ""}
+          <span class="glyph" style="width:14px;height:14px;font-size:9px">${esc(n.glyph || "·")}</span>
+          <span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${esc(n.label)}</span>
+          <span class="line-loc">:${n.line}</span>
+        </div>
+        <div class="ledger-chip-sub">${esc(n.tag)}${n.summary ? ` · ${esc(n.summary)}` : ""}</div>
+      </div>`).join("")}`).join("");
+}
+
+function renderLedgerRow(node, isChild = false, promoted = false) {
+  return `
+    <div class="ledger-row ${isChild ? "child" : ""} ${node.ambient ? "ambient" : ""} ${state.selectedId === node.id ? "selected" : ""}"
+      style="--cat:${node.cat}" data-node-id="${esc(node.id)}" data-select-id="${esc(node.id)}">
+      <div class="ledger-row-main">
+        <span class="glyph" style="width:15px;height:15px;font-size:9.5px">${esc(node.glyph || "·")}</span>
+        ${node.entry ? '<span class="entry-mark">▶</span>' : ""}
+        <span class="ledger-row-name">${esc(node.label)}</span>
+        <span class="chip" style="color:${node.cat};border-color:color-mix(in srgb, ${node.cat} 38%, transparent)">
+          ${esc(node.tag)}${node.heuristic ? ' <span class="heuristic-ring"></span>' : ""}
+        </span>
+        ${promoted ? '<span class="chip promoted-tag">promoted</span>' : ""}
+        <span class="ledger-row-summary">${esc(node.summary || node.preview || "")}</span>
+      </div>
+      ${renderChips(node, 2)}
+      <span class="line-loc">:${node.line}</span>
+    </div>`;
+}
+
+function renderVariantC(fx) {
+  const bands = [];
+  if (fx.entry.length) {
+    bands.push(`
+      <div class="ledger-band">
+        <div class="compartment-head"><span>Entry &amp; Public API</span><span class="comp-count">${fx.entry.length}</span></div>
+        ${fx.entry.map((n) => {
+          const hs = n.hooksStrip ? `
+            <div class="hooks-strip" style="margin:2px 0 6px 18px">
+              <button type="button" class="hooks-strip-head" data-toggle-hooks="1">
+                <span>${state.hooksOpen ? "▾" : "▸"}</span>
+                <span class="hooks-strip-title">Hooks &amp; state</span>
+                <span class="hooks-strip-counts">${esc(n.hooksStrip.counts)}</span>
+              </button>
+              ${state.hooksOpen ? `<div class="hooks-strip-rows">${n.hooksStrip.rows.map((r) => `
+                <div class="hook-row ${r.custom ? "custom" : ""}">
+                  <span class="hook-kind">${esc(r.kind)}</span>
+                  <span class="hook-name">${esc(r.name)}</span>
+                  <span class="hook-detail">${esc(r.detail)}</span>
+                </div>`).join("")}</div>` : ""}
+            </div>` : "";
+          return renderLedgerRow(n) + hs + (n.children || []).map((c) => renderLedgerRow(c, true)).join("");
+        }).join("")}
+      </div>`);
+  }
+  if (fx.internal.length) {
+    bands.push(`
+      <div class="ledger-band">
+        <button type="button" class="compartment-head collapsible" data-toggle-internal="1">
+          <span>${state.internalOpen ? "▾" : "▸"}</span>
+          <span>Internal</span>
+          <span class="comp-count">${fx.internal.length}</span>
+        </button>
+        ${state.internalOpen ? fx.internal.map((n) => renderLedgerRow(n)).join("") : ""}
+      </div>`);
+  }
+  if (fx.moduleInit.length) {
+    bands.push(`
+      <div class="ledger-band">
+        <div class="compartment-head"><span>Module init</span><span class="comp-count">${fx.moduleInit.length}</span></div>
+        ${fx.moduleInit.map((n) => renderLedgerRow(n)).join("")}
+      </div>`);
+  }
+  if (fx.types.length) {
+    bands.push(`
+      <div class="ledger-band">
+        <div class="compartment-head"><span>Types &amp; Contracts</span><span class="comp-count">${fx.types.length}</span></div>
+        ${fx.types.map((n) => renderLedgerRow(n, false, isPromoted(n, fx))).join("")}
+      </div>`);
+  }
+  if (fx.schemas.length) {
+    bands.push(`
+      <div class="ledger-band">
+        <div class="compartment-head"><span>Schemas, Contexts &amp; Config</span><span class="comp-count">${fx.schemas.length}</span></div>
+        ${fx.schemas.map((n) => renderLedgerRow(n, false, isPromoted(n, fx))).join("")}
+      </div>`);
+  }
+  if (fx.reexports.length) {
+    bands.push(`<div class="ledger-band">${renderReexportCompartment(fx.reexports)}</div>`);
+  }
+
+  return `
+    <div class="layout-c">
+      <div class="ledger-header">
+        <span class="group-file">${esc(fx.fileLabel)} <span class="group-this">(this file)</span></span>
+        ${fx.directive ? `<span class="chip directive">${esc(fx.directive)}</span>` : ""}
+        <span class="role-badge" style="--rc:${fx.roleColor}">${esc(fx.role)}</span>
+        <span style="margin-left:auto;font-size:11px;color:var(--muted)">${esc(fx.repoPath)}</span>
+      </div>
+      <div class="ledger-grid">
+        <div class="ledger-col-head">Used by</div>
+        <div class="ledger-col-head">Compartments (compact ledger)</div>
+        <div class="ledger-col-head">Callees &amp; Deps</div>
+        <div class="ledger-side left">${renderLedgerSide(fx.usedBy, fx.id === "barrel" ? renderBarrelNote() : "")}</div>
+        <div class="ledger-centre">${bands.join("")}</div>
+        <div class="ledger-side right">${renderLedgerSide(fx.right)}</div>
+      </div>
+    </div>`;
+}
+
+// ==================== EDGE DRAWING (SVG cubic Bezier curves) ====================
+const EDGE_STYLE = {
+  call:        { color: "var(--edge-call)",        dash: "",      width: 1.8, marker: "arr-call" },
+  render:      { color: "var(--edge-render)",      dash: "",      width: 1.8, marker: "arr-render" },
+  instantiate: { color: "var(--edge-instantiate)", dash: "",      width: 1.8, marker: "arr-inst" },
+  dispatch:    { color: "var(--edge-dispatch)",    dash: "6 3",   width: 1.7, marker: "arr-disp" },
+  wire:        { color: "var(--edge-wire)",        dash: "2.5 3", width: 1.7, marker: "arr-wire", startDot: true },
+  typeRef:     { color: "var(--edge-type)",        dash: "4 4",   width: 1.25, marker: "arr-type", opacity: 0.72 },
+};
+
+function drawEdges(fx) {
+  const svg = document.getElementById("edge-svg");
+  const wrap = document.getElementById("stage-wrap");
+  const wrapRect = wrap.getBoundingClientRect();
+  svg.setAttribute("width", Math.ceil(wrap.scrollWidth));
+  svg.setAttribute("height", Math.ceil(wrap.scrollHeight));
+  svg.setAttribute("viewBox", `0 0 ${Math.ceil(wrap.scrollWidth)} ${Math.ceil(wrap.scrollHeight)}`);
+
+  const defs = `
+    <defs>
+      <marker id="arr-call" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="6.5" markerHeight="6.5" orient="auto">
+        <path d="M0,1.5 L9,5 L0,8.5 z" fill="var(--edge-call)"/>
+      </marker>
+      <marker id="arr-render" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="6.5" markerHeight="6.5" orient="auto">
+        <path d="M0,1.5 L9,5 L0,8.5 z" fill="var(--edge-render)"/>
+      </marker>
+      <marker id="arr-inst" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="6.5" markerHeight="6.5" orient="auto">
+        <path d="M0,1.5 L9,5 L0,8.5 z" fill="var(--edge-instantiate)"/>
+      </marker>
+      <marker id="arr-disp" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="6.5" markerHeight="6.5" orient="auto">
+        <path d="M1,1.8 L8.5,5 L1,8.2" fill="none" stroke="var(--edge-dispatch)" stroke-width="1.6"/>
+      </marker>
+      <marker id="arr-wire" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="6.5" markerHeight="6.5" orient="auto">
+        <path d="M1,2 L8.5,5 L1,8" fill="none" stroke="var(--edge-wire)" stroke-width="1.6"/>
+      </marker>
+      <marker id="arr-type" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="6" markerHeight="6" orient="auto">
+        <path d="M1,1.5 L8.5,5 L1,8.5 z" fill="var(--bg)" stroke="var(--edge-type)" stroke-width="1.4"/>
+      </marker>
+    </defs>`;
+
+  const parts = [];
+  const edges = visibleEdges(fx);
+
+  edges.forEach((e, idx) => {
+    const aEl = wrap.querySelector(`[data-node-id="${CSS.escape(e.from)}"]`);
+    const bEl = wrap.querySelector(`[data-node-id="${CSS.escape(e.to)}"]`);
+    if (!aEl || !bEl) return;
+    const ra = aEl.getBoundingClientRect();
+    const rb = bEl.getBoundingClientRect();
+
+    const style = EDGE_STYLE[e.kind] || EDGE_STYLE.call;
+    const axCenter = ra.left + ra.width / 2 - wrapRect.left;
+    const bxCenter = rb.left + rb.width / 2 - wrapRect.left;
+    const aRight = ra.right - wrapRect.left;
+    const aLeft = ra.left - wrapRect.left;
+    const bLeft = rb.left - wrapRect.left;
+    const bRight = rb.right - wrapRect.left;
+    const ay = ra.top + Math.min(ra.height * 0.5, 28) - wrapRect.top;
+    const by = rb.top + Math.min(rb.height * 0.5, 28) - wrapRect.top;
+
+    let d, lx, ly, sx, sy;
+    const sameColumn = Math.abs(axCenter - bxCenter) < 90;
+
+    if (sameColumn) {
+      // Neat local gutter loop along the right edge for intra-file edges
+      const xEdge = Math.max(aRight, bRight);
+      const bulge = e.typesOnly ? 32 : 22 + (idx % 3) * 8;
+      sx = aRight; sy = ay;
+      d = `M ${aRight} ${ay} C ${xEdge + bulge} ${ay}, ${xEdge + bulge} ${by}, ${bRight + 2} ${by}`;
+      lx = xEdge + bulge * 0.72;
+      ly = (ay + by) / 2;
+    } else if (axCenter < bxCenter) {
+      sx = aRight; sy = ay;
+      const dx = Math.max(36, Math.abs(bLeft - aRight) * 0.48);
+      d = `M ${aRight} ${ay} C ${aRight + dx} ${ay}, ${bLeft - dx} ${by}, ${bLeft - 2} ${by}`;
+      lx = (aRight + bLeft) / 2;
+      ly = (ay + by) / 2;
+    } else {
+      sx = aLeft; sy = ay;
+      const dx = Math.max(36, Math.abs(aLeft - bRight) * 0.48);
+      d = `M ${aLeft} ${ay} C ${aLeft - dx} ${ay}, ${bRight + dx} ${by}, ${bRight + 2} ${by}`;
+      lx = (aLeft + bRight) / 2;
+      ly = (ay + by) / 2;
+    }
+
+    const op = style.opacity ?? 0.92;
+    const dashAttr = style.dash ? `stroke-dasharray="${style.dash}"` : "";
+    const meta = esc(JSON.stringify({ from: e.from, to: e.to, kind: e.kind, detail: e.detail || "", count: e.count || 1, awaited: !!e.awaited }));
+
+    parts.push(`<path d="${d}" fill="none" stroke="${style.color}" stroke-width="${style.width}" ${dashAttr} opacity="${op}" marker-end="url(#${style.marker})"/>`);
+    if (style.startDot) {
+      parts.push(`<circle cx="${sx}" cy="${sy}" r="2.7" fill="var(--panel)" stroke="${style.color}" stroke-width="1.5" opacity="${op}"/>`);
+    }
+    // Invisible fat hit target for tooltip
+    parts.push(`<path class="edge-hit" d="${d}" fill="none" stroke="transparent" stroke-width="11" data-edge='${meta}'/>`);
+
+    // Multiplicity badge ×N (ADR 0005: File view shows ×N when N >= 2; NO step numbers!)
+    if (e.count && e.count >= 2) {
+      parts.push(`
+        <g transform="translate(${lx}, ${ly})">
+          <rect x="-12" y="-9" width="24" height="17" rx="8.5" fill="var(--panel)" stroke="${style.color}" stroke-width="1.3"/>
+          <text x="0" y="3.2" text-anchor="middle" font-size="10" font-weight="700" fill="${style.color}" font-family="ui-monospace, Consolas, monospace">×${e.count}</text>
+        </g>`);
+    }
+  });
+
+  svg.innerHTML = defs + parts.join("");
+}
+
+// ==================== DETAILS PANEL (ADR 0003) ====================
+function renderDetails(fx) {
+  const panel = document.getElementById("details-panel");
+  const items = getAllItems(fx);
+  const item = state.selectedId ? items.get(state.selectedId) : null;
+
+  if (!item) {
+    panel.innerHTML = `
+      <div>
+        <h3>Details Panel</h3>
+        <div class="details-kind">${esc(fx.role)} file</div>
+        <div class="details-title">${esc(fx.fileLabel)}</div>
+        <div class="details-loc">${esc(fx.repoPath)}</div>
+      </div>
+      <div class="details-sig">${esc(fx.summary)}</div>
+      <div class="details-empty">
+        Click any node card, nested effect/handler, compact row, or re-export to inspect full ADR 0003 details
+        (<code>Archetype · node kind</code>, all facets, signature, <code>Events</code>, and <code>Called by / Calls</code>).<br /><br />
+        Hover any edge line to read its <code>detail</code> metadata (tooltip-only by default per ADR 0005).
+      </div>`;
+    return;
+  }
+
+  const incoming = fx.edges.filter((e) => e.to === item.id && (!e.typesOnly || state.showTypes));
+  const outgoing = fx.edges.filter((e) => e.from === item.id && (!e.typesOnly || state.showTypes));
+  const identity = item.tag && item.kind && item.tag.toLowerCase() !== item.kind.toLowerCase()
+    ? `${item.tag} · ${item.kind}`
+    : item.tag || item.kind;
+  const traceable = item.traceable !== false && ["function", "method", "module"].includes(item.kind);
+
+  panel.innerHTML = `
+    <div>
+      <h3>Details Panel</h3>
+      <div class="details-kind">${esc(identity)}${item.heuristic ? " · heuristic" : ""}</div>
+      <div class="details-title">${esc(item.qualified || item.label)}</div>
+      <div class="details-loc">${esc(item.filePath || fx.repoPath)}:${item.line}</div>
+    </div>
+    ${item.facets && item.facets.length ? `
+      <div class="details-facets">
+        ${item.facets.map((f) => `<span class="chip ${f === "default" ? "default" : f === "async" ? "async" : ""}">${esc(f)}</span>`).join("")}
+        ${item.overloads >= 2 ? `<span class="chip overload">${item.overloads} overloads</span>` : ""}
+      </div>` : ""}
+    ${item.sig ? `<div><h3>Signature / Declaration</h3><div class="details-sig">${esc(item.sig)}</div></div>` : ""}
+    ${item.jsdoc ? `<div><h3>Summary / Note</h3><div style="font-size:12px;line-height:1.45">${esc(item.jsdoc)}</div></div>` : ""}
+    ${item.targetFile ? `<div><h3>Defining File</h3><div class="details-list-item"><code>${esc(item.targetFile)}</code></div></div>` : ""}
+    ${item.events ? `<div><h3>Events (inline JSX callbacks)</h3><div class="details-kv">${item.events.map((ev) => `<div class="details-list-item">${esc(ev)}</div>`).join("")}</div></div>` : ""}
+    <div>
+      <h3>Called / Wired / Referenced by (${incoming.length})</h3>
+      <div class="details-kv">
+        ${incoming.length ? incoming.map((e) => {
+          const src = items.get(e.from);
+          return `<div class="details-list-item"><strong>${esc(src ? src.label : e.from)}</strong><span class="chip">${esc(e.kind)}</span>${e.detail ? `<span style="color:var(--muted);margin-left:auto;font-size:10.5px">${esc(e.detail)}</span>` : ""}</div>`;
+        }).join("") : '<span style="font-size:11.5px;color:var(--muted)">None visible</span>'}
+      </div>
+    </div>
+    <div>
+      <h3>Calls / Wires / References (${outgoing.length})</h3>
+      <div class="details-kv">
+        ${outgoing.length ? outgoing.map((e) => {
+          const dst = items.get(e.to);
+          return `<div class="details-list-item"><strong>${esc(dst ? dst.label : e.to)}</strong><span class="chip">${esc(e.kind)}</span>${e.count >= 2 ? `<span class="chip overload">×${e.count}</span>` : ""}</div>`;
+        }).join("") : '<span style="font-size:11.5px;color:var(--muted)">None visible</span>'}
+      </div>
+    </div>
+    <button type="button" class="trace-btn" ${traceable ? "" : "disabled"} title="${traceable ? "Open Workflow view rooted here (mockup)" : "Only callable/behavioral symbols can root a Workflow"}">
+      ${traceable ? "Trace from here → (Workflow)" : "Not a callable Workflow root"}
+    </button>`;
+}
+
+// ==================== LEGEND & RENDER ====================
+function renderLegend() {
+  const line = (color, dash, marker = "arr") => `
+    <svg width="26" height="10" viewBox="0 0 26 10">
+      <line x1="2" y1="5" x2="21" y2="5" stroke="${color}" stroke-width="1.8" ${dash ? `stroke-dasharray="${dash}"` : ""}/>
+      ${marker === "open"
+        ? `<path d="M17,2 L23,5 L17,8" fill="none" stroke="${color}" stroke-width="1.5"/>`
+        : marker === "hollow"
+          ? `<path d="M17,2 L23,5 L17,8 z" fill="var(--panel)" stroke="${color}" stroke-width="1.3"/>`
+          : `<path d="M17,2 L23,5 L17,8 z" fill="${color}"/>`}
+    </svg>`;
+  document.getElementById("legend-bar").innerHTML = `
+    <span class="legend-title">Provisional Edges</span>
+    <span class="legend-item">${line("var(--edge-call)", "")}call</span>
+    <span class="legend-item">${line("var(--edge-render)", "")}render</span>
+    <span class="legend-item">${line("var(--edge-instantiate)", "")}instantiate</span>
+    <span class="legend-item">${line("var(--edge-dispatch)", "5 3", "open")}dispatch</span>
+    <span class="legend-item">${line("var(--edge-wire)", "2 3", "open")}wire</span>
+    <span class="legend-item ${state.showTypes ? "" : "dim"}">${line("var(--edge-type)", "4 3", "hollow")}typeRef ${state.showTypes ? "(on)" : "(off)"}</span>
+    <span style="opacity:.3">|</span>
+    <span class="legend-item"><span class="entry-mark">▶</span>entryKind</span>
+    <span class="legend-item"><span class="heuristic-ring" style="color:var(--arch-middleware)"></span>heuristic</span>
+    <span class="legend-item"><span class="chip type-only">ambient</span>dashed border</span>`;
+}
+
+function render() {
+  const fx = FIXTURES[state.file];
+  document.documentElement.setAttribute("data-theme", state.theme);
+  document.getElementById("breadcrumb").innerHTML = `<span>File view</span><span>›</span><strong>${esc(fx.fileLabel)}</strong>`;
+
+  document.querySelectorAll(".file-tab").forEach((btn) => {
+    btn.classList.toggle("active", btn.dataset.file === state.file);
+  });
+
+  const btnHooks = document.getElementById("btn-hooks");
+  btnHooks.style.display = fx.id === "react" ? "" : "none";
+  btnHooks.classList.toggle("on", state.hooksOpen);
+  document.getElementById("btn-hooks-label").textContent = `Hooks & state: ${state.hooksOpen ? "Expanded" : "Collapsed"}`;
+
+  const btnTypes = document.getElementById("btn-types");
+  btnTypes.classList.toggle("on", state.showTypes);
+  document.getElementById("btn-types-label").textContent = `Types: ${state.showTypes ? "On" : "Off"}`;
+
+  const btnInt = document.getElementById("btn-internal");
+  btnInt.style.display = fx.internal.length ? "" : "none";
+  btnInt.classList.toggle("on", state.internalOpen);
+  document.getElementById("btn-internal-label").textContent = `Internal: ${state.internalOpen ? "Open" : "Collapsed"}`;
+
+  document.getElementById("btn-theme").textContent = `Theme: ${state.theme === "dark" ? "Dark" : "Light"}`;
+
+  const v = VARIANTS.find((x) => x.key === state.variant) || VARIANTS[0];
+  document.getElementById("var-label").innerHTML = `<span class="switcher-key">${esc(v.key)}</span> ${esc(v.name)} <span class="switcher-hint">(← →)</span>`;
+
+  renderLegend();
+
+  const stage = document.getElementById("stage");
+  stage.innerHTML =
+    state.variant === "A" ? renderVariantA(fx)
+      : state.variant === "B" ? renderVariantB(fx)
+        : renderVariantC(fx);
+
+  renderDetails(fx);
+  syncUrl();
+  requestAnimationFrame(() => drawEdges(fx));
+}
+
+function cycleVariant(delta) {
+  const i = VARIANTS.findIndex((x) => x.key === state.variant);
+  state.variant = VARIANTS[(i + delta + VARIANTS.length) % VARIANTS.length].key;
+  render();
+}
+
+// ==================== EVENTS ====================
+document.querySelectorAll(".file-tab").forEach((btn) => {
+  btn.addEventListener("click", () => {
+    state.file = btn.dataset.file;
+    state.selectedId = null;
+    render();
+  });
+});
+
+document.getElementById("btn-hooks").addEventListener("click", () => {
+  state.hooksOpen = !state.hooksOpen;
+  render();
+});
+document.getElementById("btn-types").addEventListener("click", () => {
+  state.showTypes = !state.showTypes;
+  render();
+});
+document.getElementById("btn-internal").addEventListener("click", () => {
+  state.internalOpen = !state.internalOpen;
+  render();
+});
+document.getElementById("btn-theme").addEventListener("click", () => {
+  state.theme = state.theme === "dark" ? "light" : "dark";
+  render();
+});
+document.getElementById("var-prev").addEventListener("click", () => cycleVariant(-1));
+document.getElementById("var-next").addEventListener("click", () => cycleVariant(1));
+
+document.getElementById("stage").addEventListener("click", (ev) => {
+  if (ev.target.closest("[data-toggle-hooks]")) {
+    ev.stopPropagation();
+    state.hooksOpen = !state.hooksOpen;
+    render();
+    return;
+  }
+  if (ev.target.closest("[data-toggle-internal]")) {
+    ev.stopPropagation();
+    state.internalOpen = !state.internalOpen;
+    render();
+    return;
+  }
+  const el = ev.target.closest("[data-select-id]");
+  if (el) {
+    ev.stopPropagation();
+    state.selectedId = el.dataset.selectId;
+    render();
+  }
+});
+
+// Edge tooltip hover (document-level so moving off a path hides tooltip cleanly)
+const tooltip = document.getElementById("edge-tooltip");
+document.addEventListener("mousemove", (ev) => {
+  const hit = ev.target && ev.target.closest ? ev.target.closest("#edge-svg [data-edge]") : null;
+  if (!hit) { tooltip.style.display = "none"; return; }
+  const data = JSON.parse(hit.dataset.edge);
+  const fx = FIXTURES[state.file];
+  const items = getAllItems(fx);
+  const fromLabel = items.get(data.from)?.label || data.from;
+  const toLabel = items.get(data.to)?.label || data.to;
+  const st = EDGE_STYLE[data.kind] || EDGE_STYLE.call;
+  tooltip.innerHTML = `
+    <div><span class="tt-kind" style="color:${st.color}">${esc(data.kind)}</span><strong>${esc(fromLabel)} → ${esc(toLabel)}</strong></div>
+    ${data.detail ? `<div style="margin-top:2px;color:var(--muted)">detail: <code>${esc(data.detail)}</code></div>` : ""}
+    ${data.count >= 2 ? `<div style="color:var(--muted)">merged parallel edges: <strong>×${data.count}</strong></div>` : ""}
+    ${data.awaited ? `<div style="color:var(--arch-handler)">async / awaited</div>` : ""}`;
+  tooltip.style.display = "block";
+  tooltip.style.left = `${ev.clientX + 14}px`;
+  tooltip.style.top = `${ev.clientY + 14}px`;
+});
+
+window.addEventListener("keydown", (ev) => {
+  const tag = ev.target?.tagName;
+  if (tag === "INPUT" || tag === "TEXTAREA" || ev.target?.isContentEditable) return;
+  if (ev.key === "ArrowLeft") cycleVariant(-1);
+  if (ev.key === "ArrowRight") cycleVariant(1);
+});
+
+window.addEventListener("resize", () => requestAnimationFrame(() => drawEdges(FIXTURES[state.file])));
+render();
+</script>
+</body>
+</html>
