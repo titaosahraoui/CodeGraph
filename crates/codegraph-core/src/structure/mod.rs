@@ -14,7 +14,9 @@ pub use roles::{Role, classify_file, classify_folder};
 pub use tree::TreeEntry;
 
 use crate::Analysis;
-use crate::model::{CallEdge, CodeNode, EntryKind, NodeKind};
+use crate::model::{
+    Archetype, ArchetypeConfidence, CallEdge, CodeNode, EntryKind, ImportMode, NodeKind,
+};
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 
@@ -60,7 +62,8 @@ pub struct MapEdge {
     pub source: String,
     pub target: String,
     pub names: Vec<String>,
-    pub lazy: bool,
+    pub mode: ImportMode,
+    pub is_type_only: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
@@ -86,14 +89,41 @@ pub struct FileView {
     pub edges: Vec<CallEdge>,
 }
 
+/// One public export row for `FileDetails` / `MapDetailsPanel` (ADR 0008).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ExportEntry {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub node_id: Option<String>,
+    pub label: String,
+    pub kind: NodeKind,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub archetype: Option<Archetype>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub archetype_confidence: Option<ArchetypeConfidence>,
+    pub is_default: bool,
+    pub is_type_only: bool,
+    pub is_ambient: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub from_path: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub original_name: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub line: Option<usize>,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct FileDetails {
     pub path: String,
     pub role: Role,
-    pub exports: Vec<String>,
-    pub import_count: usize,
-    pub importer_count: usize,
+    pub exports: Vec<ExportEntry>,
+    pub value_import_count: usize,
+    pub type_import_count: usize,
+    pub value_importer_count: usize,
+    pub type_importer_count: usize,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub literal_importer_count: Option<usize>,
     pub reached: bool,
 }
 
@@ -104,6 +134,8 @@ pub struct FolderDetails {
     pub file_count: usize,
     /// Roles of the files inside, most common first.
     pub roles: Vec<(Role, usize)>,
+    /// Unreached files in the folder, excluding ambient `.d.ts` and test files.
+    pub unreached_count: usize,
 }
 
 /// Derived facts about a project's files and import edges, built per query
@@ -125,6 +157,10 @@ pub(crate) fn is_test_file(path: &str) -> bool {
         || name.contains(".spec.")
         || name.starts_with("test_")
         || name.contains("_test.")
+}
+
+fn is_declaration_file(path: &str) -> bool {
+    path.ends_with(".d.ts") || path.ends_with(".d.mts") || path.ends_with(".d.cts")
 }
 
 fn parent_dir(path: &str) -> &str {
@@ -309,13 +345,17 @@ fn representative(source: &str, target: &str) -> Result<String, String> {
     }
 }
 
-fn edge_id(source: &str, target: &str) -> String {
-    format!("{source}->{target}")
+fn edge_id(source: &str, target: &str, is_type_only: bool) -> String {
+    if is_type_only {
+        format!("{source}->{target}#type")
+    } else {
+        format!("{source}->{target}")
+    }
 }
 
-/// Edges merged by node pair: names united, lazy only when all are.
+/// Edges merged by `(source, target, is_type_only)`: names united, mode merged.
 #[derive(Default)]
-struct EdgeMerge(BTreeMap<(String, String), (BTreeSet<String>, bool)>);
+struct EdgeMerge(BTreeMap<(String, String, bool), (BTreeSet<String>, ImportMode)>);
 
 impl EdgeMerge {
     fn add(&mut self, source: String, target: String, edge: &ImportEdge) {
@@ -324,21 +364,22 @@ impl EdgeMerge {
         }
         let entry = self
             .0
-            .entry((source, target))
-            .or_insert((BTreeSet::new(), true));
+            .entry((source, target, edge.is_type_only))
+            .and_modify(|(_, mode)| *mode = mode.merge(edge.mode))
+            .or_insert_with(|| (BTreeSet::new(), edge.mode));
         entry.0.extend(edge.names.iter().cloned());
-        entry.1 &= edge.lazy;
     }
 
     fn finish(self) -> Vec<MapEdge> {
         self.0
             .into_iter()
-            .map(|((source, target), (names, lazy))| MapEdge {
-                id: edge_id(&source, &target),
+            .map(|((source, target, is_type_only), (names, mode))| MapEdge {
+                id: edge_id(&source, &target, is_type_only),
                 source,
                 target,
                 names: names.into_iter().collect(),
-                lazy,
+                mode,
+                is_type_only,
             })
             .collect()
     }
@@ -541,32 +582,87 @@ impl Analysis {
     pub fn file_details(&self, path: &str) -> Option<FileDetails> {
         let s = Structure::new(self);
         let file = self.project.files.iter().find(|f| f.file_path == path)?;
-        let mut exports: Vec<String> = file
+        let mut seen = HashSet::new();
+        let mut exports: Vec<ExportEntry> = file
             .symbols
             .iter()
             .filter(|d| d.enclosing_fn.is_none() && d.owner.is_none())
             .filter(|d| d.node.kind != NodeKind::Module)
-            .map(|d| d.name.clone())
+            .filter(|d| seen.insert(d.name.as_str()))
+            .map(|d| ExportEntry {
+                node_id: Some(d.node.id.clone()),
+                label: d.name.clone(),
+                kind: d.node.kind,
+                archetype: d.node.archetype,
+                archetype_confidence: d.node.archetype_confidence,
+                is_default: d.node.is_default_export.unwrap_or(false),
+                is_type_only: false,
+                is_ambient: d.node.is_ambient.unwrap_or(false),
+                from_path: None,
+                original_name: None,
+                line: Some(d.node.line_range.0),
+            })
             .collect();
-        exports.dedup();
+        exports.sort_by(|a, b| {
+            (
+                a.from_path.is_some(),
+                a.label.to_lowercase(),
+                &a.label,
+                a.line,
+            )
+                .cmp(&(
+                    b.from_path.is_some(),
+                    b.label.to_lowercase(),
+                    &b.label,
+                    b.line,
+                ))
+        });
+        let value_import_count = s
+            .edges
+            .iter()
+            .filter(|e| e.source == path && !e.is_type_only)
+            .count();
+        let type_import_count = s
+            .edges
+            .iter()
+            .filter(|e| e.source == path && e.is_type_only)
+            .count();
+        let value_importer_count = s
+            .edges
+            .iter()
+            .filter(|e| e.target == path && !e.is_type_only)
+            .count();
+        let type_importer_count = s
+            .edges
+            .iter()
+            .filter(|e| e.target == path && e.is_type_only)
+            .count();
         Some(FileDetails {
             path: path.to_string(),
             role: s.role(path),
             exports,
-            import_count: s.edges.iter().filter(|e| e.source == path).count(),
-            importer_count: s.edges.iter().filter(|e| e.target == path).count(),
+            value_import_count,
+            type_import_count,
+            value_importer_count,
+            type_importer_count,
+            literal_importer_count: None,
             reached: s.reached().contains(path),
         })
     }
 
-    /// File count and roles of one folder.
+    /// File count, roles and unreached count of one folder.
     pub fn folder_details(&self, path: &str) -> FolderDetails {
         let s = Structure::new(self);
         let path = path.trim_matches('/');
+        let reached = s.reached();
         let mut counts: BTreeMap<Role, usize> = BTreeMap::new();
         let inside = s.files_under(path);
+        let mut unreached_count = 0;
         for f in &inside {
             *counts.entry(s.role(f)).or_default() += 1;
+            if !reached.contains(f) && !is_test_file(f) && !is_declaration_file(f) {
+                unreached_count += 1;
+            }
         }
         let mut roles: Vec<(Role, usize)> = counts.into_iter().collect();
         roles.sort_by(|a, b| b.1.cmp(&a.1).then(a.0.cmp(&b.0)));
@@ -574,6 +670,7 @@ impl Analysis {
             path: path.to_string(),
             file_count: inside.len(),
             roles,
+            unreached_count,
         }
     }
 

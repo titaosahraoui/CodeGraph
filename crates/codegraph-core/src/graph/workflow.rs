@@ -1,6 +1,6 @@
 //! Downstream workflow subgraph from a chosen root.
 
-use super::{CodeGraph, cycles};
+use super::{CodeGraph, WorkflowStep, cycles, is_traceable_root, workflow_step};
 use crate::model::{CallEdge, GraphData, Truncation};
 use petgraph::Direction;
 use petgraph::graph::NodeIndex;
@@ -26,9 +26,19 @@ impl CodeGraph {
             }
             for edge in self.graph.edges_directed(node, Direction::Outgoing) {
                 let next = edge.target();
-                if included.insert(next) {
-                    order.push(next);
-                    queue.push_back((next, depth + 1));
+                match workflow_step(edge.weight().edge_kind, &self.graph[next]) {
+                    WorkflowStep::Skip => {}
+                    WorkflowStep::Terminal => {
+                        if included.insert(next) {
+                            order.push(next);
+                        }
+                    }
+                    WorkflowStep::Expand => {
+                        if included.insert(next) {
+                            order.push(next);
+                            queue.push_back((next, depth + 1));
+                        }
+                    }
                 }
             }
         }
@@ -66,11 +76,19 @@ impl CodeGraph {
         );
         let mut sub = self.graph.filter_map(
             |i, node| included.contains(&i).then(|| node.clone()),
-            |_, edge| {
-                Some(CallEdge {
-                    is_back_edge: false,
-                    ..edge.clone()
-                })
+            |e, edge| {
+                let (source, target) = self.graph.edge_endpoints(e)?;
+                // Terminal nodes (plain class/struct reached via instantiate) never expand
+                // outgoing edges even when the target is included via another path.
+                if source != root && !is_traceable_root(&self.graph[source]) {
+                    return None;
+                }
+                (workflow_step(edge.edge_kind, &self.graph[target]) != WorkflowStep::Skip).then(
+                    || CallEdge {
+                        is_back_edge: false,
+                        ..edge.clone()
+                    },
+                )
             },
         );
         cycles::mark_back_edges(&mut sub, vec![root_in_sub]);
@@ -104,7 +122,11 @@ impl CodeGraph {
                 let hidden: HashSet<NodeIndex> = self
                     .graph
                     .edges_directed(node, Direction::Outgoing)
-                    .filter(|e| !included.contains(&e.target()))
+                    .filter(|e| {
+                        !included.contains(&e.target())
+                            && workflow_step(e.weight().edge_kind, &self.graph[e.target()])
+                                != WorkflowStep::Skip
+                    })
                     .map(|e| e.target())
                     .collect();
                 (!hidden.is_empty()).then(|| Truncation {

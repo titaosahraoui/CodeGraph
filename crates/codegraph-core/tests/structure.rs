@@ -236,12 +236,15 @@ fn expanding_a_file_shows_its_own_imports_following_barrels() {
 
 #[test]
 fn lazy_imports_are_dashed_and_names_are_kept() {
+    use codegraph_core::ImportMode;
     let (_d, a) = fixture();
     let view = a.overview(&["file:web/App.tsx".to_string()]);
     let lazy = edge(&view, "file:web/App.tsx", "dir:web/pages").expect("lazy page");
-    assert!(lazy.lazy);
+    assert_eq!(lazy.mode, ImportMode::Lazy);
+    assert!(!lazy.is_type_only);
     let header = edge(&view, "file:web/App.tsx", "dir:web/components").expect("header");
-    assert!(!header.lazy);
+    assert_eq!(header.mode, ImportMode::Static);
+    assert!(!header.is_type_only);
     assert_eq!(header.names, vec!["Header".to_string()]);
 }
 
@@ -337,16 +340,14 @@ fn project_tree_lists_files_with_roles_and_unreached_flags() {
 fn details_of_a_file_and_a_folder() {
     let (_d, a) = fixture();
     let d = a.file_details("server/services/admin.service.ts").unwrap();
-    assert_eq!(
-        (d.role, d.exports.clone()),
-        (
-            Role::Service,
-            vec!["getAdmins".to_string(), "audit".to_string()]
-        )
-    );
-    assert_eq!(d.importer_count, 2);
+    let labels: Vec<&str> = d.exports.iter().map(|e| e.label.as_str()).collect();
+    assert_eq!((d.role, labels), (Role::Service, vec!["audit", "getAdmins"]));
+    assert_eq!(d.value_importer_count, 2);
+    assert_eq!(d.type_importer_count, 0);
+    assert_eq!(d.literal_importer_count, None);
     let f = a.folder_details("server/middleware");
     assert_eq!((f.file_count, f.roles[0]), (3, (Role::Middleware, 3)));
+    assert_eq!(f.unreached_count, 2);
 }
 
 #[test]
@@ -400,7 +401,12 @@ fn path_aliases_follow_extends_and_also_resolve_calls() {
         view.edges
     );
     // `baseUrl` alone makes `util/helper` a project import.
-    assert!(a.file_details("src/util/helper.ts").unwrap().importer_count == 1);
+    assert_eq!(
+        a.file_details("src/util/helper.ts")
+            .unwrap()
+            .value_importer_count,
+        1
+    );
     // The heuristic call resolver shares the aliases.
     let calls: Vec<&str> = a.graph.edges().map(|e| e.target.as_str()).collect();
     assert!(
@@ -450,4 +456,94 @@ fn test_files_do_not_make_code_reached() {
     let a = analyze(dir.path(), &HeuristicResolver);
     assert!(!a.file_details("tested.ts").unwrap().reached);
     assert!(a.file_details("a.ts").unwrap().reached);
+}
+
+#[test]
+fn mixed_static_and_lazy_imports_merge_to_mixed_and_ambient_files_excluded_from_unreached_count() {
+    use codegraph_core::ImportMode;
+    use codegraph_core::structure::{ExportEntry, ImportEdge, MapEdge};
+    let dir = TempDir::new().unwrap();
+    for (p, c) in [
+        (
+            "src/index.ts",
+            "import { a } from './mod';\nexport const go = () => import('./mod');\na();\n",
+        ),
+        ("src/mod.ts", "export function a() {}\n"),
+        ("src/globals.d.ts", "declare const X: number;\n"),
+        ("src/orphan.ts", "export const unused = 1;\n"),
+        ("src/orphan.test.ts", "export const t = 1;\n"),
+    ] {
+        let full = dir.path().join(p);
+        fs::create_dir_all(full.parent().unwrap()).unwrap();
+        fs::write(full, c).unwrap();
+    }
+    let a = analyze(dir.path(), &HeuristicResolver);
+    let view = a.overview(&[]);
+    let e = edge(&view, "file:src/index.ts", "file:src/mod.ts").expect("merged edge");
+    assert_eq!(e.mode, ImportMode::Mixed);
+    assert!(!e.is_type_only);
+    let f = a.folder_details("src");
+    // Only orphan.ts counts as unreached (globals.d.ts and orphan.test.ts are excluded).
+    assert_eq!(f.unreached_count, 1);
+
+    let import_json = serde_json::to_value(ImportEdge {
+        source: "a.ts".into(),
+        target: "b.ts".into(),
+        names: vec!["Foo".into()],
+        mode: ImportMode::Mixed,
+        is_type_only: true,
+    })
+    .unwrap();
+    assert_eq!(
+        import_json,
+        serde_json::json!({
+            "source": "a.ts", "target": "b.ts", "names": ["Foo"],
+            "mode": "mixed", "isTypeOnly": true
+        })
+    );
+    let map_edge_json = serde_json::to_value(MapEdge {
+        id: "file:a.ts->file:b.ts#type".into(),
+        source: "file:a.ts".into(),
+        target: "file:b.ts".into(),
+        names: vec!["Foo".into()],
+        mode: ImportMode::Lazy,
+        is_type_only: true,
+    })
+    .unwrap();
+    assert_eq!(
+        map_edge_json,
+        serde_json::json!({
+            "id": "file:a.ts->file:b.ts#type",
+            "source": "file:a.ts", "target": "file:b.ts", "names": ["Foo"],
+            "mode": "lazy", "isTypeOnly": true
+        })
+    );
+    let export_json = serde_json::to_value(ExportEntry {
+        node_id: Some("a.ts::Foo".into()),
+        label: "Foo".into(),
+        kind: codegraph_core::NodeKind::TypeAlias,
+        archetype: None,
+        archetype_confidence: None,
+        is_default: false,
+        is_type_only: true,
+        is_ambient: false,
+        from_path: Some("b.ts".into()),
+        original_name: Some("OrigFoo".into()),
+        line: Some(3),
+    })
+    .unwrap();
+    assert_eq!(
+        export_json,
+        serde_json::json!({
+            "nodeId": "a.ts::Foo",
+            "label": "Foo",
+            "kind": "typeAlias",
+            "isDefault": false,
+            "isTypeOnly": true,
+            "isAmbient": false,
+            "fromPath": "b.ts",
+            "originalName": "OrigFoo",
+            "line": 3
+        })
+    );
 }

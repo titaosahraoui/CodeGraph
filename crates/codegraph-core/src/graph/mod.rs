@@ -3,11 +3,134 @@
 mod cycles;
 mod workflow;
 
-use crate::model::{CallEdge, CodeNode, EdgeKind, GraphData, Language, NodeKind};
+use crate::model::{Archetype, CallEdge, CodeNode, EdgeKind, GraphData, Language, NodeKind};
 use crate::resolve::ResolvedCall;
 use crate::walk::ProjectAnalysis;
+use petgraph::Direction;
 use petgraph::graph::{DiGraph, NodeIndex};
+use petgraph::visit::EdgeRef;
 use std::collections::HashMap;
+
+fn is_excluded_archetype(archetype: Option<Archetype>) -> bool {
+    matches!(archetype, Some(Archetype::Context | Archetype::Schema))
+}
+
+/// Shared Workflow root / `wire` target / `search_nodes` eligibility predicate
+/// (ADR 0009):
+/// - Excluded: `typeAlias`, `interface`, `enum`, `struct`, `trait`, `external`,
+///   `archetype` in `{context, schema}`, and plain `class` without an included
+///   `archetype`.
+/// - Included: `function`, `method`, `module`, the 7 included archetypes, and
+///   `value` nodes with at least one outgoing Workflow-traversable edge.
+pub fn is_traceable_root(node: &CodeNode) -> bool {
+    if matches!(
+        node.kind,
+        NodeKind::TypeAlias
+            | NodeKind::Interface
+            | NodeKind::Enum
+            | NodeKind::Struct
+            | NodeKind::Trait
+            | NodeKind::External
+    ) {
+        return false;
+    }
+    if is_excluded_archetype(node.archetype) {
+        return false;
+    }
+    if matches!(
+        node.kind,
+        NodeKind::Function | NodeKind::Method | NodeKind::Module
+    ) {
+        return true;
+    }
+    if matches!(
+        node.archetype,
+        Some(
+            Archetype::Component
+                | Archetype::Hook
+                | Archetype::Effect
+                | Archetype::Handler
+                | Archetype::Route
+                | Archetype::Middleware
+                | Archetype::Test
+        )
+    ) {
+        return true;
+    }
+    node.kind == NodeKind::Value && node.has_outgoing_traversable_edge == Some(true)
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum WorkflowStep {
+    /// Include in Workflow and expand its outgoing edges in BFS.
+    Expand,
+    /// Include in Workflow as a leaf without expanding outgoing edges
+    /// (`instantiate` targeting a plain `class` with no constructor or `struct`).
+    Terminal,
+    /// Exclude from Workflow traversal, `truncations()`, and `has_outgoing_traversable_edge`.
+    Skip,
+}
+
+pub(super) fn workflow_step(edge_kind: EdgeKind, target: &CodeNode) -> WorkflowStep {
+    match edge_kind {
+        EdgeKind::TypeRef => WorkflowStep::Skip,
+        EdgeKind::Instantiate => {
+            if is_traceable_root(target) {
+                WorkflowStep::Expand
+            } else if matches!(target.kind, NodeKind::Class | NodeKind::Struct)
+                && !is_excluded_archetype(target.archetype)
+            {
+                WorkflowStep::Terminal
+            } else {
+                WorkflowStep::Skip
+            }
+        }
+        EdgeKind::Call | EdgeKind::Render | EdgeKind::Dispatch | EdgeKind::Wire => {
+            if is_traceable_root(target) {
+                WorkflowStep::Expand
+            } else {
+                WorkflowStep::Skip
+            }
+        }
+    }
+}
+
+/// Computes `has_outgoing_traversable_edge` on `NodeKind::Value` nodes via a
+/// monotonic fixed point so chains like `app -> router -> route` mark both
+/// `router` and `app` consistently while leaving dead value cycles `false`
+/// and non-value nodes (including all Rust/Python nodes) `None`.
+fn mark_value_traversable_edges(graph: &mut DiGraph<CodeNode, CallEdge>) {
+    let value_nodes: Vec<NodeIndex> = graph
+        .node_indices()
+        .filter(|&i| graph[i].kind == NodeKind::Value)
+        .collect();
+    if value_nodes.is_empty() {
+        return;
+    }
+    for &i in &value_nodes {
+        graph[i].has_outgoing_traversable_edge = Some(false);
+    }
+    loop {
+        let mut changed = false;
+        for &i in &value_nodes {
+            if graph[i].has_outgoing_traversable_edge == Some(true)
+                || is_excluded_archetype(graph[i].archetype)
+            {
+                continue;
+            }
+            let has_traversable = graph.edges_directed(i, Direction::Outgoing).any(|e| {
+                workflow_step(e.weight().edge_kind, &graph[e.target()]) != WorkflowStep::Skip
+            });
+            if has_traversable {
+                graph[i].has_outgoing_traversable_edge = Some(true);
+                changed = true;
+            }
+        }
+        if !changed {
+            break;
+        }
+    }
+}
 
 /// Edges changed between two graphs of one project: `upgraded` keep their
 /// id but changed (a language server confirmed them, or they became a
@@ -89,6 +212,13 @@ impl CodeGraph {
             } else {
                 site.edge_kind
             };
+            // `wire` and `typeRef` always have empty contexts and `is_awaited: false` (ADR 0005).
+            let (contexts, is_awaited) = if matches!(edge_kind, EdgeKind::Wire | EdgeKind::TypeRef)
+            {
+                (Vec::new(), false)
+            } else {
+                (site.contexts.clone(), site.is_awaited)
+            };
             graph.add_edge(
                 from,
                 to,
@@ -98,13 +228,15 @@ impl CodeGraph {
                     target: call.target_id.clone(),
                     order: site.order,
                     edge_kind,
-                    contexts: site.contexts.clone(),
-                    is_awaited: site.is_awaited,
+                    contexts,
+                    is_awaited,
                     resolution: call.resolution,
                     is_back_edge: false,
+                    detail: None,
                 },
             );
         }
+        mark_value_traversable_edges(&mut graph);
         let mut code_graph = Self {
             graph,
             index_of,
@@ -150,9 +282,9 @@ impl CodeGraph {
         entries
     }
 
-    /// Functions and methods whose label contains `query` (case ignored),
-    /// at most `limit` of them: exact label matches first, then prefix
-    /// matches, then the rest; ties by file, line and id.
+    /// Traceable roots whose display label (or owning `ownerLabel.label`)
+    /// contains `query` (case ignored), at most `limit` of them: exact matches
+    /// first, then prefix matches, then the rest; ties by file, line and id.
     pub fn search_nodes(&self, query: &str, limit: usize) -> Vec<&CodeNode> {
         let query = query.trim().to_lowercase();
         if query.is_empty() {
@@ -161,14 +293,22 @@ impl CodeGraph {
         let mut hits: Vec<(u8, &CodeNode)> = self
             .graph
             .node_weights()
-            .filter(|n| matches!(n.kind, NodeKind::Function | NodeKind::Method))
+            .filter(|n| is_traceable_root(n))
             .filter_map(|n| {
-                let label = n.label.to_lowercase();
-                let rank = if label == query {
+                let label = n.display_label.as_deref().unwrap_or(&n.label).to_lowercase();
+                let owner = n.owner_label.as_ref().map(|o| o.label.to_lowercase());
+                let qualified = owner.as_deref().map(|o| format!("{o}.{label}"));
+                let rank = if label == query || qualified.as_deref() == Some(query.as_str()) {
                     0
-                } else if label.starts_with(&query) {
+                } else if label.starts_with(&query)
+                    || owner.as_deref().is_some_and(|o| o.starts_with(&query))
+                    || qualified.as_deref().is_some_and(|q| q.starts_with(&query))
+                {
                     1
-                } else if label.contains(&query) {
+                } else if label.contains(&query)
+                    || owner.as_deref().is_some_and(|o| o.contains(&query))
+                    || qualified.as_deref().is_some_and(|q| q.contains(&query))
+                {
                     2
                 } else {
                     return None;

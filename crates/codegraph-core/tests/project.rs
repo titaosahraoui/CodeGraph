@@ -306,6 +306,9 @@ fn every_enum_value_serializes_as_documented() {
             serde_json::to_value(NodeKind::Struct).unwrap(),
             serde_json::to_value(NodeKind::Trait).unwrap(),
             serde_json::to_value(NodeKind::Interface).unwrap(),
+            serde_json::to_value(NodeKind::TypeAlias).unwrap(),
+            serde_json::to_value(NodeKind::Enum).unwrap(),
+            serde_json::to_value(NodeKind::Value).unwrap(),
             serde_json::to_value(NodeKind::Module).unwrap(),
             serde_json::to_value(NodeKind::External).unwrap(),
         ]),
@@ -316,9 +319,53 @@ fn every_enum_value_serializes_as_documented() {
             "struct",
             "trait",
             "interface",
+            "typeAlias",
+            "enum",
+            "value",
             "module",
             "external"
         ]
+    );
+    assert_eq!(
+        names(vec![
+            serde_json::to_value(Archetype::Component).unwrap(),
+            serde_json::to_value(Archetype::Hook).unwrap(),
+            serde_json::to_value(Archetype::Effect).unwrap(),
+            serde_json::to_value(Archetype::Handler).unwrap(),
+            serde_json::to_value(Archetype::Route).unwrap(),
+            serde_json::to_value(Archetype::Middleware).unwrap(),
+            serde_json::to_value(Archetype::Context).unwrap(),
+            serde_json::to_value(Archetype::Schema).unwrap(),
+            serde_json::to_value(Archetype::Test).unwrap(),
+        ]),
+        [
+            "component",
+            "hook",
+            "effect",
+            "handler",
+            "route",
+            "middleware",
+            "context",
+            "schema",
+            "test"
+        ]
+    );
+    assert_eq!(
+        names(vec![
+            serde_json::to_value(ArchetypeConfidence::Heuristic).unwrap(),
+            serde_json::to_value(ArchetypeConfidence::Syntax).unwrap(),
+            serde_json::to_value(ArchetypeConfidence::Lsp).unwrap(),
+        ]),
+        ["heuristic", "syntax", "lsp"]
+    );
+    assert!(ArchetypeConfidence::Heuristic < ArchetypeConfidence::Syntax);
+    assert!(ArchetypeConfidence::Syntax < ArchetypeConfidence::Lsp);
+    assert_eq!(
+        names(vec![
+            serde_json::to_value(Directive::Client).unwrap(),
+            serde_json::to_value(Directive::Server).unwrap(),
+        ]),
+        ["client", "server"]
     );
     assert_eq!(
         names(vec![
@@ -326,8 +373,35 @@ fn every_enum_value_serializes_as_documented() {
             serde_json::to_value(EdgeKind::Instantiate).unwrap(),
             serde_json::to_value(EdgeKind::Render).unwrap(),
             serde_json::to_value(EdgeKind::Dispatch).unwrap(),
+            serde_json::to_value(EdgeKind::Wire).unwrap(),
+            serde_json::to_value(EdgeKind::TypeRef).unwrap(),
         ]),
-        ["call", "instantiate", "render", "dispatch"]
+        ["call", "instantiate", "render", "dispatch", "wire", "typeRef"]
+    );
+    assert_eq!(
+        names(vec![
+            serde_json::to_value(ImportMode::Static).unwrap(),
+            serde_json::to_value(ImportMode::Lazy).unwrap(),
+            serde_json::to_value(ImportMode::Mixed).unwrap(),
+        ]),
+        ["static", "lazy", "mixed"]
+    );
+    assert_eq!(
+        ImportMode::Static.merge(ImportMode::Static),
+        ImportMode::Static
+    );
+    assert_eq!(ImportMode::Lazy.merge(ImportMode::Lazy), ImportMode::Lazy);
+    assert_eq!(
+        ImportMode::Static.merge(ImportMode::Lazy),
+        ImportMode::Mixed
+    );
+    assert_eq!(
+        ImportMode::Lazy.merge(ImportMode::Static),
+        ImportMode::Mixed
+    );
+    assert_eq!(
+        ImportMode::Mixed.merge(ImportMode::Static),
+        ImportMode::Mixed
     );
     assert_eq!(
         names(vec![
@@ -369,6 +443,92 @@ fn every_enum_value_serializes_as_documented() {
     })
     .unwrap();
     assert_eq!(t, serde_json::json!({ "nodeId": "a", "hiddenCount": 2 }));
+
+    let node: CodeNode = serde_json::from_value(serde_json::json!({
+        "id": "src/App.tsx::App.handleClick",
+        "label": "handleClick",
+        "kind": "function",
+        "language": "typescript",
+        "filePath": "src/App.tsx",
+        "lineRange": [10, 12],
+        "isEntryPoint": false,
+        "displayLabel": "handleClick",
+        "archetype": "handler",
+        "archetypeConfidence": "syntax",
+        "isExported": false,
+        "isDefaultExport": false,
+        "isAsync": true,
+        "directive": "client",
+        "isAmbient": false,
+        "summary": "Saves draft.",
+        "signature": "(id: string) => Promise<void>",
+        "ownerLabel": { "label": "App" },
+        "overloadCount": 2,
+        "hasOutgoingTraversableEdge": true
+    }))
+    .unwrap();
+    assert_eq!(
+        serde_json::to_value(&node).unwrap(),
+        serde_json::json!({
+            "id": "src/App.tsx::App.handleClick",
+            "label": "handleClick",
+            "kind": "function",
+            "language": "typescript",
+            "filePath": "src/App.tsx",
+            "lineRange": [10, 12],
+            "isEntryPoint": false,
+            "displayLabel": "handleClick",
+            "archetype": "handler",
+            "archetypeConfidence": "syntax",
+            "isExported": false,
+            "isDefaultExport": false,
+            "isAsync": true,
+            "directive": "client",
+            "isAmbient": false,
+            "summary": "Saves draft.",
+            "signature": "(id: string) => Promise<void>",
+            "ownerLabel": { "label": "App" },
+            "overloadCount": 2,
+            "hasOutgoingTraversableEdge": true
+        })
+    );
+    let edge: CallEdge = serde_json::from_value(serde_json::json!({
+        "id": "a->b#1",
+        "source": "a",
+        "target": "b",
+        "order": 1,
+        "edgeKind": "wire",
+        "contexts": [],
+        "isAwaited": false,
+        "resolution": "heuristic",
+        "isBackEdge": false,
+        "detail": "onClick"
+    }))
+    .unwrap();
+    assert_eq!(edge.detail.as_deref(), Some("onClick"));
+    assert_eq!(
+        serde_json::to_value(&edge).unwrap()["detail"],
+        serde_json::json!("onClick")
+    );
+    let plain_edge: CallEdge = serde_json::from_value(serde_json::json!({
+        "id": "a->b#2",
+        "source": "a",
+        "target": "b",
+        "order": 2,
+        "edgeKind": "call",
+        "contexts": [],
+        "isAwaited": false,
+        "resolution": "heuristic",
+        "isBackEdge": false
+    }))
+    .unwrap();
+    assert_eq!(plain_edge.detail, None);
+    assert!(
+        serde_json::to_value(&plain_edge)
+            .unwrap()
+            .get("detail")
+            .is_none()
+    );
 }
 
 #[test]

@@ -24,8 +24,22 @@ describe("structuralElements", () => {
       mapNode({ id: "more:ctl", kind: "more", role: "mixed", parentId: "dir:ctl", fileCount: 2 }),
     ],
     edges: [
-      { id: "file:app.ts->dir:routers", source: "file:app.ts", target: "dir:routers", names: ["a", "b"], lazy: false },
-      { id: "file:app.ts->dir:mix", source: "file:app.ts", target: "dir:mix", names: [], lazy: true },
+      {
+        id: "file:app.ts->dir:routers",
+        source: "file:app.ts",
+        target: "dir:routers",
+        names: ["a", "b"],
+        mode: "static",
+        isTypeOnly: false,
+      },
+      {
+        id: "file:app.ts->dir:mix",
+        source: "file:app.ts",
+        target: "dir:mix",
+        names: [],
+        mode: "lazy",
+        isTypeOnly: false,
+      },
     ],
   };
 
@@ -56,8 +70,9 @@ describe("structuralElements", () => {
     expect(eager.style).toBeUndefined();
     expect(lazy.style).toMatchObject({ strokeDasharray: expect.any(String) });
     expect(eager.label).toBeUndefined();
-    expect(importTooltip({ names: eager.data!.names, lazy: false })).toBe("a, b");
-    expect(importTooltip({ names: [], lazy: true })).toBe("(whole module) (lazy)");
+    expect(importTooltip({ names: eager.data!.names, mode: "static", isTypeOnly: false })).toBe("a, b");
+    expect(importTooltip({ names: [], mode: "lazy", isTypeOnly: false })).toBe("(whole module) (lazy)");
+    expect(importTooltip({ names: ["Props"], mode: "mixed", isTypeOnly: true })).toBe("Props (type, mixed)");
   });
 });
 

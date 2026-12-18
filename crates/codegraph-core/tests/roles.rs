@@ -57,6 +57,38 @@ fn roles_have_the_documented_columns() {
     assert!(Role::Repository.column() < Role::Util.column());
     assert!(Role::Page.column() < Role::Component.column());
     assert!(Role::Component.column() < Role::Hook.column());
+    assert_eq!(Role::Schema.column(), Some(7));
+    assert_eq!(Role::Config.column(), Some(8));
+    assert_eq!(Role::Types.column(), Some(9));
+    assert_eq!(Role::Barrel.column(), None);
     assert_eq!(Role::Other.column(), None);
     assert_eq!(Role::Mixed.column(), None);
+    let all = [
+        Role::Entry,
+        Role::Middleware,
+        Role::Router,
+        Role::Controller,
+        Role::Registry,
+        Role::Service,
+        Role::Repository,
+        Role::Model,
+        Role::Util,
+        Role::Page,
+        Role::Layout,
+        Role::Component,
+        Role::Hook,
+        Role::Store,
+        Role::Api,
+        Role::Schema,
+        Role::Config,
+        Role::Types,
+        Role::Barrel,
+        Role::Other,
+        Role::Mixed,
+    ];
+    assert_eq!(all.len(), 21);
+    assert_eq!(serde_json::to_value(Role::Schema).unwrap(), "schema");
+    assert_eq!(serde_json::to_value(Role::Config).unwrap(), "config");
+    assert_eq!(serde_json::to_value(Role::Types).unwrap(), "types");
+    assert_eq!(serde_json::to_value(Role::Barrel).unwrap(), "barrel");
 }

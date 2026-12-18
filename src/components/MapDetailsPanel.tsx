@@ -67,7 +67,10 @@ export function MapDetailsPanel({ selection, onClose, onOpenView, onOpenInEditor
             {!current.file.reached && <span className="details-muted"> · not reached from any entry</span>}
           </p>
           <p>
-            Imports {current.file.importCount} · imported by {current.file.importerCount}
+            Imports {current.file.valueImportCount}
+            {current.file.typeImportCount > 0 && ` (+${current.file.typeImportCount} type)`} · imported by{" "}
+            {current.file.valueImporterCount}
+            {current.file.typeImporterCount > 0 && ` (+${current.file.typeImporterCount} type)`}
           </p>
           <h2>
             Exports <span className="details-count">{current.file.exports.length}</span>
@@ -77,8 +80,8 @@ export function MapDetailsPanel({ selection, onClose, onOpenView, onOpenInEditor
           ) : (
             <ul className="entry-list">
               {current.file.exports.map((e) => (
-                <li key={e} className="details-export">
-                  {e}
+                <li key={`${e.label}:${e.line ?? e.fromPath ?? ""}`} className="details-export">
+                  {e.label}
                 </li>
               ))}
             </ul>

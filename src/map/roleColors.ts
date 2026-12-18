@@ -19,6 +19,10 @@ export const ROLE_COLORS: Record<Role, string> = {
   hook: "#d46fd0",
   store: "#5ab0d8",
   api: "#4fb7c4",
+  schema: "#34d399",
+  config: "#c8a951",
+  types: "#94a3b8",
+  barrel: "#c8a951",
   other: "#6f7585",
   mixed: "#5b6070",
 };
@@ -39,6 +43,10 @@ const NAMES: Record<Role, string> = {
   hook: "Hook",
   store: "Store",
   api: "API",
+  schema: "Schema",
+  config: "Config",
+  types: "Types",
+  barrel: "Barrel",
   other: "Other",
   mixed: "Mixed",
 };

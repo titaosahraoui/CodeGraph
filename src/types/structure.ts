@@ -1,6 +1,15 @@
 // Mirrors the engine's structural views (crates/codegraph-core/src/structure).
 
-import type { CallEdge, CodeNode } from "./graph";
+import type {
+  Archetype,
+  ArchetypeConfidence,
+  CallEdge,
+  CodeNode,
+  ImportMode,
+  NodeKind,
+} from "./graph";
+
+export type { ImportMode };
 
 export type Role =
   | "entry"
@@ -18,6 +27,10 @@ export type Role =
   | "hook"
   | "store"
   | "api"
+  | "schema"
+  | "config"
+  | "types"
+  | "barrel"
   | "other"
   | "mixed";
 
@@ -44,14 +57,24 @@ export interface MapNode {
   outside: boolean;
 }
 
+export interface ImportEdge {
+  source: string;
+  target: string;
+  names: string[];
+  mode: ImportMode;
+  isTypeOnly: boolean;
+}
+
 export interface MapEdge {
   id: string;
   source: string;
   target: string;
   /** The imported names: shown on hover. */
   names: string[];
-  /** Imported when the code runs: drawn dashed. */
-  lazy: boolean;
+  /** Loading mode: static, lazy, or mixed when both occur. */
+  mode: ImportMode;
+  /** True when this edge represents type-only imports. */
+  isTypeOnly: boolean;
 }
 
 export interface MapView {
@@ -71,12 +94,29 @@ export interface FileView {
   edges: CallEdge[];
 }
 
+export interface ExportEntry {
+  nodeId?: string;
+  label: string;
+  kind: NodeKind;
+  archetype?: Archetype;
+  archetypeConfidence?: ArchetypeConfidence;
+  isDefault: boolean;
+  isTypeOnly: boolean;
+  isAmbient: boolean;
+  fromPath?: string;
+  originalName?: string;
+  line?: number;
+}
+
 export interface FileDetails {
   path: string;
   role: Role;
-  exports: string[];
-  importCount: number;
-  importerCount: number;
+  exports: ExportEntry[];
+  valueImportCount: number;
+  typeImportCount: number;
+  valueImporterCount: number;
+  typeImporterCount: number;
+  literalImporterCount?: number;
   reached: boolean;
 }
 
@@ -84,6 +124,7 @@ export interface FolderDetails {
   path: string;
   fileCount: number;
   roles: [Role, number][];
+  unreachedCount: number;
 }
 
 export interface TreeEntry {

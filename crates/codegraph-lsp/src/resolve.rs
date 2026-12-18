@@ -74,6 +74,8 @@ pub enum FallbackReason {
     TimedOut,
     /// The server could not be started or set up.
     Failed,
+    /// The project is untrusted and no bundled TypeScript server is available.
+    Untrusted,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]

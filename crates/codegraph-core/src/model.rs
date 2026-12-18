@@ -19,8 +19,45 @@ pub enum NodeKind {
     Struct,
     Trait,
     Interface,
+    TypeAlias,
+    Enum,
+    Value,
     Module,
     External,
+}
+
+/// Optional semantic role of an individual symbol, orthogonal to `NodeKind`
+/// and file `Role` (ADR 0002).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum Archetype {
+    Component,
+    Hook,
+    Effect,
+    Handler,
+    Route,
+    Middleware,
+    Context,
+    Schema,
+    Test,
+}
+
+/// Confidence level of a symbol's `Archetype`, ordered monotonically:
+/// `Heuristic < Syntax < Lsp` (ADR 0006).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum ArchetypeConfidence {
+    Heuristic,
+    Syntax,
+    Lsp,
+}
+
+/// Runtime boundary directive (`"use client"` / `"use server"`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum Directive {
+    Client,
+    Server,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
@@ -30,6 +67,25 @@ pub enum EdgeKind {
     Instantiate,
     Render,
     Dispatch,
+    Wire,
+    TypeRef,
+}
+
+/// Runtime loading mode of a file-level import edge (ADR 0005, ADR 0008).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum ImportMode {
+    Static,
+    Lazy,
+    Mixed,
+}
+
+impl ImportMode {
+    /// Combines two import modes: identical modes stay unchanged; any mix
+    /// yields `ImportMode::Mixed`.
+    pub fn merge(self, other: Self) -> Self {
+        if self == other { self } else { Self::Mixed }
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
@@ -58,6 +114,15 @@ pub enum EntryKind {
     Module,
 }
 
+/// Display metadata for a symbol's enclosing container (ADR 0003).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct OwnerLabel {
+    pub label: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub kind: Option<NodeKind>,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct CodeNode {
@@ -75,6 +140,33 @@ pub struct CodeNode {
     pub is_entry_point: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub entry_kind: Option<EntryKind>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub display_label: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub archetype: Option<Archetype>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub archetype_confidence: Option<ArchetypeConfidence>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub is_exported: Option<bool>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub is_default_export: Option<bool>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub is_async: Option<bool>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub directive: Option<Directive>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub is_ambient: Option<bool>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub summary: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub signature: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub owner_label: Option<OwnerLabel>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub overload_count: Option<usize>,
+    /// For `kind === "value"` nodes: whether at least one outgoing edge is Workflow-traversable.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub has_outgoing_traversable_edge: Option<bool>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -92,6 +184,8 @@ pub struct CallEdge {
     pub is_awaited: bool,
     pub resolution: Resolution,
     pub is_back_edge: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub detail: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
