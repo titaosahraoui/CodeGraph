@@ -1,0 +1,605 @@
+---
+source: crates/codegraph-core/tests/ts_fixtures.rs
+expression: "snap(\"src/components/UserCard.tsx\", include_str!(\"fixtures/ts/UserCard.tsx\"),)"
+---
+{
+  "call_sites": [
+    {
+      "callee": {
+        "Plain": {
+          "name": "useContext"
+        }
+      },
+      "caller_id": "src/components/UserCard.tsx::UserCard",
+      "contexts": [],
+      "edge_kind": "call",
+      "is_awaited": false,
+      "order": 1,
+      "position": {
+        "column": 16,
+        "line": 17
+      }
+    },
+    {
+      "callee": {
+        "Plain": {
+          "name": "useAuth"
+        }
+      },
+      "caller_id": "src/components/UserCard.tsx::UserCard",
+      "contexts": [],
+      "edge_kind": "call",
+      "is_awaited": false,
+      "order": 2,
+      "position": {
+        "column": 19,
+        "line": 18
+      }
+    },
+    {
+      "callee": {
+        "Plain": {
+          "name": "useState"
+        }
+      },
+      "caller_id": "src/components/UserCard.tsx::UserCard",
+      "contexts": [],
+      "edge_kind": "call",
+      "is_awaited": false,
+      "order": 3,
+      "position": {
+        "column": 34,
+        "line": 19
+      }
+    },
+    {
+      "callee": {
+        "Plain": {
+          "name": "formatHeading"
+        }
+      },
+      "caller_id": "src/components/UserCard.tsx::UserCard",
+      "contexts": [],
+      "edge_kind": "call",
+      "is_awaited": false,
+      "order": 4,
+      "position": {
+        "column": 32,
+        "line": 20
+      }
+    },
+    {
+      "callee": {
+        "Plain": {
+          "name": "useMemo"
+        }
+      },
+      "caller_id": "src/components/UserCard.tsx::UserCard",
+      "contexts": [],
+      "edge_kind": "call",
+      "is_awaited": false,
+      "order": 5,
+      "position": {
+        "column": 18,
+        "line": 20
+      }
+    },
+    {
+      "callee": {
+        "Plain": {
+          "name": "useCallback"
+        }
+      },
+      "caller_id": "src/components/UserCard.tsx::UserCard",
+      "contexts": [],
+      "edge_kind": "call",
+      "is_awaited": false,
+      "order": 6,
+      "position": {
+        "column": 23,
+        "line": 21
+      }
+    },
+    {
+      "callee": {
+        "Plain": {
+          "name": "useCallback"
+        }
+      },
+      "caller_id": "src/components/UserCard.tsx::UserCard",
+      "contexts": [],
+      "edge_kind": "call",
+      "is_awaited": false,
+      "order": 7,
+      "position": {
+        "column": 17,
+        "line": 22
+      }
+    },
+    {
+      "callee": {
+        "Plain": {
+          "name": "useEffect"
+        }
+      },
+      "caller_id": "src/components/UserCard.tsx::UserCard",
+      "contexts": [],
+      "edge_kind": "call",
+      "is_awaited": false,
+      "order": 8,
+      "position": {
+        "column": 2,
+        "line": 24
+      }
+    },
+    {
+      "callee": {
+        "Plain": {
+          "name": "closeModal"
+        }
+      },
+      "caller_id": "src/components/UserCard.tsx::UserCard",
+      "contexts": [
+        "callback"
+      ],
+      "edge_kind": "call",
+      "is_awaited": false,
+      "order": 9,
+      "position": {
+        "column": 48,
+        "line": 36
+      }
+    },
+    {
+      "callee": {
+        "Plain": {
+          "name": "saveAction"
+        }
+      },
+      "caller_id": "src/components/UserCard.tsx::UserCard",
+      "contexts": [
+        "conditional"
+      ],
+      "edge_kind": "call",
+      "is_awaited": false,
+      "order": 10,
+      "position": {
+        "column": 27,
+        "line": 37
+      }
+    },
+    {
+      "callee": {
+        "Plain": {
+          "name": "UserModal"
+        }
+      },
+      "caller_id": "src/components/UserCard.tsx::UserCard",
+      "contexts": [],
+      "edge_kind": "render",
+      "is_awaited": false,
+      "order": 11,
+      "position": {
+        "column": 7,
+        "line": 39
+      }
+    },
+    {
+      "callee": {
+        "Plain": {
+          "name": "setExpanded"
+        }
+      },
+      "caller_id": "src/components/UserCard.tsx::UserCard.handleToggle",
+      "contexts": [],
+      "edge_kind": "call",
+      "is_awaited": false,
+      "order": 1,
+      "position": {
+        "column": 41,
+        "line": 21
+      }
+    },
+    {
+      "callee": {
+        "Plain": {
+          "name": "saveUser"
+        }
+      },
+      "caller_id": "src/components/UserCard.tsx::UserCard.submit",
+      "contexts": [],
+      "edge_kind": "call",
+      "is_awaited": false,
+      "order": 1,
+      "position": {
+        "column": 35,
+        "line": 22
+      }
+    },
+    {
+      "callee": {
+        "Plain": {
+          "name": "trackView"
+        }
+      },
+      "caller_id": "src/components/UserCard.tsx::UserCard.effect",
+      "contexts": [],
+      "edge_kind": "call",
+      "is_awaited": false,
+      "order": 1,
+      "position": {
+        "column": 4,
+        "line": 25
+      }
+    },
+    {
+      "callee": {
+        "Plain": {
+          "name": "persist"
+        }
+      },
+      "caller_id": "src/components/UserCard.tsx::UserCard.saveAction",
+      "contexts": [],
+      "edge_kind": "call",
+      "is_awaited": false,
+      "order": 1,
+      "position": {
+        "column": 11,
+        "line": 30
+      }
+    },
+    {
+      "callee": {
+        "Plain": {
+          "name": "lazy"
+        }
+      },
+      "caller_id": "src/components/UserCard.tsx::<module>",
+      "contexts": [],
+      "edge_kind": "call",
+      "is_awaited": false,
+      "order": 1,
+      "position": {
+        "column": 25,
+        "line": 11
+      }
+    },
+    {
+      "callee": {
+        "Plain": {
+          "name": "memo"
+        }
+      },
+      "caller_id": "src/components/UserCard.tsx::<module>",
+      "contexts": [],
+      "edge_kind": "call",
+      "is_awaited": false,
+      "order": 2,
+      "position": {
+        "column": 24,
+        "line": 16
+      }
+    },
+    {
+      "callee": {
+        "Plain": {
+          "name": "forwardRef"
+        }
+      },
+      "caller_id": "src/components/UserCard.tsx::<module>",
+      "contexts": [],
+      "edge_kind": "call",
+      "is_awaited": false,
+      "order": 3,
+      "position": {
+        "column": 25,
+        "line": 44
+      }
+    }
+  ],
+  "symbols": [
+    {
+      "enclosing_fn": null,
+      "module": [],
+      "name": "UserCardProps",
+      "node": {
+        "filePath": "src/components/UserCard.tsx",
+        "id": "src/components/UserCard.tsx::UserCardProps",
+        "isAmbient": false,
+        "isDefaultExport": false,
+        "isEntryPoint": false,
+        "isExported": true,
+        "kind": "interface",
+        "label": "UserCardProps",
+        "language": "typescript",
+        "lineRange": [
+          7,
+          10
+        ]
+      },
+      "owner": null,
+      "trait_name": null
+    },
+    {
+      "enclosing_fn": null,
+      "module": [],
+      "name": "UserModal",
+      "node": {
+        "archetype": "component",
+        "archetypeConfidence": "syntax",
+        "directive": "client",
+        "filePath": "src/components/UserCard.tsx",
+        "id": "src/components/UserCard.tsx::UserModal",
+        "isAmbient": false,
+        "isDefaultExport": false,
+        "isEntryPoint": false,
+        "isExported": true,
+        "kind": "value",
+        "label": "UserModal",
+        "language": "typescript",
+        "lineRange": [
+          12,
+          12
+        ]
+      },
+      "owner": null,
+      "trait_name": null
+    },
+    {
+      "enclosing_fn": null,
+      "module": [],
+      "name": "UserCard",
+      "node": {
+        "archetype": "component",
+        "archetypeConfidence": "syntax",
+        "directive": "client",
+        "events": [
+          {
+            "handler": "handleToggle",
+            "inline": false,
+            "line": 36,
+            "prop": "onClick"
+          },
+          {
+            "handler": "submit",
+            "inline": false,
+            "line": 37,
+            "prop": "onClick"
+          },
+          {
+            "handler": "() => closeModal()",
+            "inline": true,
+            "line": 37,
+            "prop": "onKeyDown"
+          }
+        ],
+        "filePath": "src/components/UserCard.tsx",
+        "hooks": [
+          {
+            "label": "theme",
+            "line": 18,
+            "name": "useContext"
+          },
+          {
+            "label": "{ user }",
+            "line": 19,
+            "name": "useAuth"
+          },
+          {
+            "label": "[expanded, setExpanded]",
+            "line": 20,
+            "name": "useState"
+          },
+          {
+            "deps": "title, theme",
+            "label": "heading",
+            "line": 21,
+            "name": "useMemo"
+          },
+          {
+            "deps": "once",
+            "label": "handleToggle",
+            "line": 22,
+            "name": "useCallback"
+          },
+          {
+            "deps": "userId",
+            "label": "submit",
+            "line": 23,
+            "name": "useCallback"
+          }
+        ],
+        "id": "src/components/UserCard.tsx::UserCard",
+        "isAmbient": false,
+        "isAsync": false,
+        "isDefaultExport": false,
+        "isEntryPoint": false,
+        "isExported": true,
+        "kind": "function",
+        "label": "UserCard",
+        "language": "typescript",
+        "lineRange": [
+          17,
+          43
+        ],
+        "signature": "({ userId, title }: UserCardProps)",
+        "summary": "Displays a summary card for the user."
+      },
+      "owner": null,
+      "trait_name": null
+    },
+    {
+      "enclosing_fn": "src/components/UserCard.tsx::UserCard",
+      "module": [],
+      "name": "handleToggle",
+      "node": {
+        "archetype": "handler",
+        "archetypeConfidence": "heuristic",
+        "directive": "client",
+        "filePath": "src/components/UserCard.tsx",
+        "id": "src/components/UserCard.tsx::UserCard.handleToggle",
+        "isAmbient": false,
+        "isAsync": false,
+        "isDefaultExport": false,
+        "isEntryPoint": false,
+        "isExported": false,
+        "kind": "function",
+        "label": "handleToggle",
+        "language": "typescript",
+        "lineRange": [
+          22,
+          22
+        ],
+        "ownerLabel": {
+          "kind": "function",
+          "label": "UserCard"
+        },
+        "parentId": "src/components/UserCard.tsx::UserCard",
+        "signature": "()"
+      },
+      "owner": null,
+      "trait_name": null
+    },
+    {
+      "enclosing_fn": "src/components/UserCard.tsx::UserCard",
+      "module": [],
+      "name": "submit",
+      "node": {
+        "archetype": "handler",
+        "archetypeConfidence": "heuristic",
+        "directive": "client",
+        "filePath": "src/components/UserCard.tsx",
+        "id": "src/components/UserCard.tsx::UserCard.submit",
+        "isAmbient": false,
+        "isAsync": false,
+        "isDefaultExport": false,
+        "isEntryPoint": false,
+        "isExported": false,
+        "kind": "function",
+        "label": "submit",
+        "language": "typescript",
+        "lineRange": [
+          23,
+          23
+        ],
+        "ownerLabel": {
+          "kind": "function",
+          "label": "UserCard"
+        },
+        "parentId": "src/components/UserCard.tsx::UserCard",
+        "signature": "()"
+      },
+      "owner": null,
+      "trait_name": null
+    },
+    {
+      "enclosing_fn": "src/components/UserCard.tsx::UserCard",
+      "module": [],
+      "name": "effect",
+      "node": {
+        "archetype": "effect",
+        "archetypeConfidence": "syntax",
+        "directive": "client",
+        "displayLabel": "effect (on userId)",
+        "filePath": "src/components/UserCard.tsx",
+        "id": "src/components/UserCard.tsx::UserCard.effect",
+        "isAmbient": false,
+        "isAsync": false,
+        "isDefaultExport": false,
+        "isEntryPoint": false,
+        "isExported": false,
+        "kind": "function",
+        "label": "effect",
+        "language": "typescript",
+        "lineRange": [
+          25,
+          27
+        ],
+        "ownerLabel": {
+          "kind": "function",
+          "label": "UserCard"
+        },
+        "parentId": "src/components/UserCard.tsx::UserCard"
+      },
+      "owner": null,
+      "trait_name": null
+    },
+    {
+      "enclosing_fn": "src/components/UserCard.tsx::UserCard",
+      "module": [],
+      "name": "saveAction",
+      "node": {
+        "directive": "server",
+        "filePath": "src/components/UserCard.tsx",
+        "id": "src/components/UserCard.tsx::UserCard.saveAction",
+        "isAmbient": false,
+        "isAsync": true,
+        "isDefaultExport": false,
+        "isEntryPoint": false,
+        "isExported": false,
+        "kind": "function",
+        "label": "saveAction",
+        "language": "typescript",
+        "lineRange": [
+          29,
+          32
+        ],
+        "ownerLabel": {
+          "kind": "function",
+          "label": "UserCard"
+        },
+        "parentId": "src/components/UserCard.tsx::UserCard",
+        "signature": "()"
+      },
+      "owner": null,
+      "trait_name": null
+    },
+    {
+      "enclosing_fn": null,
+      "module": [],
+      "name": "TextInput",
+      "node": {
+        "archetype": "component",
+        "archetypeConfidence": "syntax",
+        "directive": "client",
+        "filePath": "src/components/UserCard.tsx",
+        "id": "src/components/UserCard.tsx::TextInput",
+        "isAmbient": false,
+        "isAsync": false,
+        "isDefaultExport": false,
+        "isEntryPoint": false,
+        "isExported": true,
+        "kind": "function",
+        "label": "TextInput",
+        "language": "typescript",
+        "lineRange": [
+          45,
+          47
+        ],
+        "signature": "(props, ref)"
+      },
+      "owner": null,
+      "trait_name": null
+    },
+    {
+      "enclosing_fn": null,
+      "module": [],
+      "name": "<module>",
+      "node": {
+        "displayLabel": "module init",
+        "filePath": "src/components/UserCard.tsx",
+        "id": "src/components/UserCard.tsx::<module>",
+        "isEntryPoint": false,
+        "kind": "module",
+        "label": "<module>",
+        "language": "typescript",
+        "lineRange": [
+          1,
+          47
+        ]
+      },
+      "owner": null,
+      "trait_name": null
+    }
+  ]
+}

@@ -37,6 +37,20 @@ export interface OwnerLabel {
   kind?: NodeKind;
 }
 
+export interface HookEntry {
+  name: string;
+  label: string;
+  line: number;
+  deps?: string;
+}
+
+export interface EventFact {
+  prop: string;
+  handler: string;
+  line: number;
+  inline: boolean;
+}
+
 export interface CodeNode {
   /** `relpath::Qualified.Path`, always `/` separators. */
   id: string;
@@ -59,9 +73,13 @@ export interface CodeNode {
   directive?: Directive;
   isAmbient?: boolean;
   summary?: string;
+  deprecated?: string;
   signature?: string;
   ownerLabel?: OwnerLabel;
   overloadCount?: number;
+  hooks?: HookEntry[];
+  returns?: string;
+  events?: EventFact[];
   /** For `kind === "value"` nodes: whether at least one outgoing edge is Workflow-traversable. */
   hasOutgoingTraversableEdge?: boolean;
 }

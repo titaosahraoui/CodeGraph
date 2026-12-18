@@ -2,11 +2,13 @@
 //! grammar, `.tsx`/`.jsx`/`.js`/`.mjs` with the TSX grammar (JSX allowed).
 
 use super::{FileAnalysis, LanguageAnalyzer};
-use crate::model::Language;
+use crate::model::{Directive, Language};
 use tree_sitter::Node;
 
 mod calls;
+mod classify;
 mod defs;
+mod docs;
 mod imports;
 
 pub struct TypeScriptAnalyzer;
@@ -47,7 +49,12 @@ impl LanguageAnalyzer for TypeScriptAnalyzer {
         };
         let root = tree.root_node();
         let found = defs::collect(rel_path, source, root);
-        let mut calls = calls::Collector::new(source, &found.boundaries);
+        let mut calls = calls::Collector::new(
+            source,
+            &found.boundaries,
+            &found.react_ns,
+            &found.use_memo_names,
+        );
         for (symbol, body) in &found.definitions {
             calls.body(&symbol.node.id, body);
         }
@@ -95,6 +102,63 @@ fn unparenthesized(mut node: Node) -> Node {
     node
 }
 
+/// `node` stripped of parentheses, `as` casts, `satisfies`, and `<T>` assertions.
+fn unwrap_expr(mut node: Node) -> Node {
+    loop {
+        match node.kind() {
+            "parenthesized_expression" | "as_expression" | "satisfies_expression" => {
+                match node.named_child(0) {
+                    Some(inner) => node = inner,
+                    None => break,
+                }
+            }
+            "type_assertion" => match node.named_child(1) {
+                Some(inner) => node = inner,
+                None => break,
+            },
+            _ => break,
+        }
+    }
+    node
+}
+
+/// Whether `node` has an anonymous token child matching `token` (e.g. `"async"`, `"declare"`, `"default"`).
+fn has_token(node: Node, token: &str) -> bool {
+    let mut cursor = node.walk();
+    node.children(&mut cursor)
+        .any(|c| !c.is_named() && c.kind() == token)
+}
+
+/// Whether `rel_path` is a TypeScript declaration file (`.d.ts`, `.d.mts`, `.d.cts`).
+fn is_declaration_file(rel_path: &str) -> bool {
+    rel_path.ends_with(".d.ts") || rel_path.ends_with(".d.mts") || rel_path.ends_with(".d.cts")
+}
+
+/// Reads a leading `"use client"` / `"use server"` directive prologue from a
+/// `program` or function `statement_block`. `tree-sitter-typescript` has no
+/// dedicated directive AST node.
+fn prologue_directive(source: &str, block: Node) -> Option<Directive> {
+    let mut cursor = block.walk();
+    for child in block.named_children(&mut cursor) {
+        if child.kind() == "comment" {
+            continue;
+        }
+        if child.kind() != "expression_statement" {
+            break;
+        }
+        let expr = child.named_child(0)?;
+        if expr.kind() != "string" {
+            break;
+        }
+        match string_value(source, expr).as_deref() {
+            Some("use client") => return Some(Directive::Client),
+            Some("use server") => return Some(Directive::Server),
+            _ => continue,
+        }
+    }
+    None
+}
+
 /// Functions written as expressions: `() => ..`, `function () {..}`.
 fn is_function_value(node: Node) -> bool {
     matches!(
@@ -138,16 +202,69 @@ fn express_route<'t>(source: &str, call: Node<'t>) -> Option<ExpressRoute<'t>> {
     let mut args = args
         .named_children(&mut cursor)
         .filter(|a| a.kind() != "comment");
-    let path = string_value(source, args.next()?)?;
+    let first = args.next()?;
     let handlers: Vec<Node> = args.collect();
     if handlers.is_empty() {
         return None;
     }
+    let path = if let Some(lit) = string_value(source, first) {
+        lit
+    } else if verb == "use" && !is_path_expression(source, first) {
+        return None;
+    } else {
+        docs::collapse_ws(text(source, first))
+    };
     Some(ExpressRoute {
         verb: verb.to_string(),
         path,
         handlers,
     })
+}
+
+/// Distinguishes pathful dynamic `app.use(USERS_PATH, router)` from pathless
+/// middleware registrations like `app.use(authMw, errorMw)` or `app.use(cors())`.
+fn is_path_expression(source: &str, node: Node) -> bool {
+    let node = unwrap_expr(node);
+    match node.kind() {
+        "template_string" | "regex" => true,
+        "binary_expression" => node
+            .child_by_field_name("operator")
+            .is_some_and(|op| text(source, op) == "+"),
+        "identifier" => is_path_like_ident(text(source, node)),
+        "member_expression" => {
+            let obj = node
+                .child_by_field_name("object")
+                .map(|o| text(source, o))
+                .unwrap_or("");
+            let prop = node
+                .child_by_field_name("property")
+                .map(|p| text(source, p))
+                .unwrap_or("");
+            matches!(
+                obj.to_ascii_uppercase().as_str(),
+                "ROUTES" | "PATHS" | "ENDPOINTS" | "API_ROUTES"
+            ) || is_path_like_ident(prop)
+        }
+        _ => false,
+    }
+}
+
+fn is_path_like_ident(ident: &str) -> bool {
+    if ident.is_empty() {
+        return false;
+    }
+    let all_caps = ident.len() >= 2
+        && ident
+            .chars()
+            .all(|c| c.is_ascii_uppercase() || c.is_ascii_digit() || c == '_');
+    let lower = ident.to_ascii_lowercase();
+    let suffix_match = [
+        "path", "prefix", "base", "url", "endpoint", "mount",
+    ]
+    .iter()
+    .any(|s| lower.ends_with(s));
+    all_caps && (ident.contains("PATH") || ident.contains("PREFIX") || ident.contains("ROUTE") || ident.contains("URL") || ident.contains("BASE") || ident.contains("ENDPOINT"))
+        || suffix_match
 }
 
 const TEST_FUNCTIONS: &[&str] = &["describe", "it", "test"];

@@ -29,9 +29,13 @@ fn node(id: &str, label: &str, kind: NodeKind) -> CodeNode {
         directive: None,
         is_ambient: None,
         summary: None,
+        deprecated: None,
         signature: None,
         owner_label: None,
         overload_count: None,
+        hooks: Vec::new(),
+        returns: None,
+        events: Vec::new(),
         has_outgoing_traversable_edge: None,
     }
 }
