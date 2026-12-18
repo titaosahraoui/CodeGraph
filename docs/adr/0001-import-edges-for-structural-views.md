@@ -9,6 +9,6 @@ The overview and folder view are built from **import edges** (file A imports a p
 
 ## Consequences
 
-- Library imports, type-only imports and barrel re-exports are filtered or followed so import edges stay meaningful (see GLOSSARY: Library, Lazy import).
+- Library imports, type-only imports and barrel re-exports are filtered or followed so import edges stay meaningful (see GLOSSARY: Library, Lazy import). **Revised by [ADR 0005](./0005-edge-kinds-wire-and-type-dependencies.md):** type-only imports are now retained in the IR (`isTypeOnly: true`) and counted for file reachability, while staying hidden by default behind a `"Types"` toggle.
 - TypeScript specifier resolution must understand tsconfig/jsconfig `paths` and `baseUrl`, otherwise aliased imports would be misclassified as libraries.
 - Two edge sources can disagree (a file imported but never called). That is expected, not a bug.
