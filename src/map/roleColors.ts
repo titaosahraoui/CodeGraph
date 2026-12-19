@@ -1,31 +1,89 @@
-// Role colours: the dot in the Explorer and the accent of file and folder nodes.
+// Role colors: theme-paired 7 semantic families + neutral (ADR 0007, ADR 0008).
 
+import type { Theme } from "../theme/theme";
+import {
+  SEMANTIC_FAMILIES,
+  familyColorVar,
+  type SemanticFamily,
+  type ThemeColor,
+} from "../theme/tokens";
 import type { Role } from "../types/structure";
 
-/** Readable on both the dark and the light background. */
-export const ROLE_COLORS: Record<Role, string> = {
-  entry: "#e5a50a",
-  middleware: "#d9822b",
-  router: "#c75d8e",
-  controller: "#4f8ff0",
-  registry: "#7a6cf0",
-  service: "#3fb27f",
-  repository: "#2aa6a6",
-  model: "#7ab648",
-  util: "#9a9fae",
-  page: "#e06c4f",
-  layout: "#c4a03a",
-  component: "#8e6cd8",
-  hook: "#d46fd0",
-  store: "#5ab0d8",
-  api: "#4fb7c4",
-  schema: "#34d399",
-  config: "#c8a951",
-  types: "#94a3b8",
-  barrel: "#c8a951",
-  other: "#6f7585",
-  mixed: "#5b6070",
+const ROLE_FAMILY: Record<Role, SemanticFamily> = {
+  // UI
+  page: "ui",
+  layout: "ui",
+  component: "ui",
+  hook: "ui",
+  // Entry / HTTP
+  entry: "entry",
+  middleware: "entry",
+  router: "entry",
+  api: "entry",
+  // Logic / Callable
+  controller: "logic",
+  registry: "logic",
+  service: "logic",
+  util: "logic",
+  // Data / Runtime
+  store: "data",
+  repository: "data",
+  model: "data",
+  schema: "data",
+  // Contract / Type
+  types: "contract",
+  // Module / Structural
+  config: "module",
+  barrel: "module",
+  // Neutral
+  other: "neutral",
+  mixed: "neutral",
 };
+
+function pairFor(role: Role): ThemeColor {
+  const family = SEMANTIC_FAMILIES[ROLE_FAMILY[role]];
+  return { dark: family.dark, light: family.light };
+}
+
+/** Theme-paired `{ dark, light }` hex values across all 21 structural roles. */
+export const ROLE_COLORS: Record<Role, ThemeColor> = {
+  entry: pairFor("entry"),
+  middleware: pairFor("middleware"),
+  router: pairFor("router"),
+  controller: pairFor("controller"),
+  registry: pairFor("registry"),
+  service: pairFor("service"),
+  repository: pairFor("repository"),
+  model: pairFor("model"),
+  util: pairFor("util"),
+  page: pairFor("page"),
+  layout: pairFor("layout"),
+  component: pairFor("component"),
+  hook: pairFor("hook"),
+  store: pairFor("store"),
+  api: pairFor("api"),
+  schema: pairFor("schema"),
+  config: pairFor("config"),
+  types: pairFor("types"),
+  barrel: pairFor("barrel"),
+  other: pairFor("other"),
+  mixed: pairFor("mixed"),
+};
+
+/** Semantic family for a structural file/folder role. */
+export function roleFamily(role: Role): SemanticFamily {
+  return ROLE_FAMILY[role];
+}
+
+/** Concrete hex color for `role` in `theme`. */
+export function roleColor(role: Role, theme: Theme): string {
+  return ROLE_COLORS[role][theme];
+}
+
+/** CSS custom property referencing the active theme's color for `role`. */
+export function roleColorVar(role: Role): string {
+  return familyColorVar(ROLE_FAMILY[role]);
+}
 
 const NAMES: Record<Role, string> = {
   entry: "Entry",

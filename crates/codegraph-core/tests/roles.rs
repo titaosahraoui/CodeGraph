@@ -20,6 +20,40 @@ fn files_get_roles_from_names_then_folders() {
         // The file name beats the folder.
         ("src/services/admin.controller.ts", Role::Controller),
         ("src/user.ts", Role::Other),
+        // Declaration files, types, schema, config (filename/stem/suffix).
+        ("src/global.d.ts", Role::Types),
+        ("src/env.d.mts", Role::Types),
+        ("src/types.d.cts", Role::Types),
+        ("src/services/api.d.ts", Role::Types),
+        ("src/user.types.ts", Role::Types),
+        ("src/UserTypes.ts", Role::Types),
+        ("src/types.ts", Role::Types),
+        ("src/components/types.ts", Role::Types),
+        ("src/types/user.ts", Role::Types),
+        ("src/user.schema.ts", Role::Schema),
+        ("src/UserSchema.ts", Role::Schema),
+        ("src/schema.ts", Role::Schema),
+        ("src/types/user.schema.ts", Role::Schema),
+        ("src/schemas/user.ts", Role::Schema),
+        ("src/schema/order.ts", Role::Schema),
+        ("vite.config.ts", Role::Config),
+        ("next.config.mjs", Role::Config),
+        ("src/app.config.dev.ts", Role::Config),
+        ("src/config.ts", Role::Config),
+        ("src/env.ts", Role::Config),
+        ("src/config/db.ts", Role::Config),
+        ("src/configs/app.ts", Role::Config),
+        // Exact-stem matching for Next.js App/Pages conventions.
+        ("app/page.tsx", Role::Page),
+        ("app/dashboard/layout.tsx", Role::Layout),
+        ("app/api/users/route.ts", Role::Router),
+        ("src/services/route.ts", Role::Router),
+        ("src/services/page.tsx", Role::Page),
+        ("src/services/layout.tsx", Role::Layout),
+        ("pages/index.tsx", Role::Page),
+        // Hook prefix still beats role suffixes.
+        ("src/hooks/useConfig.ts", Role::Hook),
+        ("src/useSchema.ts", Role::Hook),
     ];
     for (path, role) in cases {
         assert_eq!(classify_file(path), role, "{path}");

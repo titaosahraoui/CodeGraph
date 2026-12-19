@@ -11,7 +11,7 @@ use codegraph_core::structure::{
 use codegraph_core::walk::{ProjectAnalysis, SkippedFile};
 use codegraph_core::{
     Analysis, AnalyzeError, CallEdge, CancelToken, CodeNode, GraphData, HeuristicResolver,
-    JobControl, Phase, Progress, Resolution, analyze_job, reanalyze_job,
+    JobControl, MetadataUpgrades, Phase, Progress, Resolution, analyze_job, reanalyze_job,
 };
 use codegraph_lsp::{LanguageStatus, LspOptions, LspResolver, Servers};
 use serde::{Deserialize, Serialize};
@@ -158,6 +158,14 @@ impl AppState {
             old.resolver.shutdown();
         }
         resolver
+    }
+
+    /// Returns the already-open resolver for `root`, without starting one.
+    fn active_resolver_for(&self, root: &Path) -> Option<Arc<dyn ServerResolver>> {
+        let slot = lock(&self.resolver);
+        slot.as_ref()
+            .filter(|open| open.root == root)
+            .map(|open| Arc::clone(&open.resolver))
     }
 
     /// Stops the open project's servers (on quit, or after installing one
@@ -442,6 +450,7 @@ impl Job {
         let job_id = self.id;
         let resolver = state.resolver_for(&base.project.root, trusted);
         if let Work::Reanalyze(previous) = &self.work {
+            resolver.invalidate_hover_cache();
             resolver.files_changed(&changed_files(&previous.project, &base.project));
         }
         let progress = |p: Progress| {
@@ -456,13 +465,26 @@ impl Job {
             cancel: &self.cancel,
             progress: &progress,
         };
-        let mut answers = HashMap::new();
-        let mut shown = Arc::clone(&base);
-        let statuses =
-            resolver.resolve_answers(&base.project, &base.index, &control, &mut |batch| {
-                answers.extend(batch);
-                let next = Arc::new(base.with_answers(&answers));
-                let changes = next.graph.changes_from(&shown.graph);
+        struct PassState {
+            answers: HashMap<codegraph_core::SiteRef, codegraph_core::SiteAnswer>,
+            applied_metadata: MetadataUpgrades,
+            shown: Arc<Analysis>,
+        }
+        let pass = std::cell::RefCell::new(PassState {
+            answers: HashMap::new(),
+            applied_metadata: MetadataUpgrades::default(),
+            shown: Arc::clone(&base),
+        });
+        let statuses = resolver.resolve_pass2(
+            &base.project,
+            &base.index,
+            &base.imports.ambiguous_imports,
+            &control,
+            &mut |batch| {
+                let mut p = pass.borrow_mut();
+                p.answers.extend(batch);
+                let next = Arc::new(base.with_answers_and_metadata(&p.answers, &p.applied_metadata));
+                let changes = next.graph.changes_from(&p.shown.graph);
                 let revision = {
                     let mut jobs = lock(&state.jobs);
                     if !is_running(&jobs, job_id) || self.cancel.is_cancelled() {
@@ -471,9 +493,9 @@ impl Job {
                     *lock(&state.analysis) = Some(Arc::clone(&next));
                     (!changes.is_empty()).then(|| jobs.next_revision())
                 };
-                shown = next;
+                p.shown = next;
                 if let Some(revision) = revision {
-                    let (edge_count, heuristic_edge_count) = edge_counts(&shown);
+                    let (edge_count, heuristic_edge_count) = edge_counts(&p.shown);
                     emit(JobEvent::EdgesResolved {
                         job_id,
                         revision,
@@ -484,7 +506,37 @@ impl Job {
                         heuristic_edge_count,
                     });
                 }
-            });
+            },
+            &mut |meta| {
+                if meta.is_empty() {
+                    return;
+                }
+                let mut p = pass.borrow_mut();
+                p.applied_metadata.nodes.extend(meta.nodes);
+                p.applied_metadata.imports.extend(meta.imports);
+                let next = Arc::new(base.with_answers_and_metadata(&p.answers, &p.applied_metadata));
+                let upgraded_nodes = changed_nodes(&p.shown, &next);
+                let upgraded_import_edges = changed_import_edges(&p.shown, &next);
+                let revision = {
+                    let mut jobs = lock(&state.jobs);
+                    if !is_running(&jobs, job_id) || self.cancel.is_cancelled() {
+                        return;
+                    }
+                    *lock(&state.analysis) = Some(Arc::clone(&next));
+                    (!upgraded_nodes.is_empty() || !upgraded_import_edges.is_empty())
+                        .then(|| jobs.next_revision())
+                };
+                p.shown = next;
+                if let Some(revision) = revision {
+                    emit(JobEvent::MetadataUpgraded {
+                        job_id,
+                        revision,
+                        nodes: upgraded_nodes,
+                        import_edges: upgraded_import_edges,
+                    });
+                }
+            },
+        );
 
         let status_revision = {
             let mut jobs = lock(&state.jobs);
@@ -512,6 +564,32 @@ impl Job {
 
 fn is_running(jobs: &Jobs, job_id: JobId) -> bool {
     jobs.running.as_ref().is_some_and(|(id, _)| *id == job_id)
+}
+
+fn changed_nodes(before: &Analysis, after: &Analysis) -> Vec<CodeNode> {
+    let mut nodes: Vec<CodeNode> = after
+        .graph
+        .nodes()
+        .filter(|node| {
+            before.graph.node(&node.id).is_some_and(|prev| {
+                prev.archetype != node.archetype
+                    || prev.archetype_confidence != node.archetype_confidence
+            })
+        })
+        .cloned()
+        .collect();
+    nodes.sort_by(|a, b| a.id.cmp(&b.id));
+    nodes
+}
+
+fn changed_import_edges(before: &Analysis, after: &Analysis) -> Vec<ImportEdge> {
+    after
+        .imports
+        .edges
+        .iter()
+        .filter(|edge| !before.imports.edges.contains(edge))
+        .cloned()
+        .collect()
 }
 
 /// Files of `after` whose modified time differs from `before`'s, or that
@@ -626,6 +704,31 @@ pub fn get_folder_view(state: &AppState, path: &str) -> Result<MapView, String> 
 /// One file's definitions, internal calls and one-hop neighbours.
 pub fn get_file_view(state: &AppState, path: &str) -> Result<FileView, String> {
     with_analysis(state, |a| Ok(a.file_view(path)))
+}
+
+/// Cached on-demand `textDocument/hover` return-type signatures for
+/// unannotated TS callable/`value` symbols lacking TSDoc `summary` (ADR 0006).
+/// Returns `{ revision, signatures: {} }` silently when no LSP is active or in
+/// any fallback mode.
+pub fn get_hover_signatures(
+    state: &AppState,
+    node_ids: &[String],
+) -> Result<HoverSignaturesResponse, String> {
+    let (analysis, revision) = {
+        let jobs = lock(&state.jobs);
+        let analysis = state
+            .current()
+            .ok_or_else(|| "no project is open".to_string())?;
+        (analysis, jobs.revision)
+    };
+    let signatures = match state.active_resolver_for(&analysis.project.root) {
+        Some(resolver) => resolver.hover_signatures(&analysis, node_ids),
+        None => BTreeMap::new(),
+    };
+    Ok(HoverSignaturesResponse {
+        revision,
+        signatures,
+    })
 }
 
 /// Every listed file and folder of the open project, with roles.

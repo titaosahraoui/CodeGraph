@@ -101,6 +101,7 @@ export default function App() {
   const [centerRequest, setCenterRequest] = useState<CenterRequest | null>(null);
   // Only the latest workflow request may update the canvas.
   const latestRequest = useRef(0);
+  const pendingFocusNodeId = useRef<string | null>(null);
   const [job, dispatchJob] = useReducer(jobReducer, IDLE);
   // The job's language-server stage, after its snapshot opened the project.
   const [resolution, dispatchResolution] = useReducer(resolutionReducer, null);
@@ -384,9 +385,10 @@ export default function App() {
       else return;
       if (request !== latestRequest.current) return;
       setView(null);
-      setSelectedId(null);
+      setSelectedId(target.kind === "file" ? pendingFocusNodeId.current : null);
       setFocusedCycle(null);
-      setPanelNodeId(null);
+      setPanelNodeId(target.kind === "file" ? pendingFocusNodeId.current : null);
+      pendingFocusNodeId.current = null;
       // Expanding a node keeps the details of the node open.
       if (target.kind !== "overview") setMapPanel(null);
       setStructural(next);
@@ -462,7 +464,8 @@ export default function App() {
     else if (node.kind === "file") navigate({ kind: "file", path: node.path });
   }
 
-  function openMapSelection(selection: MapSelection) {
+  function openMapSelection(selection: MapSelection, focusNodeId?: string) {
+    pendingFocusNodeId.current = selection.kind === "file" ? (focusNodeId ?? null) : null;
     navigate({ kind: selection.kind, path: selection.path });
   }
 
@@ -776,6 +779,7 @@ export default function App() {
       {!mapPanel && panelDetails && (
         <DetailsPanel
           onTrace={(nodeId) => navigate({ kind: "workflow", rootId: nodeId })}
+          showOrder={current.kind === "workflow"}
           details={panelDetails}
           onSelect={selectAndCenter}
           onClose={() => setPanelNodeId(null)}

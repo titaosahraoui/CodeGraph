@@ -153,6 +153,19 @@ fn get_file_view(
     commands::get_file_view(&state, &path)
 }
 
+/// Fetches cached on-demand hover return-type signatures off the IPC thread.
+#[tauri::command]
+async fn get_hover_signatures(
+    app: AppHandle,
+    node_ids: Vec<String>,
+) -> Result<commands::HoverSignaturesResponse, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        commands::get_hover_signatures(&app.state::<AppState>(), &node_ids)
+    })
+    .await
+    .map_err(|e| format!("fetching hover signatures failed: {e}"))?
+}
+
 #[tauri::command]
 fn get_project_tree(
     state: State<'_, AppState>,
@@ -254,6 +267,7 @@ pub fn run() {
             get_overview,
             get_folder_view,
             get_file_view,
+            get_hover_signatures,
             get_project_tree,
             get_file_details,
             get_folder_details,

@@ -166,22 +166,65 @@ pub(crate) fn initialization_options(
     }
 }
 
+fn candidate_node_modules(launch: &ServerLaunch) -> Vec<PathBuf> {
+    let Some(dir) = launch.program.parent() else {
+        return Vec::new();
+    };
+    let mut dirs = Vec::new();
+    if let Some(parent) = dir.parent() {
+        dirs.push(parent.to_path_buf());
+    }
+    dirs.push(dir.join("node_modules"));
+    if let Some(parent) = dir.parent() {
+        dirs.push(parent.join("lib").join("node_modules"));
+    }
+    dirs
+}
+
 /// The `tsserver.js` of the `typescript` package installed with the
 /// server: beside it in `node_modules` (`node_modules/.bin/<server>`), in
 /// the `node_modules` next to a global npm shim (Windows), or in
 /// `lib/node_modules` beside a global `bin` (Unix).
 fn bundled_tsserver(launch: &ServerLaunch) -> Option<PathBuf> {
-    let dir = launch.program.parent()?;
-    let tsserver = |modules: &Path| modules.join("typescript").join("lib").join("tsserver.js");
-    [
-        dir.parent().map(tsserver),
-        Some(tsserver(&dir.join("node_modules"))),
-        dir.parent()
-            .map(|prefix| tsserver(&prefix.join("lib").join("node_modules"))),
-    ]
-    .into_iter()
-    .flatten()
-    .find(|p| p.is_file())
+    candidate_node_modules(launch)
+        .into_iter()
+        .map(|modules| modules.join("typescript").join("lib").join("tsserver.js"))
+        .find(|p| p.is_file())
+}
+
+fn is_ts7_dir(ts_dir: &Path) -> bool {
+    if ts_dir.join("lib").join("tsserver.js").is_file() {
+        return false;
+    }
+    let Ok(raw) = std::fs::read_to_string(ts_dir.join("package.json")) else {
+        return false;
+    };
+    let Ok(json) = serde_json::from_str::<Value>(&raw) else {
+        return false;
+    };
+    json["version"]
+        .as_str()
+        .and_then(|v| v.split('.').next())
+        .and_then(|major| major.parse::<u32>().ok())
+        .is_some_and(|major| major >= 7)
+}
+
+/// Whether the project has TypeScript 7 installed without `tsserver.js`.
+pub(crate) fn project_is_ts7_only(root: &Path) -> bool {
+    is_ts7_dir(&root.join("node_modules").join("typescript"))
+}
+
+/// Whether the language server's bundled TypeScript is version 7 without `tsserver.js`.
+pub(crate) fn bundled_is_ts7_only(launch: &ServerLaunch) -> bool {
+    candidate_node_modules(launch)
+        .into_iter()
+        .any(|modules| is_ts7_dir(&modules.join("typescript")))
+}
+
+pub(crate) fn ts7_requirement_message(server_name: &str) -> String {
+    format!(
+        "TypeScript 7 detected, but {server_name} requires TypeScript 6 (tsserver.js). Install typescript@6 beside {server_name} or in the project."
+    )
 }
 
 /// Every top-level `Cargo.toml` under `root`: those with no `Cargo.toml` in

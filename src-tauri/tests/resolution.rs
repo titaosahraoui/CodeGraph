@@ -4,12 +4,16 @@
 
 use codegraph_app_lib::commands::{self, AppState, JobEvent, JobRequest};
 use codegraph_app_lib::servers::ServerResolver;
+use codegraph_core::structure::AmbiguousImport;
 use codegraph_core::walk::ProjectAnalysis;
 use codegraph_core::{
-    CallResolver, HeuristicResolver, JobControl, Language, SiteAnswer, SiteRef, SymbolIndex,
+    Analysis, Archetype, ArchetypeConfidence, CallResolver, HeuristicResolver, ImportTypeUpgrade,
+    JobControl, Language, MetadataUpgrades, NodeKind, NodeMetadataUpgrade, SiteAnswer, SiteRef,
+    SymbolIndex,
 };
 use codegraph_lsp::{Fallback, FallbackReason, LanguageStatus};
 use serde_json::Value;
+use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
@@ -30,6 +34,8 @@ enum Script {
     Hang,
     /// Has no server for Rust.
     Missing,
+    /// Emits edge answers + TS metadata upgrades (optionally crashing mid-run).
+    Pass2Metadata { crash: bool },
 }
 
 /// What happened to the resolvers a state made.
@@ -40,6 +46,7 @@ struct Log {
     /// How many were shut down.
     shut_down: usize,
     changed_files: Vec<String>,
+    hover_invalidations: usize,
 }
 
 struct Scripted {
@@ -54,6 +61,18 @@ impl ServerResolver for Scripted {
         index: &SymbolIndex,
         job: &JobControl,
         on_answers: &mut dyn FnMut(Vec<(SiteRef, SiteAnswer)>),
+    ) -> Vec<LanguageStatus> {
+        self.resolve_pass2(project, index, &[], job, on_answers, &mut |_| {})
+    }
+
+    fn resolve_pass2(
+        &self,
+        project: &ProjectAnalysis,
+        index: &SymbolIndex,
+        ambiguous_imports: &[AmbiguousImport],
+        job: &JobControl,
+        on_answers: &mut dyn FnMut(Vec<(SiteRef, SiteAnswer)>),
+        on_metadata: &mut dyn FnMut(MetadataUpgrades),
     ) -> Vec<LanguageStatus> {
         let mut status = LanguageStatus {
             language: Language::Rust,
@@ -88,8 +107,80 @@ impl ServerResolver for Scripted {
                     message: "rust-analyzer is not installed".into(),
                 });
             }
+            Script::Pass2Metadata { crash } => {
+                status.language = Language::Typescript;
+                status.server = "typescript-language-server".into();
+                let mut batch = Vec::new();
+                for call in HeuristicResolver.resolve(project, index) {
+                    status.answered += 1;
+                    batch.push((
+                        SiteRef {
+                            file_idx: call.file_idx,
+                            site_idx: call.site_idx,
+                        },
+                        SiteAnswer::Targets {
+                            target_id: call.target_id,
+                            implementations: vec![],
+                        },
+                    ));
+                }
+                if !batch.is_empty() {
+                    on_answers(batch);
+                }
+                let mut meta = MetadataUpgrades::default();
+                for amb in ambiguous_imports {
+                    meta.imports.push(ImportTypeUpgrade {
+                        source: amb.source.clone(),
+                        target: amb.target.clone(),
+                        name: amb.name.clone(),
+                        is_type_only: true,
+                    });
+                }
+                for sym in project.files.iter().flat_map(|f| &f.symbols) {
+                    if sym.node.archetype_confidence == Some(ArchetypeConfidence::Heuristic) {
+                        meta.nodes.push(NodeMetadataUpgrade {
+                            node_id: sym.node.id.clone(),
+                            archetype: None,
+                            archetype_confidence: ArchetypeConfidence::Lsp,
+                        });
+                    }
+                }
+                if !meta.is_empty() {
+                    on_metadata(meta);
+                }
+                if crash {
+                    status.fallback = Some(Fallback {
+                        reason: FallbackReason::Crashed,
+                        message: "typescript-language-server crashed mid-run".into(),
+                    });
+                }
+            }
         }
         vec![status]
+    }
+
+    fn hover_signatures(
+        &self,
+        analysis: &Analysis,
+        node_ids: &[String],
+    ) -> BTreeMap<String, String> {
+        if !matches!(self.script, Script::Pass2Metadata { crash: false }) {
+            return BTreeMap::new();
+        }
+        let mut out = BTreeMap::new();
+        for id in node_ids {
+            if let Some(node) = analysis.graph.node(id)
+                && node.kind == NodeKind::Function
+                && node.summary.is_none()
+            {
+                out.insert(id.clone(), "→ string".to_string());
+            }
+        }
+        out
+    }
+
+    fn invalidate_hover_cache(&self) {
+        self.log.lock().unwrap().hover_invalidations += 1;
     }
 
     fn files_changed(&self, files: &[String]) {
@@ -359,4 +450,123 @@ fn trusting_a_project_is_remembered_and_restarts_its_servers_with_it() {
         .unwrap()
         .1;
     assert_eq!(snapshot["project"]["trusted"], true, "kept in app data");
+}
+
+fn ts_metadata_project(dir: &TempDir) -> PathBuf {
+    let proj = dir.path().join("ts-proj");
+    std::fs::create_dir_all(proj.join("src")).unwrap();
+    std::fs::write(proj.join("src/types.ts"), "export interface OnlyType { id: string }\n").unwrap();
+    std::fs::write(
+        proj.join("src/barrel.ts"),
+        "export * from 'some-pkg';\nexport * from './types';\n",
+    )
+    .unwrap();
+    std::fs::write(
+        proj.join("src/main.ts"),
+        "import { OnlyType } from './barrel';\nexport function helper() { return 'ok'; }\nexport function useFake() { helper(); return 1; }\nexport type Alias = OnlyType;\n",
+    )
+    .unwrap();
+    proj
+}
+
+#[test]
+fn metadata_upgraded_emits_before_resolver_status_with_monotonic_revision_and_hover_invalidates() {
+    let tmp = TempDir::new().unwrap();
+    let proj = ts_metadata_project(&tmp);
+    let (state, log) = state_with(&tmp, Script::Pass2Metadata { crash: true });
+
+    let events = run(&state, JobRequest::Open(proj.clone()));
+    assert_eq!(
+        names(&events),
+        [
+            "analysis://progress",
+            "analysis://snapshot",
+            "analysis://edges-resolved",
+            "analysis://metadata-upgraded",
+            "analysis://resolver-status",
+            "analysis://progress",
+        ],
+        "metadata-upgraded must emit before resolver-status even on partial fallback"
+    );
+
+    let snap_rev = events
+        .iter()
+        .find(|(n, _)| n == "analysis://snapshot")
+        .unwrap()
+        .1["revision"]
+        .as_u64()
+        .unwrap();
+    let edge_rev = events
+        .iter()
+        .find(|(n, _)| n == "analysis://edges-resolved")
+        .unwrap()
+        .1["revision"]
+        .as_u64()
+        .unwrap();
+    let meta_ev = &events
+        .iter()
+        .find(|(n, _)| n == "analysis://metadata-upgraded")
+        .unwrap()
+        .1;
+    let meta_rev = meta_ev["revision"].as_u64().unwrap();
+    let status_rev = events
+        .iter()
+        .find(|(n, _)| n == "analysis://resolver-status")
+        .unwrap()
+        .1["revision"]
+        .as_u64()
+        .unwrap();
+    assert!(snap_rev < edge_rev && edge_rev < meta_rev && meta_rev < status_rev);
+
+    let upgraded_nodes = meta_ev["nodes"].as_array().unwrap();
+    let fake_node = upgraded_nodes
+        .iter()
+        .find(|n| n["id"] == "src/main.ts::useFake")
+        .expect("useFake upgraded");
+    assert!(fake_node["archetype"].is_null());
+    assert_eq!(fake_node["archetypeConfidence"], "lsp");
+    assert_eq!(fake_node["kind"], "function");
+    assert!(
+        meta_ev["importEdges"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|e| e["source"] == "src/main.ts"
+                && e["target"] == "src/types.ts"
+                && e["isTypeOnly"] == true)
+    );
+
+    // State retains verified edge + metadata upgrade after partial crash.
+    let graph = commands::get_full_graph(&state).unwrap();
+    let fake = graph.nodes.iter().find(|n| n.id == "src/main.ts::useFake").unwrap();
+    assert_eq!(fake.archetype, None);
+    assert_eq!(fake.archetype_confidence, Some(ArchetypeConfidence::Lsp));
+    assert!(graph.edges.iter().all(|e| e.resolution == codegraph_core::Resolution::Lsp));
+    assert_ne!(fake.archetype, Some(Archetype::Hook));
+
+    // In fallback mode (crash), hover returns {} silently with monotonic revision.
+    let hover = commands::get_hover_signatures(&state, &["src/main.ts::helper".into()]).unwrap();
+    assert!(hover.revision >= status_rev);
+    assert!(hover.signatures.is_empty());
+
+    // Now with a healthy server: hover returns signatures, reanalyze invalidates hover cache,
+    // and trust change creates a fresh resolver.
+    let (live_state, live_log) = state_with(&tmp, Script::Pass2Metadata { crash: false });
+    run(&live_state, JobRequest::Open(proj.clone()));
+    let hover_live =
+        commands::get_hover_signatures(&live_state, &["src/main.ts::helper".into()]).unwrap();
+    assert_eq!(
+        hover_live.signatures.get("src/main.ts::helper").map(String::as_str),
+        Some("→ string")
+    );
+    assert_eq!(live_log.lock().unwrap().hover_invalidations, 0);
+
+    run(&live_state, JobRequest::Reanalyze);
+    assert_eq!(live_log.lock().unwrap().hover_invalidations, 1);
+
+    commands::set_project_trust(&live_state, true).unwrap();
+    run(&live_state, JobRequest::Reanalyze);
+    assert_eq!(live_log.lock().unwrap().made.len(), 2);
+    assert_eq!(live_log.lock().unwrap().shut_down, 1);
+    let _ = log;
 }

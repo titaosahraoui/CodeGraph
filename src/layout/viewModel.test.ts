@@ -1,7 +1,14 @@
 import { describe, expect, it } from "vitest";
 import type { CallEdge, CodeNode, GraphData } from "../types/graph";
-import { BACK_EDGE_COLOR, RENDER_EDGE_COLOR, toFlowElements, type CallFlowEdge } from "./viewModel";
-import { layoutLeftToRight } from "./elkLayout";
+import {
+  BACK_EDGE_COLOR,
+  RENDER_EDGE_COLOR,
+  edgeTooltip,
+  mergeParallelEdges,
+  toFlowElements,
+  type CallFlowEdge,
+} from "./viewModel";
+import { FILE_HEIGHT, FILE_WIDTH, NODE_HEIGHT, NODE_WIDTH, layoutLeftToRight } from "./elkLayout";
 
 function codeNode(id: string, extra: Partial<CodeNode> = {}): CodeNode {
   return {
@@ -54,9 +61,9 @@ describe("toFlowElements", () => {
   it("labels each edge with its step number", () => {
     const { edges } = toFlowElements(graph);
     expect(edges.map((e) => [e.id, e.source, e.target, e.label])).toEqual([
-      ["src/main.rs::main->src/main.rs::a", "src/main.rs::main", "src/main.rs::a", "1"],
-      ["src/main.rs::a->src/main.rs::b", "src/main.rs::a", "src/main.rs::b", "1"],
-      ["src/main.rs::main->src/main.rs::b", "src/main.rs::main", "src/main.rs::b", "2"],
+      ["src/main.rs::main->src/main.rs::a#call", "src/main.rs::main", "src/main.rs::a", "1"],
+      ["src/main.rs::a->src/main.rs::b#call", "src/main.rs::a", "src/main.rs::b", "1"],
+      ["src/main.rs::main->src/main.rs::b#call", "src/main.rs::main", "src/main.rs::b", "2"],
     ]);
   });
 
@@ -131,8 +138,12 @@ describe("edge flags and merging", () => {
     const e = flowEdgeFor(edge(A, B, 1, { resolution: "lsp" }));
     expect(e.label).toBe("1");
     expect(e.style?.strokeDasharray).toBeUndefined();
+    expect(e.style?.strokeWidth).toBe(1.8);
     expect(e.type).toBeUndefined();
+    expect(e.markerStart).toBeUndefined();
+    expect(e.markerEnd).toBe("url(#cg-end-filledTriangle-call)");
     expect(e.data).toEqual({
+      edgeKind: "call",
       orders: [1],
       conditional: false,
       dispatch: false,
@@ -140,74 +151,198 @@ describe("edge flags and merging", () => {
       loop: false,
       awaited: false,
       heuristic: false,
+      heuristicCount: 0,
+      totalCount: 1,
+      details: [],
       backEdge: false,
     });
   });
 
-  it("de-emphasizes heuristic edges and draws language-server edges at full strength", () => {
+  it("de-emphasizes full-heuristic edges at 0.6 opacity and draws language-server edges at full strength", () => {
     const guessed = flowEdgeFor(edge(A, B, 1, { resolution: "heuristic" }));
     expect(guessed.data?.heuristic).toBe(true);
-    expect(guessed.style?.opacity).toBeLessThan(1);
+    expect(guessed.data?.heuristicCount).toBe(1);
+    expect(guessed.data?.totalCount).toBe(1);
+    expect(guessed.style?.opacity).toBe(0.6);
     const confirmed = flowEdgeFor(edge(A, B, 1, { resolution: "lsp" }));
     expect(confirmed.style?.opacity).toBeUndefined();
   });
 
   it("keeps dashes on de-emphasized conditional edges", () => {
     const e = flowEdgeFor(edge(A, B, 1, { contexts: ["conditional"], resolution: "heuristic" }));
-    expect(e.style?.strokeDasharray).toBeDefined();
-    expect(e.style?.opacity).toBeLessThan(1);
+    expect(e.style?.strokeDasharray).toBe("6 4");
+    expect(e.style?.opacity).toBe(0.6);
   });
 
-  it("de-emphasizes a merged edge only when every call was resolved heuristically", () => {
+  it("keeps full opacity on partially heuristic merged edges and tracks heuristicCount/totalCount", () => {
     const mixed = flowEdgesFor([edge(A, B, 1, { resolution: "heuristic" }), edge(A, B, 2, { resolution: "lsp" })])[0];
-    expect(mixed.data?.heuristic).toBe(false);
+    expect(mixed.data?.heuristic).toBe(true);
+    expect(mixed.data?.heuristicCount).toBe(1);
+    expect(mixed.data?.totalCount).toBe(2);
     expect(mixed.style?.opacity).toBeUndefined();
   });
 
   it("dashes conditional calls, including ones nested in a loop", () => {
-    expect(flowEdgeFor(edge(A, B, 1, { contexts: ["conditional"] })).style?.strokeDasharray).toBeDefined();
+    expect(flowEdgeFor(edge(A, B, 1, { contexts: ["conditional"] })).style?.strokeDasharray).toBe("6 4");
     const nested = flowEdgeFor(edge(A, B, 1, { contexts: ["loop", "conditional"] }));
-    expect(nested.style?.strokeDasharray).toBeDefined();
+    expect(nested.style?.strokeDasharray).toBe("6 4");
     expect(nested.data?.conditional).toBe(true);
   });
 
-  it("dots dispatch edges so dynamic dispatch differs from direct and conditional calls", () => {
-    const direct = flowEdgeFor(edge(A, B, 1)).style?.strokeDasharray;
-    const conditional = flowEdgeFor(edge(A, B, 1, { contexts: ["conditional"] })).style?.strokeDasharray;
-    const dispatch = flowEdgeFor(edge(A, B, 1, { edgeKind: "dispatch" }));
-    expect(dispatch.data?.dispatch).toBe(true);
-    expect(dispatch.style?.strokeDasharray).toBeDefined();
-    expect(dispatch.style?.strokeDasharray).not.toBe(conditional);
-    expect(direct).toBeUndefined();
-    const conditionalDispatch = flowEdgeFor(edge(A, B, 1, { edgeKind: "dispatch", contexts: ["conditional"] }));
-    expect(conditionalDispatch.style?.strokeDasharray).toBeDefined();
-    expect([conditional, dispatch.style?.strokeDasharray]).not.toContain(conditionalDispatch.style?.strokeDasharray);
-  });
-
-  it("colours render edges so a component tree differs from calls, keeping the dash patterns", () => {
+  it("encodes all 6 EdgeKinds with collision-free dashes, widths, opacity, and markers", () => {
+    const call = flowEdgeFor(edge(A, B, 1, { edgeKind: "call", resolution: "lsp" }));
     const render = flowEdgeFor(edge(A, B, 1, { edgeKind: "render", resolution: "lsp" }));
-    expect(render.data?.render).toBe(true);
-    expect(render.style?.stroke).toBe(RENDER_EDGE_COLOR);
+    const inst = flowEdgeFor(edge(A, B, 1, { edgeKind: "instantiate", resolution: "lsp" }));
+    const dispatch = flowEdgeFor(edge(A, B, 1, { edgeKind: "dispatch", resolution: "lsp" }));
+    const wire = flowEdgeFor(edge(A, B, 1, { edgeKind: "wire", resolution: "lsp" }));
+    const typeRef = flowEdgeFor(edge(A, B, 1, { edgeKind: "typeRef", resolution: "lsp" }));
+
+    expect(call.style).toMatchObject({ stroke: "var(--edge-call)", strokeWidth: 1.8 });
+    expect(call.style?.strokeDasharray).toBeUndefined();
+    expect(call.markerStart).toBeUndefined();
+    expect(call.markerEnd).toBe("url(#cg-end-filledTriangle-call)");
+
+    expect(render.style).toMatchObject({ stroke: RENDER_EDGE_COLOR, strokeWidth: 1.8 });
     expect(render.style?.strokeDasharray).toBeUndefined();
-    expect(flowEdgeFor(edge(A, B, 1)).style?.stroke).toBeUndefined();
+    expect(render.markerStart).toBeUndefined();
+    expect(render.markerEnd).toBe("url(#cg-end-filledTriangle-render)");
 
-    const conditionalRender = flowEdgeFor(edge(A, B, 1, { edgeKind: "render", contexts: ["conditional"] }));
-    expect(conditionalRender.style?.stroke).toBe(RENDER_EDGE_COLOR);
-    expect(conditionalRender.style?.strokeDasharray).toBeDefined();
+    expect(inst.style).toMatchObject({ stroke: "var(--edge-instantiate)", strokeWidth: 1.8 });
+    expect(inst.style?.strokeDasharray).toBeUndefined();
+    expect(inst.markerStart).toBe("url(#cg-start-hollowDiamond-instantiate)");
+    expect(inst.markerEnd).toBe("url(#cg-end-filledTriangle-instantiate)");
 
-    const mixed = flowEdgesFor([edge(A, B, 1, { edgeKind: "render" }), edge(A, B, 2)])[0];
-    expect(mixed.data?.render).toBe(false);
+    expect(dispatch.style).toMatchObject({
+      stroke: "var(--edge-dispatch)",
+      strokeWidth: 1.8,
+      strokeDasharray: "1.5 4",
+      strokeLinecap: "round",
+    });
+    expect(dispatch.markerStart).toBeUndefined();
+    expect(dispatch.markerEnd).toBe("url(#cg-end-openChevron-dispatch)");
+
+    expect(wire.style).toMatchObject({
+      stroke: "var(--edge-wire)",
+      strokeWidth: 1.7,
+      strokeDasharray: "4 3",
+    });
+    expect(wire.markerStart).toBe("url(#cg-start-hollowCircle-wire)");
+    expect(wire.markerEnd).toBe("url(#cg-end-openChevron-wire)");
+
+    expect(typeRef.style).toMatchObject({
+      stroke: "var(--edge-typeRef)",
+      strokeWidth: 1.25,
+      strokeDasharray: "3 4",
+      opacity: 0.78,
+    });
+    expect(typeRef.markerStart).toBeUndefined();
+    expect(typeRef.markerEnd).toBe("url(#cg-end-hollowTriangle-typeRef)");
+
+    const condDispatch = flowEdgeFor(edge(A, B, 1, { edgeKind: "dispatch", contexts: ["conditional"], resolution: "lsp" }));
+    expect(condDispatch.style?.strokeDasharray).toBe("6 3 1.5 3");
+    expect(condDispatch.style?.strokeLinecap).toBe("round");
+
+    const condInst = flowEdgeFor(edge(A, B, 1, { edgeKind: "instantiate", contexts: ["conditional"], resolution: "lsp" }));
+    expect(condInst.style?.strokeDasharray).toBe("6 4");
   });
 
-  it("draws a render back-edge in the back-edge colour", () => {
-    const e = flowEdgeFor(edge(A, B, 1, { edgeKind: "render", isBackEdge: true }));
-    expect(e.style?.stroke).toBe(BACK_EDGE_COLOR);
+  it("keeps parallel edges of different edgeKinds separate", () => {
+    const edges = flowEdgesFor([
+      edge(A, B, 1, { edgeKind: "call", resolution: "lsp" }),
+      edge(A, B, 2, { edgeKind: "render", resolution: "lsp" }),
+      edge(A, B, 3, { edgeKind: "wire", detail: "onClick", resolution: "lsp" }),
+      edge(A, B, 4, { edgeKind: "typeRef", detail: "Props", resolution: "lsp" }),
+    ]);
+    expect(edges.map((e) => e.data?.edgeKind)).toEqual(["call", "render", "wire", "typeRef"]);
+    expect(edges.map((e) => e.id)).toEqual([
+      `${A}->${B}#call`,
+      `${A}->${B}#render`,
+      `${A}->${B}#wire`,
+      `${A}->${B}#typeRef`,
+    ]);
   });
 
-  it("dots a merged edge only when every call is a dispatch", () => {
-    const mixed = flowEdgesFor([edge(A, B, 1, { edgeKind: "dispatch" }), edge(A, B, 2)])[0];
-    expect(mixed.data?.dispatch).toBe(false);
-    expect(mixed.style?.strokeDasharray).toBeUndefined();
+  it("keeps wire and typeRef free of conditional/loop/awaited cues", () => {
+    const wire = flowEdgeFor(
+      edge(A, B, 2, {
+        edgeKind: "wire",
+        contexts: ["conditional", "loop"],
+        isAwaited: true,
+        resolution: "lsp",
+      }),
+    );
+    expect(wire.data?.conditional).toBe(false);
+    expect(wire.data?.loop).toBe(false);
+    expect(wire.data?.awaited).toBe(false);
+    expect(wire.style?.strokeDasharray).toBe("4 3");
+    expect(wire.label).toBe("2");
+
+    const typeRef = flowEdgeFor(
+      edge(A, B, 3, {
+        edgeKind: "typeRef",
+        contexts: ["conditional", "loop"],
+        isAwaited: true,
+        resolution: "lsp",
+      }),
+    );
+    expect(typeRef.data?.conditional).toBe(false);
+    expect(typeRef.data?.loop).toBe(false);
+    expect(typeRef.data?.awaited).toBe(false);
+    expect(typeRef.style?.strokeDasharray).toBe("3 4");
+    expect(typeRef.label).toBe("3");
+  });
+
+  it("preserves underlying EdgeKind dash and markers on back-edges while applying back-edge color", () => {
+    const wireBack = flowEdgeFor(edge(B, A, 2, { edgeKind: "wire", isBackEdge: true, resolution: "lsp" }));
+    expect(wireBack.type).toBe("back");
+    expect(wireBack.style?.stroke).toBe(BACK_EDGE_COLOR);
+    expect(wireBack.style?.strokeDasharray).toBe("4 3");
+    expect(wireBack.markerStart).toBe("url(#cg-start-hollowCircle-back)");
+    expect(wireBack.markerEnd).toBe("url(#cg-end-openChevron-back)");
+
+    const renderBack = flowEdgeFor(edge(B, A, 1, { edgeKind: "render", isBackEdge: true, resolution: "lsp" }));
+    expect(renderBack.style?.stroke).toBe(BACK_EDGE_COLOR);
+    expect(renderBack.markerStart).toBeUndefined();
+    expect(renderBack.markerEnd).toBe("url(#cg-end-filledTriangle-back)");
+  });
+
+  it("collects deduplicated sorted details and formats informative hover tooltips", () => {
+    const merged = flowEdgesFor([
+      edge(A, B, 1, { edgeKind: "wire", detail: "use", resolution: "heuristic" }),
+      edge(A, B, 3, { edgeKind: "wire", detail: "onClick", resolution: "lsp" }),
+      edge(A, B, 2, { edgeKind: "wire", detail: "onClick", resolution: "lsp" }),
+    ])[0];
+    expect(merged.data?.details).toEqual(["onClick", "use"]);
+    expect(edgeTooltip(A, B, merged.data!)).toBe(
+      `${A} → ${B} · wire\ndetails: onClick, use\n1/3 heuristic`,
+    );
+
+    const flagged = flowEdgesFor([
+      edge(A, B, 1, {
+        edgeKind: "call",
+        contexts: ["conditional", "loop"],
+        isAwaited: true,
+        isBackEdge: true,
+        resolution: "lsp",
+      }),
+    ])[0];
+    expect(edgeTooltip(A, B, flagged.data!)).toBe(
+      `${A} → ${B} · call\nconditional, loop, awaited, backEdge`,
+    );
+  });
+
+  it("uses ×N multiplicity labels without step numbers in file mode", () => {
+    const single = mergeParallelEdges([edge(A, B, 5, { resolution: "lsp" })], { mode: "file" })[0];
+    expect(single.label).toBe("");
+
+    const multi = mergeParallelEdges(
+      [
+        edge(A, B, 1, { contexts: ["loop"], resolution: "lsp" }),
+        edge(A, B, 4, { isAwaited: true, resolution: "lsp" }),
+      ],
+      { mode: "file" },
+    )[0];
+    expect(multi.label).toBe("×2 ⟳ ⏱");
   });
 
   it("badges loop and awaited calls", () => {
@@ -222,20 +357,27 @@ describe("edge flags and merging", () => {
     expect(e.style?.strokeDasharray).toBeUndefined();
   });
 
-  it("merges parallel calls between the same pair into one edge labelled in order", () => {
+  it("merges parallel calls between the same pair and edgeKind into one edge labelled in order", () => {
     const edges = flowEdgesFor([edge(A, B, 7), edge(A, B, 1), edge(B, A, 2), edge(A, B, 4)]);
     expect(edges.map((e) => [e.id, e.label])).toEqual([
-      ["src/main.rs::a->src/main.rs::b", "1, 4, 7"],
-      ["src/main.rs::b->src/main.rs::a", "2"],
+      ["src/main.rs::a->src/main.rs::b#call", "1, 4, 7"],
+      ["src/main.rs::b->src/main.rs::a#call", "2"],
     ]);
   });
 
   it("dashes a merged edge only when every call is conditional, badges it when any call loops or awaits", () => {
-    const mixedEdge = flowEdgesFor([edge(A, B, 1, { contexts: ["conditional"] }), edge(A, B, 2, { isAwaited: true }), edge(A, B, 3, { contexts: ["loop"] })])[0];
+    const mixedEdge = flowEdgesFor([
+      edge(A, B, 1, { contexts: ["conditional"] }),
+      edge(A, B, 2, { isAwaited: true }),
+      edge(A, B, 3, { contexts: ["loop"] }),
+    ])[0];
     expect(mixedEdge.style?.strokeDasharray).toBeUndefined();
     expect(mixedEdge.label).toBe("1, 2, 3 ⟳ ⏱");
-    const allConditionalEdge = flowEdgesFor([edge(A, B, 1, { contexts: ["conditional"] }), edge(A, B, 2, { contexts: ["loop", "conditional"] })])[0];
-    expect(allConditionalEdge.style?.strokeDasharray).toBeDefined();
+    const allConditionalEdge = flowEdgesFor([
+      edge(A, B, 1, { contexts: ["conditional"] }),
+      edge(A, B, 2, { contexts: ["loop", "conditional"] }),
+    ])[0];
+    expect(allConditionalEdge.style?.strokeDasharray).toBe("6 4");
   });
 
   it("marks back-edges as return arrows with a ↺ badge", () => {
@@ -244,6 +386,13 @@ describe("edge flags and merging", () => {
     expect(back.data?.backEdge).toBe(true);
     expect(back.label).toBe("2 ⟳ ↺");
     expect(back.markerEnd).toBeDefined();
+  });
+
+  it("uses fixed 224×72 layout dimensions for code, file, and folder cards", () => {
+    expect(NODE_WIDTH).toBe(224);
+    expect(NODE_HEIGHT).toBe(72);
+    expect(FILE_WIDTH).toBe(224);
+    expect(FILE_HEIGHT).toBe(72);
   });
 });
 

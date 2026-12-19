@@ -740,7 +740,7 @@ fn an_untrusted_project_is_not_served_by_its_own_typescript() {
     };
 
     let (reason, message) = fallback_of(&run(false)).expect("untrusted falls back");
-    assert_eq!(reason, FallbackReason::Failed);
+    assert_eq!(reason, FallbackReason::Untrusted);
     assert!(message.contains("TypeScript"), "{message}");
     assert_eq!(
         fallback_of(&run(true)),
@@ -828,4 +828,481 @@ fn pyright_answers_upgrade_python_edges_and_unanswered_calls_stay_heuristic() {
             ),
         ])
     );
+}
+
+fn run_pass2(
+    fx: &Fixture,
+    resolver: &LspResolver,
+) -> (
+    Analysis,
+    Vec<LanguageStatus>,
+    Vec<codegraph_core::MetadataUpgrades>,
+) {
+    let base = analyze(&fx.root(), &HeuristicResolver);
+    let never = CancelToken::default();
+    let job = JobControl {
+        cancel: &never,
+        progress: &|_| {},
+    };
+    let mut answers = std::collections::HashMap::new();
+    let mut metas = Vec::new();
+    let statuses = resolver.resolve_pass2(
+        &base.project,
+        &base.index,
+        &base.imports.ambiguous_imports,
+        &job,
+        &mut |batch| answers.extend(batch),
+        &mut |meta| metas.push(meta),
+    );
+    let mut combined = codegraph_core::MetadataUpgrades::default();
+    for m in &metas {
+        combined.nodes.extend(m.nodes.clone());
+        combined.imports.extend(m.imports.clone());
+    }
+    let final_analysis = base.with_answers_and_metadata(&answers, &combined);
+    (final_analysis, statuses, metas)
+}
+
+#[test]
+fn node_modules_definitions_classify_as_outside_and_drop_heuristic_edges() {
+    let src = "import { helper } from 'pkg';\nexport function run() { helper(); }\n";
+    let local = "export function helper() {}\n";
+    let fx = Fixture::new(&[
+        ("src/main.ts", src),
+        ("src/other.ts", local),
+        ("packages/app/node_modules/pkg/index.d.ts", "export declare function helper(): void;\n"),
+        ("node_modules/pkg/index.d.ts", "export declare function helper(): void;\n"),
+    ]);
+    // Also test a site where a heuristic edge exists (unimported `helper()` matching src/other.ts).
+    let src_heur = "export function run() { helper(); }\n";
+    let fx2 = Fixture::new(&[
+        ("src/main.ts", src_heur),
+        ("src/other.ts", local),
+        ("node_modules/pkg/index.d.ts", "export declare function helper(): void;\n"),
+    ]);
+    assert_eq!(
+        analyze(&fx2.root(), &HeuristicResolver).graph.edges().count(),
+        1,
+        "heuristic matches unique global helper"
+    );
+    let script = json!({ "definitions": {
+        at("src/main.ts", src_heur, "helper();"): loc("node_modules/pkg/index.d.ts", 0),
+    }});
+    let a = analyze(&fx2.root(), &ts_resolver(&fx2, script));
+    assert_eq!(edges(&a), BTreeSet::new(), "root node_modules must drop heuristic edge");
+
+    let fx3 = Fixture::new(&[
+        ("src/main.ts", src_heur),
+        ("src/other.ts", local),
+        ("packages/app/node_modules/pkg/index.d.ts", "export declare function helper(): void;\n"),
+    ]);
+    let script3 = json!({ "definitions": {
+        at("src/main.ts", src_heur, "helper();"): loc("packages/app/node_modules/pkg/index.d.ts", 0),
+    }});
+    let a3 = analyze(&fx3.root(), &ts_resolver(&fx3, script3));
+    assert_eq!(edges(&a3), BTreeSet::new(), "nested node_modules must drop heuristic edge");
+
+    let _ = fx;
+}
+
+#[test]
+fn local_variable_guard_returns_external_and_drops_heuristic_edge() {
+    // Global `setN` exists elsewhere, so heuristic matches `setN()` to it.
+    // LSP says `setN` is a destructured local inside `Counter` (line 1, not
+    // Counter's first line 0, and not its own CodeNode).
+    let counter = "export function Counter() {\n  const { setN } = getLocal();\n  setN();\n}\n";
+    let other = "export function setN() {}\n";
+    let fx = Fixture::new(&[("src/counter.tsx", counter), ("src/other.ts", other)]);
+    assert_eq!(
+        analyze(&fx.root(), &HeuristicResolver).graph.edges().count(),
+        1,
+        "heuristic links global setN"
+    );
+    let script = json!({ "definitions": {
+        at("src/counter.tsx", counter, "setN();"): loc("src/counter.tsx", 1),
+    }});
+
+    let a = analyze(&fx.root(), &ts_resolver(&fx, script));
+
+    assert_eq!(
+        edges(&a),
+        BTreeSet::new(),
+        "local guard returns SiteAnswer::External, dropping the heuristic edge"
+    );
+}
+
+#[test]
+fn ensure_open_opens_files_with_ambiguous_imports_or_type_refs_even_without_call_sites() {
+    let barrel = "export * from 'some-pkg';\nexport * from './types';\n";
+    let types = "export interface MyType { id: string }\n";
+    let consumer = "import { MyType } from './barrel';\nexport type Alias = MyType;\n";
+    let fx = Fixture::new(&[
+        ("src/barrel.ts", barrel),
+        ("src/types.ts", types),
+        ("src/consumer.ts", consumer),
+    ]);
+    let opened = fx.dir.path().join("opened.txt");
+    let script = json!({
+        "recordOpened": opened.display().to_string(),
+        "definitions": {
+            at("src/consumer.ts", consumer, "MyType }"): loc("src/types.ts", 0),
+        }
+    });
+
+    let (analysis, statuses, metas) = run_pass2(&fx, &ts_resolver(&fx, script));
+    assert!(statuses[0].fallback.is_none(), "{statuses:?}");
+    let opened_files: BTreeSet<String> = std::fs::read_to_string(&opened)
+        .unwrap()
+        .lines()
+        .map(|l| l.split_whitespace().next().unwrap().to_string())
+        .collect();
+    assert!(
+        opened_files.contains("src/consumer.ts"),
+        "consumer.ts has ambiguous import & no call sites but must be opened: {opened_files:?}"
+    );
+    assert!(!metas.is_empty(), "expected implicit isTypeOnly upgrade metadata");
+    assert!(
+        analysis.imports.edges.iter().any(|e| {
+            e.source == "src/consumer.ts"
+                && e.target == "src/types.ts"
+                && e.is_type_only
+                && e.names == vec!["MyType".to_string()]
+        }),
+        "expected MyType upgraded to is_type_only: true; got {:?}",
+        analysis.imports.edges
+    );
+}
+
+#[test]
+fn pass2_queues_only_ambiguous_or_unresolved_type_refs_and_uses_only_allowed_lsp_methods() {
+    let types = "export interface ImportedT { a: string }\nexport interface GlobalT { b: number }\n";
+    let main = "import { ImportedT } from './types';\ninterface LocalT { x: number }\nexport function f(a: LocalT, b: ImportedT, c: GlobalT, d: UnknownT) {}\n";
+    let fx = Fixture::new(&[("src/types.ts", types), ("src/main.ts", main)]);
+    let methods = fx.dir.path().join("methods.txt");
+    let requests = fx.dir.path().join("requests.txt");
+    let script = json!({
+        "record": fx.record_path(),
+        "recordMethods": methods.display().to_string(),
+        "recordRequests": requests.display().to_string(),
+        "definitions": {
+            at("src/main.ts", main, "GlobalT,"): loc("src/types.ts", 1),
+        }
+    });
+
+    let (_analysis, _statuses, _metas) = run_pass2(&fx, &ts_resolver(&fx, script));
+
+    let params: Value =
+        serde_json::from_str(&std::fs::read_to_string(fx.record_path()).unwrap()).unwrap();
+    let td_caps = params["capabilities"]["textDocument"].as_object().unwrap();
+    for forbidden in ["documentSymbol", "semanticTokens", "references", "callHierarchy"] {
+        assert!(!td_caps.contains_key(forbidden), "forbidden cap {forbidden}");
+    }
+    assert!(td_caps.contains_key("definition"));
+    assert!(td_caps.contains_key("implementation"));
+    assert!(td_caps.contains_key("typeDefinition"));
+    assert!(td_caps.contains_key("hover"));
+
+    let recorded_methods: BTreeSet<String> = std::fs::read_to_string(&methods)
+        .unwrap()
+        .lines()
+        .map(String::from)
+        .collect();
+    for forbidden in [
+        "textDocument/documentSymbol",
+        "textDocument/semanticTokens/full",
+        "textDocument/references",
+        "textDocument/prepareCallHierarchy",
+    ] {
+        assert!(
+            !recorded_methods.contains(forbidden),
+            "forbidden method {forbidden} sent: {recorded_methods:?}"
+        );
+    }
+
+    let reqs = std::fs::read_to_string(&requests).unwrap();
+    let global_pos = at("src/main.ts", main, "GlobalT,");
+    let unknown_pos = at("src/main.ts", main, "UnknownT");
+    let local_pos = at("src/main.ts", main, "LocalT,");
+    let imported_pos = at("src/main.ts", main, "ImportedT,");
+    assert!(reqs.contains(&global_pos), "expected GlobalT queried: {reqs}");
+    assert!(reqs.contains(&unknown_pos), "expected UnknownT queried: {reqs}");
+    assert!(!reqs.contains(&local_pos), "LocalT must not be queried: {reqs}");
+    assert!(!reqs.contains(&imported_pos), "ImportedT must not be queried: {reqs}");
+}
+
+#[test]
+fn type_definition_upgrades_heuristic_nodes_monotonically_and_locks_syntax() {
+    let src = "import { useState } from 'react';\nexport function Card() { const [n] = useState(0); return <div>{n}</div>; }\nexport function useFakeHook() { return 1; }\nexport function useRealHook() { return 2; }\nexport function useMissingEvidence() { return 3; }\n";
+    let fx = Fixture::new(&[
+        ("src/a.tsx", src),
+        ("node_modules/typescript/lib/lib.es5.d.ts", "interface Number {}\n"),
+        ("node_modules/@types/react/index.d.ts", "export function useState<T>(v: T): [T, (x: T) => void];\n"),
+    ]);
+    let script = json!({
+        "typeDefinitions": {
+            at("src/a.tsx", src, "useFakeHook"): loc("node_modules/typescript/lib/lib.es5.d.ts", 0),
+            at("src/a.tsx", src, "useRealHook"): loc("node_modules/@types/react/index.d.ts", 0),
+            at("src/a.tsx", src, "Card"): loc("node_modules/typescript/lib/lib.es5.d.ts", 0),
+        }
+    });
+
+    let (analysis, _statuses, _metas) = run_pass2(&fx, &ts_resolver(&fx, script));
+
+    let card = analysis.graph.node("src/a.tsx::Card").unwrap();
+    assert_eq!(card.archetype, Some(codegraph_core::Archetype::Component));
+    assert_eq!(
+        card.archetype_confidence,
+        Some(codegraph_core::ArchetypeConfidence::Syntax),
+        "syntax archetype must stay strictly locked"
+    );
+
+    let fake_hook = analysis.graph.node("src/a.tsx::useFakeHook").unwrap();
+    assert_eq!(fake_hook.archetype, None);
+    assert_eq!(
+        fake_hook.archetype_confidence,
+        Some(codegraph_core::ArchetypeConfidence::Lsp)
+    );
+    assert_eq!(fake_hook.kind, codegraph_core::NodeKind::Function);
+    assert_eq!(fake_hook.is_exported, Some(true));
+
+    let real_hook = analysis.graph.node("src/a.tsx::useRealHook").unwrap();
+    assert_eq!(real_hook.archetype, Some(codegraph_core::Archetype::Hook));
+    assert_eq!(
+        real_hook.archetype_confidence,
+        Some(codegraph_core::ArchetypeConfidence::Lsp)
+    );
+
+    let missing = analysis.graph.node("src/a.tsx::useMissingEvidence").unwrap();
+    assert_eq!(missing.archetype, Some(codegraph_core::Archetype::Hook));
+    assert_eq!(
+        missing.archetype_confidence,
+        Some(codegraph_core::ArchetypeConfidence::Heuristic),
+        "missing evidence leaves heuristic intact"
+    );
+}
+
+#[test]
+fn mid_run_crash_during_type_definition_retains_verified_edges_and_metadata() {
+    let src = "export function run() { helper(); }\nexport function helper() {}\nexport function useFake() { return 1; }\nexport function useSecond() { return 2; }\n";
+    let fx = Fixture::new(&[
+        ("src/a.ts", src),
+        ("node_modules/typescript/lib/lib.es5.d.ts", "interface Number {}\n"),
+    ]);
+    let script = json!({
+        "crashAfterTypeDefinitions": 1,
+        "definitions": {
+            at("src/a.ts", src, "helper();"): loc("src/a.ts", 1),
+        },
+        "typeDefinitions": {
+            at("src/a.ts", src, "useFake"): loc("node_modules/typescript/lib/lib.es5.d.ts", 0),
+        }
+    });
+    let resolver = LspResolver::new(
+        &fx.root(),
+        false,
+        Servers::only(Language::Typescript, fx.ts_launch(script).0),
+        LspOptions {
+            concurrency: 1,
+            ..fast_options()
+        },
+    );
+
+    let (analysis, statuses, metas) = run_pass2(&fx, &resolver);
+
+    assert_eq!(statuses[0].fallback.as_ref().map(|f| f.reason), Some(FallbackReason::Crashed));
+    assert!(
+        analysis
+            .graph
+            .edges()
+            .any(|e| e.target == "src/a.ts::helper" && e.resolution == Resolution::Lsp),
+        "verified LSP edge retained"
+    );
+    assert!(!metas.is_empty(), "metadata gathered before crash must be flushed");
+    let fake = analysis.graph.node("src/a.ts::useFake").unwrap();
+    assert_eq!(fake.archetype, None);
+    assert_eq!(
+        fake.archetype_confidence,
+        Some(codegraph_core::ArchetypeConfidence::Lsp)
+    );
+}
+
+#[test]
+fn ts7_only_project_without_bundled_ts6_reports_ts6_requirement_under_failed() {
+    let src = "export function run() { helper(); }\nexport function helper() {}\n";
+    let fx = Fixture::new(&[
+        ("src/a.ts", src),
+        ("node_modules/typescript/package.json", r#"{ "name": "typescript", "version": "7.0.0" }"#),
+    ]);
+    // No bundled tsserver.js beside the fake server.
+    let launch = fx.launch(json!({}));
+
+    let trusted_resolver = LspResolver::new(
+        &fx.root(),
+        true,
+        Servers::only(Language::Typescript, launch.clone()),
+        fast_options(),
+    );
+    let (reason, message) = fallback_of(&statuses(&fx.root(), &trusted_resolver)).unwrap();
+    assert_eq!(reason, FallbackReason::Failed);
+    assert!(message.contains("TypeScript 6"), "{message}");
+
+    let untrusted_resolver = LspResolver::new(
+        &fx.root(),
+        false,
+        Servers::only(Language::Typescript, launch),
+        fast_options(),
+    );
+    let (untrusted_reason, _) = fallback_of(&statuses(&fx.root(), &untrusted_resolver)).unwrap();
+    assert_eq!(untrusted_reason, FallbackReason::Untrusted);
+}
+
+#[test]
+fn initialize_error_mentioning_tsserver_reports_ts6_requirement() {
+    let src = "export function run() { helper(); }\nexport function helper() {}\n";
+    let fx = Fixture::new(&[("src/a.ts", src)]);
+    let launch = fx.launch(json!({
+        "initializeError": "Could not find a valid TypeScript installation (tsserver.js missing)"
+    }));
+    let resolver = LspResolver::new(
+        &fx.root(),
+        true,
+        Servers::only(Language::Typescript, launch),
+        fast_options(),
+    );
+    let (reason, message) = fallback_of(&statuses(&fx.root(), &resolver)).unwrap();
+    assert_eq!(reason, FallbackReason::Failed);
+    assert!(message.contains("TypeScript 6"), "{message}");
+}
+
+#[test]
+fn unrelated_ts_initialize_error_is_not_rewritten_to_ts6_message() {
+    let src = "export function run() { helper(); }\nexport function helper() {}\n";
+    let fx = Fixture::new(&[("src/a.ts", src)]);
+    let (launch, _) = fx.ts_launch(json!({
+        "initializeError": "permission denied reading typescript config"
+    }));
+    let resolver = LspResolver::new(
+        &fx.root(),
+        true,
+        Servers::only(Language::Typescript, launch),
+        fast_options(),
+    );
+    let (reason, message) = fallback_of(&statuses(&fx.root(), &resolver)).unwrap();
+    assert_eq!(reason, FallbackReason::Failed);
+    assert!(!message.contains("TypeScript 6"), "{message}");
+    assert!(
+        message.contains("permission denied reading typescript config"),
+        "{message}"
+    );
+}
+
+#[test]
+fn local_schema_wrapper_is_not_falsely_contradicted_by_type_definition() {
+    let src = "import { z } from './local-zod';\nexport const userSchema = z.object({ id: z.string() });\n";
+    let local_zod = "export function makeSchema() { return { parse: (v: unknown) => v }; }\n";
+    let fx = Fixture::new(&[("src/schema.ts", src), ("src/local-zod.ts", local_zod)]);
+    let script = json!({
+        "typeDefinitions": {
+            at("src/schema.ts", src, "userSchema"): loc("src/local-zod.ts", 0),
+        }
+    });
+    let (analysis, _statuses, _metas) = run_pass2(&fx, &ts_resolver(&fx, script));
+    let schema = analysis.graph.node("src/schema.ts::userSchema").unwrap();
+    assert_eq!(schema.archetype, Some(codegraph_core::Archetype::Schema));
+    assert_eq!(
+        schema.archetype_confidence,
+        Some(codegraph_core::ArchetypeConfidence::Heuristic)
+    );
+}
+
+#[test]
+fn hover_signatures_cache_invalidate_filter_eligible_and_return_empty_in_fallback() {
+    let src = concat!(
+        "export function inferred(x: number) { return String(x); }\n",
+        "export function annotated(x: number): number { return x; }\n",
+        "export function higherOrder(cb: (a: number) => void) { return 'ok'; }\n",
+        "/** Has docs. */\n",
+        "export function documented(x: number) { return x; }\n",
+        "export const cfg = { host: 'localhost' };\n",
+        "export const typedCfg: { host: string } = { host: 'localhost' };\n",
+        "export interface Shape { kind: string }\n",
+        "export function run() { inferred(1); }\n",
+    );
+    let fx = Fixture::new(&[("src/a.ts", src)]);
+    let requests = fx.dir.path().join("hover_reqs.txt");
+    let script = json!({
+        "recordRequests": requests.display().to_string(),
+        "hovers": {
+            at("src/a.ts", src, "inferred("): "```typescript\nfunction inferred(x: number): string\n```",
+            at("src/a.ts", src, "higherOrder("): "```typescript\nfunction higherOrder(cb: (a: number) => void): string\n```",
+            at("src/a.ts", src, "cfg ="): "```typescript\nconst cfg: { host: string }\n```",
+            at("src/a.ts", src, "annotated("): "```typescript\nfunction annotated(x: number): number\n```",
+            at("src/a.ts", src, "documented("): "```typescript\nfunction documented(x: number): number\n```",
+            at("src/a.ts", src, "typedCfg:"): "```typescript\nconst typedCfg: { host: string }\n```",
+            at("src/a.ts", src, "Shape {"): "```typescript\ninterface Shape\n```",
+        }
+    });
+    let resolver = ts_resolver(&fx, script);
+    let (analysis, _statuses, _metas) = run_pass2(&fx, &resolver);
+
+    let ids: Vec<String> = [
+        "src/a.ts::inferred",
+        "src/a.ts::annotated",
+        "src/a.ts::higherOrder",
+        "src/a.ts::documented",
+        "src/a.ts::cfg",
+        "src/a.ts::typedCfg",
+        "src/a.ts::Shape",
+    ]
+    .into_iter()
+    .map(String::from)
+    .collect();
+
+    let first = resolver.hover_signatures(&analysis, &ids);
+    assert_eq!(first.get("src/a.ts::inferred").map(String::as_str), Some("→ string"));
+    assert_eq!(first.get("src/a.ts::higherOrder").map(String::as_str), Some("→ string"));
+    assert_eq!(first.get("src/a.ts::cfg").map(String::as_str), Some("→ { host: string }"));
+    assert!(!first.contains_key("src/a.ts::annotated"));
+    assert!(!first.contains_key("src/a.ts::documented"));
+    assert!(!first.contains_key("src/a.ts::typedCfg"));
+    assert!(!first.contains_key("src/a.ts::Shape"));
+
+    let hover_count = |text: &str| {
+        text.lines()
+            .filter(|l| l.starts_with("textDocument/hover "))
+            .count()
+    };
+    let count_after_first = hover_count(&std::fs::read_to_string(&requests).unwrap());
+    assert_eq!(count_after_first, 3, "only the 3 eligible symbols queried");
+
+    // Second call uses cache: zero additional hover requests.
+    let second = resolver.hover_signatures(&analysis, &ids);
+    assert_eq!(second, first);
+    assert_eq!(
+        hover_count(&std::fs::read_to_string(&requests).unwrap()),
+        count_after_first,
+        "hover responses must be cached per nodeId"
+    );
+
+    // Invalidating via files_changed clears cache and queries again.
+    resolver.files_changed(&["src/a.ts".into()]);
+    let third = resolver.hover_signatures(&analysis, &ids);
+    assert_eq!(third, first);
+    assert_eq!(
+        hover_count(&std::fs::read_to_string(&requests).unwrap()),
+        count_after_first * 2
+    );
+
+    // Explicit invalidate_hover_cache clears cache too.
+    resolver.invalidate_hover_cache();
+    let fourth = resolver.hover_signatures(&analysis, &ids);
+    assert_eq!(fourth, first);
+    assert_eq!(
+        hover_count(&std::fs::read_to_string(&requests).unwrap()),
+        count_after_first * 3
+    );
+
+    // In fallback mode (no server), returns {} silently.
+    let fallback_resolver = LspResolver::new(&fx.root(), false, Servers::none(), fast_options());
+    assert!(fallback_resolver.hover_signatures(&analysis, &ids).is_empty());
 }

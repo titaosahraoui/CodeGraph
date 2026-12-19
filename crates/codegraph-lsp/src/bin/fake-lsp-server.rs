@@ -57,10 +57,24 @@ fn main() {
     let mut loaded_at: Option<std::time::Instant> = None;
     let mut root = PathBuf::new();
     let mut definitions = 0usize;
+    let mut type_definitions = 0usize;
 
     while let Some(msg) = read_message(&mut input) {
         let method = msg["method"].as_str().unwrap_or_default();
         let id = msg.get("id").cloned();
+        if let Some(record) = script["recordMethods"].as_str()
+            && !method.is_empty()
+        {
+            append_line(record, method);
+        }
+        if let Some(record) = script["recordRequests"].as_str()
+            && method.starts_with("textDocument/")
+            && method != "textDocument/didOpen"
+            && method != "textDocument/didClose"
+        {
+            let key = position_key(&root, &msg["params"]);
+            append_line(record, &format!("{method} {key}"));
+        }
         match method {
             "initialize" => {
                 root = msg["params"]["rootUri"]
@@ -71,10 +85,28 @@ fn main() {
                 if let Some(record) = script["record"].as_str() {
                     std::fs::write(record, msg["params"].to_string()).unwrap();
                 }
+                if let Some(err) = script["initializeError"].as_str() {
+                    send(
+                        &mut out,
+                        json!({
+                            "jsonrpc": "2.0",
+                            "id": id,
+                            "error": { "code": -32000, "message": err }
+                        }),
+                    );
+                    continue;
+                }
                 reply(
                     &mut out,
                     id,
-                    json!({ "capabilities": { "definitionProvider": true, "implementationProvider": true } }),
+                    json!({
+                        "capabilities": {
+                            "definitionProvider": true,
+                            "implementationProvider": true,
+                            "typeDefinitionProvider": true,
+                            "hoverProvider": true
+                        }
+                    }),
                 );
             }
             "initialized" if script["progress"].as_bool() == Some(true) => {
@@ -90,8 +122,11 @@ fn main() {
                     );
                 }
             }
-            "textDocument/definition" | "textDocument/implementation" => {
+            "textDocument/definition"
+            | "textDocument/implementation"
+            | "textDocument/typeDefinition" => {
                 let is_definition = method == "textDocument/definition";
+                let is_type_definition = method == "textDocument/typeDefinition";
                 if is_definition {
                     definitions += 1;
                     if script["crashAfterDefinitions"].as_u64() == Some(definitions as u64 - 1) {
@@ -101,8 +136,21 @@ fn main() {
                         continue;
                     }
                 }
+                if is_type_definition {
+                    type_definitions += 1;
+                    if script["crashAfterTypeDefinitions"].as_u64()
+                        == Some(type_definitions as u64 - 1)
+                    {
+                        std::process::exit(3);
+                    }
+                    if script["hangTypeDefinitions"].as_bool() == Some(true) {
+                        continue;
+                    }
+                }
                 let table = if is_definition {
                     "definitions"
+                } else if is_type_definition {
+                    "typeDefinitions"
                 } else {
                     "implementations"
                 };
@@ -114,6 +162,22 @@ fn main() {
                         Value::Array(locs.iter().map(|l| location(&root, l)).collect())
                     }
                     _ => Value::Null,
+                };
+                reply(&mut out, id, answer);
+            }
+            "textDocument/hover" => {
+                if script["crashOnHover"].as_bool() == Some(true) {
+                    std::process::exit(3);
+                }
+                let key = position_key(&root, &msg["params"]);
+                let loading = loaded_at.is_some_and(|t| std::time::Instant::now() < t);
+                let answer = match script["hovers"].get(&key) {
+                    _ if loading => Value::Null,
+                    Some(Value::String(s)) => json!({
+                        "contents": { "kind": "markdown", "value": s }
+                    }),
+                    Some(other) => other.clone(),
+                    None => Value::Null,
                 };
                 reply(&mut out, id, answer);
             }
@@ -217,6 +281,15 @@ fn send(out: &mut impl Write, msg: Value) {
 
 fn reply(out: &mut impl Write, id: Option<Value>, result: Value) {
     send(out, json!({ "jsonrpc": "2.0", "id": id, "result": result }));
+}
+
+fn append_line(path: &str, line: &str) {
+    let mut file = std::fs::OpenOptions::new()
+        .create(true)
+        .append(true)
+        .open(path)
+        .unwrap();
+    writeln!(file, "{line}").unwrap();
 }
 
 fn notify(out: &mut impl Write, method: &str, params: Value) {

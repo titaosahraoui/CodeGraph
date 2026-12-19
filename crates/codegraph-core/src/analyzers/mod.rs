@@ -126,6 +126,52 @@ pub struct TraitImpl {
     pub trait_name: String,
 }
 
+/// Whole-file structural shape used by role classification (ADR 0008).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub enum FileShape {
+    #[default]
+    Normal,
+    /// Pure re-export file (optional directives/comments/empty statements plus
+    /// re-exports or pure import-then-export statements).
+    Barrel,
+    /// Declaration file (`.d.ts`/`.d.mts`/`.d.cts`) or declaration-only type
+    /// file with zero runtime statements.
+    Types,
+}
+
+/// One raw TS/JS export declaration, clause, default export, or re-export item
+/// collected from the AST, resolved against local symbols and `SymbolIndex`
+/// when building `ExportEntry[]`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub enum ExportSpec {
+    /// A directly exported local declaration (`export fn/class/const/interface/type/enum/namespace`).
+    Direct { local_name: String },
+    /// A non-identifier `export default <decl|expr>` (matches symbols with `is_default_export`).
+    DefaultExport,
+    /// Local `export { local as exported }` / `export type { local as exported }`.
+    /// Turns into a re-export when `local` matches an import binding and not a local symbol.
+    LocalClause {
+        local_name: String,
+        exported_name: String,
+        is_type_only: bool,
+        line: usize,
+    },
+    /// `export default ident` (local symbol or re-exported import binding).
+    DefaultRef { local_name: String, line: usize },
+    /// Direct re-export `export { orig as exported } from 'spec'`,
+    /// `export * from 'spec'` (`imported_name: "*"`, `exported_name: "*"`),
+    /// or `export * as ns from 'spec'` (`imported_name: "*"`, `exported_name: "ns"`).
+    Reexport {
+        specifier: String,
+        imported_name: String,
+        exported_name: String,
+        is_type_only: bool,
+        line: usize,
+    },
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct FileAnalysis {
     pub file_path: String,
@@ -142,6 +188,12 @@ pub struct FileAnalysis {
     /// Call sites whose target, once resolved, is an entry point of this
     /// kind (the component a React root renders).
     pub entry_targets: Vec<EntryTarget>,
+    /// TS/JS: whole-file structural shape (`Normal` for Rust/Python).
+    pub file_shape: FileShape,
+    /// TS/JS: explicit export declarations, clauses, default exports, and
+    /// direct re-exports (empty for Rust/Python).
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub export_specs: Vec<ExportSpec>,
 }
 
 /// Call site `site_idx` (into `call_sites`) makes its target an entry point.

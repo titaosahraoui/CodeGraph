@@ -13,6 +13,7 @@ import type { CodeNode, EntryKind, InstallProgress, Language, ProjectSummary, Se
 import type { Theme } from "../theme/theme";
 import type { TreeEntry } from "../types/structure";
 import { Explorer, type RevealRequest } from "./Explorer";
+import { MiniSymbolRow } from "./MiniSymbolRow";
 
 export type SidebarTab = "explorer" | "entries" | "cycles" | "servers";
 
@@ -173,20 +174,26 @@ export function Sidebar({
     };
   }, [project, query, searchNodes]);
 
-  function nodeButton(node: CodeNode, marker: string) {
+  function nodeButton(node: CodeNode) {
+    const chips = [
+      node.isDefaultExport && "default",
+      node.isAsync && "async",
+    ].filter((c): c is string => Boolean(c));
     return (
       <li key={node.id}>
-        <button
-          className={node.id === selectedId ? "entry selected" : "entry"}
+        <MiniSymbolRow
+          label={node.displayLabel || node.label}
+          kind={node.kind}
+          archetype={node.archetype}
+          archetypeConfidence={node.archetypeConfidence}
+          isEntry={Boolean(node.entryKind)}
+          isAmbient={node.isAmbient}
+          chips={chips}
+          detail={`${node.filePath}:${node.lineRange[0]}`}
+          selected={node.id === selectedId}
+          title={`${node.filePath}:${node.lineRange[0]}\n${node.id}`}
           onClick={() => onSelect(node)}
-          title={`${node.filePath}:${node.lineRange[0]}`}
-        >
-          <span className="entry-kind">{marker}</span>
-          <span className="entry-label">{node.label}</span>
-          <span className="entry-file">
-            {node.filePath}:{node.lineRange[0]}
-          </span>
-        </button>
+        />
       </li>
     );
   }
@@ -331,7 +338,7 @@ export function Sidebar({
                   <h4>
                     {KIND_NAMES[kind]} <span className="count">{entries.length}</span>
                   </h4>
-                  <ul className="entry-list">{entries.map((node) => nodeButton(node, "▶"))}</ul>
+                  <ul className="entry-list">{entries.map((node) => nodeButton(node))}</ul>
                 </div>
               ))}
             </section>
@@ -345,7 +352,7 @@ export function Sidebar({
               ) : visibleHits.length === 0 ? (
                 <p className="muted">No other functions match.</p>
               ) : (
-                <ul className="entry-list">{visibleHits.map((node) => nodeButton(node, "ƒ"))}</ul>
+                <ul className="entry-list">{visibleHits.map((node) => nodeButton(node))}</ul>
               )}
             </>
           )}

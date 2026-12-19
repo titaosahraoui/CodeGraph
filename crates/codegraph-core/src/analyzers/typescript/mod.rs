@@ -1,7 +1,7 @@
 //! TypeScript/JavaScript analyzer (tree-sitter): `.ts` with the TypeScript
 //! grammar, `.tsx`/`.jsx`/`.js`/`.mjs` with the TSX grammar (JSX allowed).
 
-use super::{FileAnalysis, LanguageAnalyzer};
+use super::{FileAnalysis, FileShape, LanguageAnalyzer};
 use crate::model::{Directive, Language};
 use tree_sitter::Node;
 
@@ -44,6 +44,12 @@ impl LanguageAnalyzer for TypeScriptAnalyzer {
             trait_impls: Vec::new(),
             default_export: None,
             entry_targets: Vec::new(),
+            file_shape: if is_declaration_file(rel_path) {
+                FileShape::Types
+            } else {
+                FileShape::Normal
+            },
+            export_specs: Vec::new(),
         };
         let Some(tree) = parser.parse(source, None) else {
             return analysis;
@@ -73,6 +79,8 @@ impl LanguageAnalyzer for TypeScriptAnalyzer {
         analysis.default_export = found.default_export;
         analysis.imports = imports::collect(source, root);
         analysis.module_imports = imports::module_imports(source, root);
+        analysis.file_shape = imports::file_shape(rel_path, source, root);
+        analysis.export_specs = imports::export_specs(source, root);
         analysis
     }
 }

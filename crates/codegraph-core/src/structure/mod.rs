@@ -10,12 +10,15 @@ mod tree;
 pub use imports::{AmbiguousImport, ImportEdge, StaticImports};
 pub(crate) use imports::{call_edges, static_edges};
 pub use roles::{Role, classify_file, classify_folder};
+use roles::classify_file_with_shape;
 pub use tree::TreeEntry;
 
 use crate::Analysis;
+use crate::analyzers::{DefinedSymbol, ExportSpec, FileAnalysis, FileShape, ImportBinding};
 use crate::model::{
-    Archetype, ArchetypeConfidence, CallEdge, CodeNode, EntryKind, ImportMode, NodeKind,
+    Archetype, ArchetypeConfidence, CallEdge, CodeNode, EntryKind, ImportMode, Language, NodeKind,
 };
+use crate::resolve::{BindingKind, SymbolIndex, classify_binding, resolve_specifier};
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 
@@ -143,9 +146,13 @@ struct Structure<'a> {
     analysis: &'a Analysis,
     /// Source files, sorted.
     files: Vec<&'a str>,
+    file_shapes: HashMap<&'a str, FileShape>,
     edges: Vec<ImportEdge>,
     roles: HashMap<&'a str, Role>,
-    entries: BTreeSet<String>,
+    reachability_roots: BTreeSet<String>,
+    overview_roots: BTreeSet<String>,
+    /// Collapsed route/page folders when no primary root entry exists (ADR 0008).
+    overview_root_dirs: BTreeSet<String>,
 }
 
 pub(crate) fn is_test_file(path: &str) -> bool {
@@ -174,6 +181,37 @@ fn under(path: &str, dir: &str) -> bool {
     dir.is_empty() || path.starts_with(&format!("{dir}/"))
 }
 
+fn is_next_app_page_or_layout(path: &str) -> bool {
+    let mut parts = path.split('/').rev();
+    let file = parts.next().unwrap_or_default();
+    let stem = file.split('.').next().unwrap_or_default();
+    matches!(stem, "page" | "layout") && parts.any(|d| d == "app")
+}
+
+fn is_next_pages_entry(path: &str) -> bool {
+    let parts: Vec<&str> = path.split('/').collect();
+    if parts.len() < 2 {
+        return false;
+    }
+    let dirs = &parts[..parts.len() - 1];
+    let is_pages_root = dirs.first() == Some(&"pages")
+        || dirs.len() >= 2 && dirs[0] == "src" && dirs[1] == "pages";
+    let in_api = dirs.windows(2).any(|w| w == ["pages", "api"]);
+    is_pages_root && !in_api
+}
+
+fn collapsed_root_dir(path: &str) -> Option<String> {
+    let parts: Vec<&str> = path.split('/').collect();
+    if parts.len() < 2 {
+        return None;
+    }
+    let dirs = &parts[..parts.len() - 1];
+    if let Some(idx) = dirs.iter().rposition(|&d| d == "app" || d == "pages") {
+        return Some(dirs[..=idx].join("/"));
+    }
+    Some(dirs.join("/"))
+}
+
 impl<'a> Structure<'a> {
     fn new(analysis: &'a Analysis) -> Self {
         let files: Vec<&str> = analysis
@@ -182,24 +220,36 @@ impl<'a> Structure<'a> {
             .iter()
             .map(|f| f.file_path.as_str())
             .collect();
+        let file_shapes: HashMap<&str, FileShape> = analysis
+            .project
+            .files
+            .iter()
+            .map(|f| (f.file_path.as_str(), f.file_shape))
+            .collect();
         let mut edges: Vec<ImportEdge> = analysis.imports.edges.clone();
         edges.extend(call_edges(&analysis.graph));
         let mut this = Self {
             analysis,
             files,
+            file_shapes,
             edges,
             roles: HashMap::new(),
-            entries: BTreeSet::new(),
+            reachability_roots: BTreeSet::new(),
+            overview_roots: BTreeSet::new(),
+            overview_root_dirs: BTreeSet::new(),
         };
-        this.entries = this.find_entries();
+        let (reachability_roots, overview_roots, overview_root_dirs) = this.find_roots();
+        this.reachability_roots = reachability_roots;
+        this.overview_roots = overview_roots;
+        this.overview_root_dirs = overview_root_dirs;
         this.roles = this
             .files
             .iter()
             .map(|&f| {
-                let role = if this.entries.contains(f) {
+                let role = if this.overview_roots.contains(f) {
                     Role::Entry
                 } else {
-                    classify_file(f)
+                    this.non_entry_role(f)
                 };
                 (f, role)
             })
@@ -207,10 +257,19 @@ impl<'a> Structure<'a> {
         this
     }
 
-    /// Non-test entry files: a `main`, `index`, `app`, `server` file nothing
-    /// imports, or the file of a program/React-root entry nothing imports.
-    /// Falls back to the files nothing imports.
-    fn find_entries(&self) -> BTreeSet<String> {
+    fn file_shape(&self, file: &str) -> FileShape {
+        self.file_shapes.get(file).copied().unwrap_or(FileShape::Normal)
+    }
+
+    fn non_entry_role(&self, file: &str) -> Role {
+        classify_file_with_shape(file, self.file_shape(file))
+    }
+
+    /// Splits `reachability_roots` (`Main`, `Module`, `ReactRoot`, `EntryKind::Route`,
+    /// Next.js App/Pages `page`/`layout`) from `overview_roots` (preferring
+    /// `Main`/`Module`/`ReactRoot`, falling back to collapsed route/page folders
+    /// when no primary root exists). Test files stay excluded from both.
+    fn find_roots(&self) -> (BTreeSet<String>, BTreeSet<String>, BTreeSet<String>) {
         let imported: HashSet<&str> = self
             .edges
             .iter()
@@ -219,42 +278,76 @@ impl<'a> Structure<'a> {
             .chain(self.analysis.imports.imported.iter().map(String::as_str))
             .collect();
         let has_edges: HashSet<&str> = self.edges.iter().map(|e| e.source.as_str()).collect();
-        let mut out = BTreeSet::new();
+        let mut primary = BTreeSet::new();
+        let mut routes = BTreeSet::new();
         for node in self.analysis.graph.entry_points() {
-            let counts = matches!(
-                node.entry_kind,
-                Some(EntryKind::Main | EntryKind::Module | EntryKind::ReactRoot)
-            );
-            if counts
-                && !is_test_file(&node.file_path)
-                && !imported.contains(node.file_path.as_str())
-            {
-                out.insert(node.file_path.clone());
+            if is_test_file(&node.file_path) {
+                continue;
+            }
+            match node.entry_kind {
+                Some(EntryKind::Main | EntryKind::Module | EntryKind::ReactRoot) => {
+                    if !imported.contains(node.file_path.as_str())
+                        && !is_next_pages_entry(&node.file_path)
+                    {
+                        primary.insert(node.file_path.clone());
+                    }
+                }
+                Some(EntryKind::Route) => {
+                    routes.insert(node.file_path.clone());
+                }
+                _ => {}
             }
         }
         for &file in &self.files {
+            if is_test_file(file) || is_declaration_file(file) {
+                continue;
+            }
             let stem = base_name(file).split('.').next().unwrap_or_default();
             if matches!(stem, "app" | "server" | "main" | "index")
-                && !is_test_file(file)
                 && !imported.contains(file)
                 && has_edges.contains(file)
+                && !is_next_pages_entry(file)
             {
-                out.insert(file.to_string());
+                primary.insert(file.to_string());
+            }
+            if self.file_shape(file) != FileShape::Barrel
+                && (is_next_app_page_or_layout(file) || is_next_pages_entry(file))
+            {
+                routes.insert(file.to_string());
             }
         }
-        if out.is_empty() {
-            out = self
+        let mut reachability_roots: BTreeSet<String> =
+            primary.union(&routes).cloned().collect();
+        let mut overview_roots = BTreeSet::new();
+        let mut overview_root_dirs = BTreeSet::new();
+        if !primary.is_empty() {
+            overview_roots = primary;
+        } else if !routes.is_empty() {
+            for file in &routes {
+                match collapsed_root_dir(file) {
+                    Some(dir) => {
+                        overview_root_dirs.insert(dir);
+                    }
+                    None => {
+                        overview_roots.insert(file.clone());
+                    }
+                }
+            }
+        } else {
+            let fallback: BTreeSet<String> = self
                 .files
                 .iter()
                 .filter(|f| !is_test_file(f) && !imported.contains(**f) && has_edges.contains(**f))
                 .map(|f| f.to_string())
                 .collect();
+            reachability_roots = fallback.clone();
+            overview_roots = fallback;
         }
-        out
+        (reachability_roots, overview_roots, overview_root_dirs)
     }
 
-    /// Files an entry reaches through import edges (including type-only imports)
-    /// and literal barrel hits from non-test files, entries included.
+    /// Files a reachability root reaches through import edges (including
+    /// type-only imports) and literal barrel hits from non-test files.
     fn reached(&self) -> HashSet<&str> {
         let mut by_source: HashMap<&str, Vec<&str>> = HashMap::new();
         // Tests import what they test: that does not make it reachable from an entry.
@@ -270,7 +363,11 @@ impl<'a> Structure<'a> {
                 entry.push(target.as_str());
             }
         }
-        let mut seen: HashSet<&str> = self.entries.iter().map(String::as_str).collect();
+        let mut seen: HashSet<&str> = self
+            .reachability_roots
+            .iter()
+            .map(String::as_str)
+            .collect();
         let mut stack: Vec<&str> = seen.iter().copied().collect();
         while let Some(file) = stack.pop() {
             for &next in by_source.get(file).into_iter().flatten() {
@@ -312,8 +409,8 @@ impl<'a> Structure<'a> {
 
     fn dir_node(&self, dir: &str, expanded: bool) -> MapNode {
         let inside = self.files_under(dir);
-        // A folder is no entry because it holds one: judge its files by name.
-        let roles: Vec<Role> = inside.iter().map(|f| classify_file(f)).collect();
+        // A folder is no entry because it holds one: judge its files by shape/name/folder.
+        let roles: Vec<Role> = inside.iter().map(|f| self.non_entry_role(f)).collect();
         let role = classify_folder(dir, &roles);
         MapNode {
             id: format!("dir:{dir}"),
@@ -408,11 +505,26 @@ impl Analysis {
             .iter()
             .filter_map(|id| id.strip_prefix("file:"))
             .collect();
-        let mut sources: BTreeSet<String> = s.entries.clone();
+        let expanded_root_files: BTreeSet<String> = s
+            .overview_root_dirs
+            .iter()
+            .filter(|d| expanded_dirs.contains(d.as_str()))
+            .flat_map(|d| {
+                s.reachability_roots
+                    .iter()
+                    .filter(move |f| under(f, d))
+                    .cloned()
+            })
+            .collect();
+        let base_sources: BTreeSet<String> = s
+            .overview_roots
+            .union(&expanded_root_files)
+            .cloned()
+            .collect();
+        let mut sources = base_sources.clone();
         for _ in 0..32 {
             let (file_nodes, _, _) = s.overview_pass(&sources, &expanded_dirs);
-            let next: BTreeSet<String> = s
-                .entries
+            let next: BTreeSet<String> = base_sources
                 .iter()
                 .cloned()
                 .chain(
@@ -432,6 +544,11 @@ impl Analysis {
         let mut nodes = Vec::new();
         let mut shown_dirs: BTreeSet<&str> = dir_nodes.iter().map(String::as_str).collect();
         shown_dirs.extend(
+            s.overview_root_dirs
+                .iter()
+                .map(String::as_str),
+        );
+        shown_dirs.extend(
             expanded_dirs
                 .iter()
                 .copied()
@@ -443,7 +560,9 @@ impl Analysis {
         for file in &file_nodes {
             let is_source = sources.contains(file);
             // Entries always show their imports; any other file can be opened or closed.
-            let expandable = !s.entries.contains(file.as_str()) && s.has_outgoing(file);
+            let expandable = !s.overview_roots.contains(file.as_str())
+                && !expanded_root_files.contains(file.as_str())
+                && s.has_outgoing(file);
             let mut node = s.file_node(file, is_source, expandable);
             node.parent_id = expanded_dirs
                 .iter()
@@ -591,41 +710,8 @@ impl Analysis {
     pub fn file_details(&self, path: &str) -> Option<FileDetails> {
         let s = Structure::new(self);
         let file = self.project.files.iter().find(|f| f.file_path == path)?;
-        let mut seen = HashSet::new();
-        let mut exports: Vec<ExportEntry> = file
-            .symbols
-            .iter()
-            .filter(|d| d.enclosing_fn.is_none() && d.owner.is_none())
-            .filter(|d| d.node.kind != NodeKind::Module)
-            .filter(|d| seen.insert(d.name.as_str()))
-            .map(|d| ExportEntry {
-                node_id: Some(d.node.id.clone()),
-                label: d.name.clone(),
-                kind: d.node.kind,
-                archetype: d.node.archetype,
-                archetype_confidence: d.node.archetype_confidence,
-                is_default: d.node.is_default_export.unwrap_or(false),
-                is_type_only: false,
-                is_ambient: d.node.is_ambient.unwrap_or(false),
-                from_path: None,
-                original_name: None,
-                line: Some(d.node.line_range.0),
-            })
-            .collect();
-        exports.sort_by(|a, b| {
-            (
-                a.from_path.is_some(),
-                a.label.to_lowercase(),
-                &a.label,
-                a.line,
-            )
-                .cmp(&(
-                    b.from_path.is_some(),
-                    b.label.to_lowercase(),
-                    &b.label,
-                    b.line,
-                ))
-        });
+        let role = s.role(path);
+        let exports = collect_exports(file, &self.index);
         let value_import_count = s
             .edges
             .iter()
@@ -646,15 +732,22 @@ impl Analysis {
             .iter()
             .filter(|e| e.target == path && e.is_type_only)
             .count();
+        let literal_importer_count = (role == Role::Barrel).then(|| {
+            self.imports
+                .literal_imports
+                .iter()
+                .filter(|(source, targets)| !is_test_file(source) && targets.contains(path))
+                .count()
+        });
         Some(FileDetails {
             path: path.to_string(),
-            role: s.role(path),
+            role,
             exports,
             value_import_count,
             type_import_count,
             value_importer_count,
             type_importer_count,
-            literal_importer_count: None,
+            literal_importer_count,
             reached: s.reached().contains(path),
         })
     }
@@ -707,13 +800,28 @@ impl Analysis {
 
 impl<'a> Structure<'a> {
     /// One round of the overview: the file nodes, folder nodes and edges
-    /// that follow from `sources` importing their targets.
+    /// that follow from `sources` (and collapsed route/page root folders)
+    /// importing their targets.
     fn overview_pass(
         &self,
         sources: &BTreeSet<String>,
         expanded_dirs: &BTreeSet<&str>,
     ) -> (BTreeSet<String>, BTreeSet<String>, Vec<MapEdge>) {
-        let mut file_nodes: BTreeSet<String> = self.entries.clone();
+        let mut file_nodes: BTreeSet<String> = self
+            .overview_roots
+            .iter()
+            .chain(sources.iter())
+            .cloned()
+            .collect();
+        let collapsed_root_dir_of = |file: &str| -> Option<&str> {
+            self.overview_root_dirs
+                .iter()
+                .map(String::as_str)
+                .filter(|d| !expanded_dirs.contains(*d) && under(file, d))
+                .max_by_key(|d| d.len())
+        };
+        let mut dir_nodes = BTreeSet::new();
+        let mut merge = EdgeMerge::default();
         let mut reps: Vec<(&ImportEdge, Result<String, String>)> = Vec::new();
         for edge in self
             .edges
@@ -727,14 +835,12 @@ impl<'a> Structure<'a> {
             let as_file = match &rep {
                 Ok(_) => true,
                 Err(dir) => expanded_dirs.contains(dir.as_str()),
-            } || self.entries.contains(&edge.target);
+            } || self.overview_roots.contains(&edge.target);
             if as_file {
                 file_nodes.insert(edge.target.clone());
             }
             reps.push((edge, rep));
         }
-        let mut dir_nodes = BTreeSet::new();
-        let mut merge = EdgeMerge::default();
         for (edge, rep) in reps {
             let target = if file_nodes.contains(&edge.target) {
                 format!("file:{}", edge.target)
@@ -745,6 +851,395 @@ impl<'a> Structure<'a> {
             };
             merge.add(format!("file:{}", edge.source), target, edge);
         }
+        // Edges originating from collapsed route/page root folders.
+        for dir in self
+            .overview_root_dirs
+            .iter()
+            .filter(|d| !expanded_dirs.contains(d.as_str()))
+        {
+            dir_nodes.insert(dir.clone());
+            for edge in self.edges.iter().filter(|e| {
+                !e.is_type_only
+                    && self.reachability_roots.contains(&e.source)
+                    && collapsed_root_dir_of(&e.source) == Some(dir.as_str())
+            }) {
+                if !self.files.contains(&edge.target.as_str()) || under(&edge.target, dir) {
+                    continue;
+                }
+                let rep = representative(&edge.source, &edge.target);
+                let target = match rep {
+                    Ok(_) => {
+                        file_nodes.insert(edge.target.clone());
+                        format!("file:{}", edge.target)
+                    }
+                    Err(target_dir) if expanded_dirs.contains(target_dir.as_str()) => {
+                        file_nodes.insert(edge.target.clone());
+                        format!("file:{}", edge.target)
+                    }
+                    Err(target_dir) => {
+                        dir_nodes.insert(target_dir.clone());
+                        format!("dir:{target_dir}")
+                    }
+                };
+                merge.add(format!("dir:{dir}"), target, edge);
+            }
+        }
         (file_nodes, dir_nodes, merge.finish())
     }
+}
+
+fn collect_exports(file: &FileAnalysis, index: &SymbolIndex) -> Vec<ExportEntry> {
+    let mut exports = if file.language == Language::Typescript {
+        collect_ts_exports(file, index)
+    } else {
+        let mut seen = HashSet::new();
+        file.symbols
+            .iter()
+            .filter(|d| d.enclosing_fn.is_none() && d.owner.is_none())
+            .filter(|d| d.node.kind != NodeKind::Module)
+            .filter(|d| {
+                d.node.entry_kind != Some(EntryKind::Test)
+                    && d.node.archetype != Some(Archetype::Test)
+            })
+            .filter(|d| seen.insert(d.name.as_str()))
+            .map(|d| ExportEntry {
+                node_id: Some(d.node.id.clone()),
+                label: d.name.clone(),
+                kind: d.node.kind,
+                archetype: d.node.archetype,
+                archetype_confidence: d.node.archetype_confidence,
+                is_default: d.node.is_default_export.unwrap_or(false),
+                is_type_only: false,
+                is_ambient: d.node.is_ambient.unwrap_or(false),
+                from_path: None,
+                original_name: None,
+                line: Some(d.node.line_range.0),
+            })
+            .collect()
+    };
+    exports.sort_by(|a, b| {
+        (
+            a.from_path.is_some(),
+            a.label.to_lowercase(),
+            &a.label,
+            a.line,
+        )
+            .cmp(&(
+                b.from_path.is_some(),
+                b.label.to_lowercase(),
+                &b.label,
+                b.line,
+            ))
+    });
+    exports
+}
+
+fn collect_ts_exports(file: &FileAnalysis, index: &SymbolIndex) -> Vec<ExportEntry> {
+    let mut locals_by_name: BTreeMap<&str, Vec<&DefinedSymbol>> = BTreeMap::new();
+    for d in &file.symbols {
+        if d.enclosing_fn.is_some()
+            || d.owner.is_some()
+            || d.node.kind == NodeKind::Module
+            || d.node.entry_kind == Some(EntryKind::Test)
+            || d.node.archetype == Some(Archetype::Test)
+        {
+            continue;
+        }
+        locals_by_name.entry(d.name.as_str()).or_default().push(d);
+    }
+    let mut direct_names: HashSet<&str> = HashSet::new();
+    let mut has_default_export = false;
+    for spec in &file.export_specs {
+        match spec {
+            ExportSpec::Direct { local_name } => {
+                direct_names.insert(local_name.as_str());
+            }
+            ExportSpec::DefaultExport => {
+                has_default_export = true;
+            }
+            _ => {}
+        }
+    }
+    let mut import_by_local: HashMap<&str, &ImportBinding> = HashMap::new();
+    for b in &file.imports {
+        if b.local_name != "*" {
+            import_by_local.entry(b.local_name.as_str()).or_insert(b);
+        }
+    }
+
+    let mut local_entries: BTreeMap<(String, String), ExportEntry> = BTreeMap::new();
+    let mut reexports: Vec<ExportEntry> = Vec::new();
+
+    let push_local = |map: &mut BTreeMap<(String, String), ExportEntry>,
+                      d: &DefinedSymbol,
+                      label: String,
+                      original_name: Option<String>,
+                      is_default: bool,
+                      is_type_only: bool,
+                      line: usize| {
+        map.entry((d.node.id.clone(), label.clone()))
+            .and_modify(|e| {
+                e.is_type_only |= is_type_only;
+                e.is_default |= is_default;
+            })
+            .or_insert_with(|| ExportEntry {
+                node_id: Some(d.node.id.clone()),
+                label,
+                kind: d.node.kind,
+                archetype: d.node.archetype,
+                archetype_confidence: d.node.archetype_confidence,
+                is_default,
+                is_type_only,
+                is_ambient: d.node.is_ambient.unwrap_or(false),
+                from_path: None,
+                original_name,
+                line: Some(line),
+            });
+    };
+
+    for syms in locals_by_name.values() {
+        for &d in syms {
+            let is_def = d.node.is_default_export.unwrap_or(false);
+            if direct_names.contains(d.name.as_str()) || (has_default_export && is_def) {
+                let label = d
+                    .node
+                    .display_label
+                    .clone()
+                    .unwrap_or_else(|| d.name.clone());
+                push_local(
+                    &mut local_entries,
+                    d,
+                    label,
+                    None,
+                    is_def,
+                    false,
+                    d.node.line_range.0,
+                );
+            }
+        }
+    }
+
+    for spec in &file.export_specs {
+        match spec {
+            ExportSpec::Direct { .. } | ExportSpec::DefaultExport => {}
+            ExportSpec::LocalClause {
+                local_name,
+                exported_name,
+                is_type_only,
+                line,
+            } => {
+                if let Some(syms) = locals_by_name.get(local_name.as_str()) {
+                    let original_name =
+                        (exported_name != local_name).then(|| local_name.clone());
+                    for &d in syms {
+                        let entry_line = if original_name.is_some() {
+                            *line
+                        } else {
+                            d.node.line_range.0
+                        };
+                        let is_def = exported_name == "default"
+                            || (original_name.is_none()
+                                && d.node.is_default_export.unwrap_or(false));
+                        push_local(
+                            &mut local_entries,
+                            d,
+                            exported_name.clone(),
+                            original_name.clone(),
+                            is_def,
+                            *is_type_only,
+                            entry_line,
+                        );
+                    }
+                } else if let Some(imp) = import_by_local.get(local_name.as_str())
+                    && let [specifier, imported_name] = imp.path.as_slice()
+                {
+                    reexports.push(build_reexport_entry(
+                        index,
+                        &file.file_path,
+                        specifier,
+                        imported_name,
+                        exported_name,
+                        imp.is_type_only || *is_type_only,
+                        *line,
+                    ));
+                }
+            }
+            ExportSpec::DefaultRef { local_name, line } => {
+                if let Some(syms) = locals_by_name.get(local_name.as_str()) {
+                    for &d in syms {
+                        let label = d
+                            .node
+                            .display_label
+                            .clone()
+                            .unwrap_or_else(|| d.name.clone());
+                        push_local(
+                            &mut local_entries,
+                            d,
+                            label,
+                            None,
+                            true,
+                            false,
+                            d.node.line_range.0,
+                        );
+                    }
+                } else if let Some(imp) = import_by_local.get(local_name.as_str())
+                    && let [specifier, imported_name] = imp.path.as_slice()
+                {
+                    reexports.push(build_reexport_entry(
+                        index,
+                        &file.file_path,
+                        specifier,
+                        imported_name,
+                        "default",
+                        imp.is_type_only,
+                        *line,
+                    ));
+                }
+            }
+            ExportSpec::Reexport {
+                specifier,
+                imported_name,
+                exported_name,
+                is_type_only,
+                line,
+            } => {
+                reexports.push(build_reexport_entry(
+                    index,
+                    &file.file_path,
+                    specifier,
+                    imported_name,
+                    exported_name,
+                    *is_type_only,
+                    *line,
+                ));
+            }
+        }
+    }
+
+    let mut out: Vec<ExportEntry> = local_entries.into_values().collect();
+    out.extend(reexports);
+    out
+}
+
+fn build_reexport_entry(
+    index: &SymbolIndex,
+    from_file: &str,
+    specifier: &str,
+    imported_name: &str,
+    exported_name: &str,
+    explicit_type_only: bool,
+    line: usize,
+) -> ExportEntry {
+    let resolved = resolve_specifier(index, from_file, specifier);
+    let from_path = resolved
+        .clone()
+        .unwrap_or_else(|| specifier.to_string());
+    let original_name = (exported_name != imported_name).then(|| imported_name.to_string());
+    if imported_name == "*" {
+        return ExportEntry {
+            node_id: None,
+            label: exported_name.to_string(),
+            kind: NodeKind::Module,
+            archetype: None,
+            archetype_confidence: None,
+            is_default: false,
+            is_type_only: explicit_type_only,
+            is_ambient: is_declaration_file(from_file),
+            from_path: Some(from_path),
+            original_name,
+            line: Some(line),
+        };
+    }
+    let is_type_only = explicit_type_only
+        || resolved
+            .as_deref()
+            .is_some_and(|r| classify_binding(index, r, imported_name) == BindingKind::TypeOnly);
+    let target_sym = resolved.as_deref().and_then(|r| {
+        let mut visited = HashSet::new();
+        resolve_reexport_symbol(index, r, imported_name, is_type_only, 0, &mut visited)
+    });
+    let kind = target_sym.map_or(
+        if is_type_only {
+            NodeKind::TypeAlias
+        } else {
+            NodeKind::Value
+        },
+        |s| s.node.kind,
+    );
+    ExportEntry {
+        node_id: None,
+        label: exported_name.to_string(),
+        kind,
+        archetype: target_sym.and_then(|s| s.node.archetype),
+        archetype_confidence: target_sym.and_then(|s| s.node.archetype_confidence),
+        is_default: exported_name == "default",
+        is_type_only,
+        is_ambient: target_sym
+            .and_then(|s| s.node.is_ambient)
+            .unwrap_or_else(|| is_declaration_file(from_file)),
+        from_path: Some(from_path),
+        original_name,
+        line: Some(line),
+    }
+}
+
+fn resolve_reexport_symbol<'a>(
+    index: &'a SymbolIndex,
+    file: &str,
+    name: &str,
+    prefer_type: bool,
+    hops: usize,
+    visited: &mut HashSet<(String, String)>,
+) -> Option<&'a DefinedSymbol> {
+    if hops > 6 || !visited.insert((file.to_string(), name.to_string())) {
+        return None;
+    }
+    let scope = index.file_scope(file)?;
+    let local = match (name, scope.default_export.as_deref()) {
+        ("default", Some(local)) => local,
+        _ => name,
+    };
+    let declared: Vec<&DefinedSymbol> = index
+        .in_file(file, local)
+        .into_iter()
+        .filter(|s| {
+            s.enclosing_fn.is_none()
+                && s.owner.is_none()
+                && s.node.kind != NodeKind::Module
+                && s.node.is_exported != Some(false)
+        })
+        .collect();
+    if !declared.is_empty() {
+        return declared
+            .iter()
+            .copied()
+            .find(|s| {
+                let is_ty = matches!(s.node.kind, NodeKind::Interface | NodeKind::TypeAlias);
+                is_ty == prefer_type
+            })
+            .or_else(|| declared.first().copied());
+    }
+    if let Some(binding) = scope
+        .imports
+        .iter()
+        .find(|b| b.local_name == local && b.local_name != "*")
+        && let [specifier, imported] = binding.path.as_slice()
+        && let Some(target) = resolve_specifier(index, file, specifier)
+        && imported != "*"
+    {
+        return resolve_reexport_symbol(index, &target, imported, prefer_type, hops + 1, visited);
+    }
+    if name == "default" {
+        return None;
+    }
+    for star in scope.imports.iter().filter(|b| b.local_name == "*") {
+        if let [specifier, _] = star.path.as_slice()
+            && let Some(target) = resolve_specifier(index, file, specifier)
+            && let Some(found) =
+                resolve_reexport_symbol(index, &target, name, prefer_type, hops + 1, visited)
+        {
+            return Some(found);
+        }
+    }
+    None
 }

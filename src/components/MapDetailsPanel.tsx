@@ -1,16 +1,36 @@
 import { useEffect, useState } from "react";
 import { getFileDetails, getFolderDetails } from "../api";
-import { ROLE_COLORS, roleName } from "../map/roleColors";
-import type { FileDetails, FolderDetails } from "../types/structure";
+import { isDeclarationFile } from "../details/pathSuffix";
+import { roleColorVar, roleName } from "../map/roleColors";
+import type { ExportEntry, FileDetails, FolderDetails } from "../types/structure";
+import { MiniSymbolRow } from "./MiniSymbolRow";
 
 export type MapSelection = { kind: "file"; path: string } | { kind: "folder"; path: string };
 
 interface Props {
   selection: MapSelection;
   onClose: () => void;
-  onOpenView: (selection: MapSelection) => void;
+  onOpenView: (selection: MapSelection, focusNodeId?: string) => void;
   onOpenInEditor: (path: string) => void;
   onReveal: (path: string) => void;
+}
+
+function formatExportRow(entry: ExportEntry) {
+  const label =
+    entry.fromPath && entry.originalName && entry.originalName !== entry.label
+      ? `${entry.label} (from ${entry.originalName})`
+      : entry.label;
+  const detail = entry.fromPath
+    ? `← ${entry.fromPath}`
+    : entry.line !== undefined
+      ? `:${entry.line}`
+      : undefined;
+  const chips = [
+    entry.isDefault && "default",
+    entry.isTypeOnly && "type",
+    entry.isAmbient && "ambient",
+  ].filter((c): c is string => Boolean(c));
+  return { label, detail, chips };
 }
 
 /** Details of a file or folder node: path, role, exports and counts, with the ways onward. */
@@ -62,9 +82,13 @@ export function MapDetailsPanel({ selection, onClose, onOpenView, onOpenInEditor
       {current?.file && (
         <>
           <p>
-            <span className="role-dot" style={{ background: ROLE_COLORS[current.file.role] }} />{" "}
+            <span className="role-dot" style={{ background: roleColorVar(current.file.role) }} />{" "}
             {roleName(current.file.role)}
-            {!current.file.reached && <span className="details-muted"> · not reached from any entry</span>}
+            {!current.file.reached && (
+              <span className="details-muted">
+                {isDeclarationFile(current.file.path) ? " · ambient" : " · not reached from any entry"}
+              </span>
+            )}
           </p>
           <p>
             Imports {current.file.valueImportCount}
@@ -72,6 +96,12 @@ export function MapDetailsPanel({ selection, onClose, onOpenView, onOpenInEditor
             {current.file.valueImporterCount}
             {current.file.typeImporterCount > 0 && ` (+${current.file.typeImporterCount} type)`}
           </p>
+          {current.file.literalImporterCount !== undefined && (
+            <p className="details-muted">
+              re-exported to {current.file.literalImporterCount} direct{" "}
+              {current.file.literalImporterCount === 1 ? "importer" : "importers"}
+            </p>
+          )}
           <h2>
             Exports <span className="details-count">{current.file.exports.length}</span>
           </h2>
@@ -79,11 +109,30 @@ export function MapDetailsPanel({ selection, onClose, onOpenView, onOpenInEditor
             <div className="details-muted">Nothing exported that the graph knows.</div>
           ) : (
             <ul className="entry-list">
-              {current.file.exports.map((e) => (
-                <li key={`${e.label}:${e.line ?? e.fromPath ?? ""}`} className="details-export">
-                  {e.label}
-                </li>
-              ))}
+              {current.file.exports.map((e) => {
+                const row = formatExportRow(e);
+                return (
+                  <li key={`${e.label}:${e.line ?? e.fromPath ?? ""}`}>
+                    <MiniSymbolRow
+                      label={row.label}
+                      kind={e.kind}
+                      archetype={e.archetype}
+                      archetypeConfidence={e.archetypeConfidence}
+                      isAmbient={e.isAmbient}
+                      detail={row.detail}
+                      chips={row.chips}
+                      title={e.fromPath ? `${e.label} ← ${e.fromPath}` : e.line ? `${selection.path}:${e.line}` : e.label}
+                      onClick={
+                        e.fromPath
+                          ? () => onOpenView({ kind: "file", path: e.fromPath! })
+                          : e.nodeId
+                            ? () => onOpenView(selection, e.nodeId)
+                            : undefined
+                      }
+                    />
+                  </li>
+                );
+              })}
             </ul>
           )}
           <div className="map-details-actions">
@@ -104,12 +153,15 @@ export function MapDetailsPanel({ selection, onClose, onOpenView, onOpenInEditor
         <>
           <p>
             {current.folder.fileCount} {current.folder.fileCount === 1 ? "file" : "files"}
+            {current.folder.unreachedCount > 0 && (
+              <span className="details-muted"> · {current.folder.unreachedCount} not reached</span>
+            )}
           </p>
           <h2>Roles inside</h2>
           <ul className="entry-list">
             {current.folder.roles.map(([role, count]) => (
               <li key={role} className="details-export">
-                <span className="role-dot" style={{ background: ROLE_COLORS[role] }} /> {roleName(role)}{" "}
+                <span className="role-dot" style={{ background: roleColorVar(role) }} /> {roleName(role)}{" "}
                 <span className="details-count">{count}</span>
               </li>
             ))}

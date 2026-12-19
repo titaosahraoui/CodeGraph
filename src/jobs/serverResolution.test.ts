@@ -19,6 +19,8 @@ const progress = (jobId: number, phase: Phase, done: number, total: number) => e
 const snapshot = (jobId: number, revision = 1) => ev({ type: "snapshot", jobId, revision, project });
 const edges = (jobId: number, heuristicEdgeCount: number, revision = 2) =>
   ev({ type: "edgesResolved", jobId, revision, upgraded: [], added: [], removed: [], edgeCount: 4, heuristicEdgeCount });
+const metadata = (jobId: number, revision: number) =>
+  ev({ type: "metadataUpgraded", jobId, revision, nodes: [], importEdges: [] });
 const missing: LanguageStatus = {
   language: "rust",
   server: "rust-analyzer",
@@ -44,8 +46,28 @@ describe("resolutionReducer", () => {
   });
 
   it("counts edge batches, so the canvas knows to refresh, and keeps the latest edge counts", () => {
-    const state = apply([snapshot(2), edges(2, 3), edges(2, 1), edges(5, 0)]);
-    expect(state).toMatchObject({ revision: 2, edgeCount: 4, heuristicEdgeCount: 1 });
+    const state = apply([snapshot(2, 1), edges(2, 3, 2), edges(2, 1, 3), edges(5, 0, 4)]);
+    expect(state).toMatchObject({ revision: 2, serverRevision: 3, edgeCount: 4, heuristicEdgeCount: 1 });
+  });
+
+  it("refreshes on metadataUpgraded and ignores stale revisions", () => {
+    const state = apply([
+      snapshot(2, 1),
+      edges(2, 3, 2),
+      edges(2, 0, 2), // stale duplicate revision
+      metadata(2, 3),
+      metadata(2, 1), // stale older revision
+      ev({ type: "resolverStatus", jobId: 2, revision: 2, languages: [missing] }), // stale status
+    ]);
+    expect(state).toMatchObject({
+      revision: 2,
+      serverRevision: 3,
+      edgeCount: 4,
+      heuristicEdgeCount: 3,
+      fallbacks: [],
+    });
+    const afterStatus = apply([ev({ type: "resolverStatus", jobId: 2, revision: 4, languages: [missing] })], state);
+    expect(afterStatus).toMatchObject({ serverRevision: 4, fallbacks: [missing] });
   });
 
   it("keeps the languages that fell back, and finishes at done", () => {
