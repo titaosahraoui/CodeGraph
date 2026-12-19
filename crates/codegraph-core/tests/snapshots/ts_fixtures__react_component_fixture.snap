@@ -23,6 +23,23 @@ expression: "snap(\"src/components/UserCard.tsx\", include_str!(\"fixtures/ts/Us
     {
       "callee": {
         "Plain": {
+          "name": "ThemeContext"
+        }
+      },
+      "caller_id": "src/components/UserCard.tsx::UserCard",
+      "contexts": [],
+      "detail": "useContext",
+      "edge_kind": "wire",
+      "is_awaited": false,
+      "order": 2,
+      "position": {
+        "column": 27,
+        "line": 17
+      }
+    },
+    {
+      "callee": {
+        "Plain": {
           "name": "useAuth"
         }
       },
@@ -30,7 +47,7 @@ expression: "snap(\"src/components/UserCard.tsx\", include_str!(\"fixtures/ts/Us
       "contexts": [],
       "edge_kind": "call",
       "is_awaited": false,
-      "order": 2,
+      "order": 3,
       "position": {
         "column": 19,
         "line": 18
@@ -46,7 +63,7 @@ expression: "snap(\"src/components/UserCard.tsx\", include_str!(\"fixtures/ts/Us
       "contexts": [],
       "edge_kind": "call",
       "is_awaited": false,
-      "order": 3,
+      "order": 4,
       "position": {
         "column": 34,
         "line": 19
@@ -62,7 +79,7 @@ expression: "snap(\"src/components/UserCard.tsx\", include_str!(\"fixtures/ts/Us
       "contexts": [],
       "edge_kind": "call",
       "is_awaited": false,
-      "order": 4,
+      "order": 5,
       "position": {
         "column": 32,
         "line": 20
@@ -78,7 +95,7 @@ expression: "snap(\"src/components/UserCard.tsx\", include_str!(\"fixtures/ts/Us
       "contexts": [],
       "edge_kind": "call",
       "is_awaited": false,
-      "order": 5,
+      "order": 6,
       "position": {
         "column": 18,
         "line": 20
@@ -94,7 +111,7 @@ expression: "snap(\"src/components/UserCard.tsx\", include_str!(\"fixtures/ts/Us
       "contexts": [],
       "edge_kind": "call",
       "is_awaited": false,
-      "order": 6,
+      "order": 7,
       "position": {
         "column": 23,
         "line": 21
@@ -110,7 +127,7 @@ expression: "snap(\"src/components/UserCard.tsx\", include_str!(\"fixtures/ts/Us
       "contexts": [],
       "edge_kind": "call",
       "is_awaited": false,
-      "order": 7,
+      "order": 8,
       "position": {
         "column": 17,
         "line": 22
@@ -126,10 +143,27 @@ expression: "snap(\"src/components/UserCard.tsx\", include_str!(\"fixtures/ts/Us
       "contexts": [],
       "edge_kind": "call",
       "is_awaited": false,
-      "order": 8,
+      "order": 9,
       "position": {
         "column": 2,
         "line": 24
+      }
+    },
+    {
+      "callee": {
+        "Plain": {
+          "name": "handleToggle"
+        }
+      },
+      "caller_id": "src/components/UserCard.tsx::UserCard",
+      "contexts": [],
+      "detail": "onClick",
+      "edge_kind": "wire",
+      "is_awaited": false,
+      "order": 10,
+      "position": {
+        "column": 23,
+        "line": 35
       }
     },
     {
@@ -144,7 +178,7 @@ expression: "snap(\"src/components/UserCard.tsx\", include_str!(\"fixtures/ts/Us
       ],
       "edge_kind": "call",
       "is_awaited": false,
-      "order": 9,
+      "order": 11,
       "position": {
         "column": 48,
         "line": 36
@@ -162,10 +196,27 @@ expression: "snap(\"src/components/UserCard.tsx\", include_str!(\"fixtures/ts/Us
       ],
       "edge_kind": "call",
       "is_awaited": false,
-      "order": 10,
+      "order": 12,
       "position": {
         "column": 27,
         "line": 37
+      }
+    },
+    {
+      "callee": {
+        "Plain": {
+          "name": "submit"
+        }
+      },
+      "caller_id": "src/components/UserCard.tsx::UserCard",
+      "contexts": [],
+      "detail": "onClick",
+      "edge_kind": "wire",
+      "is_awaited": false,
+      "order": 13,
+      "position": {
+        "column": 23,
+        "line": 36
       }
     },
     {
@@ -178,7 +229,7 @@ expression: "snap(\"src/components/UserCard.tsx\", include_str!(\"fixtures/ts/Us
       "contexts": [],
       "edge_kind": "render",
       "is_awaited": false,
-      "order": 11,
+      "order": 14,
       "position": {
         "column": 7,
         "line": 39
@@ -294,6 +345,58 @@ expression: "snap(\"src/components/UserCard.tsx\", include_str!(\"fixtures/ts/Us
       "position": {
         "column": 25,
         "line": 44
+      }
+    },
+    {
+      "callee": {
+        "ModuleExport": {
+          "export_name": "default",
+          "specifier": "./UserModal"
+        }
+      },
+      "caller_id": "src/components/UserCard.tsx::UserModal",
+      "contexts": [],
+      "detail": "lazy",
+      "edge_kind": "wire",
+      "is_awaited": false,
+      "order": 1,
+      "position": {
+        "column": 43,
+        "line": 11
+      }
+    },
+    {
+      "callee": {
+        "Plain": {
+          "name": "UserCardProps"
+        }
+      },
+      "caller_id": "src/components/UserCard.tsx::UserCard",
+      "contexts": [],
+      "detail": "Props",
+      "edge_kind": "typeRef",
+      "is_awaited": false,
+      "order": 15,
+      "position": {
+        "column": 66,
+        "line": 16
+      }
+    },
+    {
+      "callee": {
+        "Node": {
+          "id": "src/components/UserCard.tsx::UserCard.effect"
+        }
+      },
+      "caller_id": "src/components/UserCard.tsx::UserCard",
+      "contexts": [],
+      "detail": "effect",
+      "edge_kind": "wire",
+      "is_awaited": false,
+      "order": 16,
+      "position": {
+        "column": 2,
+        "line": 24
       }
     }
   ],

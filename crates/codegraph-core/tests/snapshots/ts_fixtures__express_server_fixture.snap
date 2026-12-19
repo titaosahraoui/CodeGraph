@@ -60,7 +60,8 @@ expression: "snap(\"src/server.ts\", include_str!(\"fixtures/ts/server.ts\"),)"
       },
       "caller_id": "src/server.ts::USE API_PREFIX",
       "contexts": [],
-      "edge_kind": "call",
+      "detail": "mount",
+      "edge_kind": "wire",
       "is_awaited": false,
       "order": 1,
       "position": {
@@ -98,7 +99,8 @@ expression: "snap(\"src/server.ts\", include_str!(\"fixtures/ts/server.ts\"),)"
       },
       "caller_id": "src/server.ts::GET /users",
       "contexts": [],
-      "edge_kind": "call",
+      "detail": "get",
+      "edge_kind": "wire",
       "is_awaited": false,
       "order": 1,
       "position": {
@@ -117,7 +119,8 @@ expression: "snap(\"src/server.ts\", include_str!(\"fixtures/ts/server.ts\"),)"
       },
       "caller_id": "src/server.ts::POST /users",
       "contexts": [],
-      "edge_kind": "call",
+      "detail": "post",
+      "edge_kind": "wire",
       "is_awaited": false,
       "order": 1,
       "position": {
@@ -212,6 +215,57 @@ expression: "snap(\"src/server.ts\", include_str!(\"fixtures/ts/server.ts\"),)"
       "position": {
         "column": 4,
         "line": 20
+      }
+    },
+    {
+      "callee": {
+        "Plain": {
+          "name": "authGuard"
+        }
+      },
+      "caller_id": "src/server.ts::<module>",
+      "contexts": [],
+      "detail": "use",
+      "edge_kind": "wire",
+      "is_awaited": false,
+      "order": 6,
+      "position": {
+        "column": 8,
+        "line": 20
+      }
+    },
+    {
+      "callee": {
+        "Node": {
+          "id": "src/server.ts::GET /users"
+        }
+      },
+      "caller_id": "src/server.ts::usersRouter",
+      "contexts": [],
+      "detail": "route",
+      "edge_kind": "wire",
+      "is_awaited": false,
+      "order": 1,
+      "position": {
+        "column": 0,
+        "line": 23
+      }
+    },
+    {
+      "callee": {
+        "Node": {
+          "id": "src/server.ts::POST /users"
+        }
+      },
+      "caller_id": "src/server.ts::usersRouter",
+      "contexts": [],
+      "detail": "route",
+      "edge_kind": "wire",
+      "is_awaited": false,
+      "order": 2,
+      "position": {
+        "column": 0,
+        "line": 24
       }
     }
   ],

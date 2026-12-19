@@ -20,6 +20,8 @@ struct AliasConfig {
     base_url: Option<String>,
     /// `(pattern, replacements)` with replacements repo-relative.
     paths: Vec<PathEntry>,
+    /// Explicit `compilerOptions.verbatimModuleSyntax` when present.
+    verbatim_module_syntax: Option<bool>,
 }
 
 /// Path aliases of a project, by the folder their config sits in.
@@ -47,7 +49,9 @@ impl PathAliases {
             for name in CONFIG_NAMES {
                 let rel = join(&dir, name);
                 if let Some(config) = read_config(root, &rel, 0)
-                    && (config.base_url.is_some() || !config.paths.is_empty())
+                    && (config.base_url.is_some()
+                        || !config.paths.is_empty()
+                        || config.verbatim_module_syntax.is_some())
                 {
                     configs.insert(dir.clone(), config);
                     break;
@@ -86,6 +90,23 @@ impl PathAliases {
             out.push(normalize(&join(base, specifier)));
         }
         out
+    }
+
+    /// Whether the nearest tsconfig/jsconfig above `from_file` sets
+    /// `compilerOptions.verbatimModuleSyntax: true`.
+    pub(crate) fn verbatim_module_syntax(&self, from_file: &str) -> bool {
+        let mut dir = parent(from_file);
+        loop {
+            if let Some(config) = self.configs.get(dir)
+                && let Some(vms) = config.verbatim_module_syntax
+            {
+                return vms;
+            }
+            if dir.is_empty() {
+                return false;
+            }
+            dir = parent(dir);
+        }
     }
 }
 
@@ -144,6 +165,12 @@ fn read_config(root: &Path, rel: &str, depth: usize) -> Option<AliasConfig> {
                 (pattern.clone(), targets)
             })
             .collect();
+    }
+    if let Some(vms) = options
+        .and_then(|o| o.get("verbatimModuleSyntax"))
+        .and_then(Value::as_bool)
+    {
+        config.verbatim_module_syntax = Some(vms);
     }
     Some(config)
 }

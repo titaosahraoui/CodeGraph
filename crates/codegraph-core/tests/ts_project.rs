@@ -115,15 +115,15 @@ fn node_modules_and_dist_are_never_scanned() {
 fn imports_resolve_across_files() {
     let (_dir, a) = fixture();
     let edges = edges(&a);
-    use EdgeKind::{Call, Instantiate, Render};
+    use EdgeKind::{Call, Instantiate, Render, Wire};
     for expected in [
         // Relative path with an extension to find (`./util` is `util.js`).
         edge("server/index.ts::GET /health", "server/util.js::log", Call),
-        // A referenced handler, same file.
+        // A referenced handler, same file (Express route handler ref is `wire`, ADR 0005).
         edge(
             "server/routes/users.ts::POST /",
             "server/routes/users.ts::createUser",
-            Call,
+            Wire,
         ),
         // A namespace import of a directory's `index`.
         edge(
@@ -314,4 +314,183 @@ fn a_member_tag_resolves_by_its_last_segment() {
         "src/Layout.tsx::Header",
         EdgeKind::Render
     )));
+}
+
+#[test]
+fn wire_edges_resolve_across_files_and_exclude_non_callables_and_setters() {
+    let dir = TempDir::new().unwrap();
+    for (rel, text) in [
+        (
+            "src/ctx.ts",
+            "import { createContext } from 'react';\nexport const ThemeContext = createContext('light');\n",
+        ),
+        (
+            "src/constants.ts",
+            "export const label = 'Save';\nexport function setCount() {}\n",
+        ),
+        (
+            "src/Card.tsx",
+            "export function Card() { return <div />; }\nexport default Card;\n",
+        ),
+        (
+            "src/LazyCard.tsx",
+            "export default function LazyCard() { return <span />; }\n",
+        ),
+        (
+            "src/useAuth.ts",
+            "export function useAuth() { return {}; }\n",
+        ),
+        (
+            "src/Protected.tsx",
+            "import { Card } from './Card';\nexport default withAuth(Card);\n",
+        ),
+        (
+            "src/Page.tsx",
+            "import { lazy, memo, useContext, useEffect, useState } from 'react';\n\
+             import { ThemeContext } from './ctx';\n\
+             import { label } from './constants';\n\
+             import { Card } from './Card';\n\
+             import { useAuth } from './useAuth';\n\
+             export const LazyCard = lazy(() => import('./LazyCard'));\n\
+             export const MemoCard = memo(Card);\n\
+             export const Wrapped = withAuth(Card);\n\
+             export function Page() {\n\
+               const theme = useContext(ThemeContext);\n\
+               const [count, setCount] = useState(0);\n\
+               useAuth();\n\
+               useEffect(() => { track(); }, []);\n\
+               return (\n\
+                 <>\n\
+                   <button onClick={label} onKeyDown={setCount}>{theme}{count}</button>\n\
+                   <LazyCard />\n\
+                 </>\n\
+               );\n\
+             }\n\
+             function track() {}\n",
+        ),
+        (
+            "src/server.ts",
+            "import express, { Router } from 'express';\n\
+             export const app = express();\n\
+             export const usersRouter = Router();\n\
+             export const userController = { list() { return findAll(); } };\n\
+             export function findAll() { return []; }\n\
+             export function authMw(req, res, next) { next(); }\n\
+             app.use(authMw);\n\
+             app.use('/users', usersRouter);\n\
+             usersRouter.use(authMw);\n\
+             usersRouter.get('/', userController.list);\n",
+        ),
+    ] {
+        let path = dir.path().join(rel);
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(path, text).unwrap();
+    }
+    let a = analyze(dir.path(), &HeuristicResolver);
+    let edge_details: BTreeSet<(String, String, EdgeKind, Option<String>)> = a
+        .graph
+        .edges()
+        .map(|e| (e.source.clone(), e.target.clone(), e.edge_kind, e.detail.clone()))
+        .collect();
+    for (src, dst, kind, detail) in [
+        ("src/Page.tsx::Page", "src/ctx.ts::ThemeContext", EdgeKind::Wire, Some("useContext")),
+        ("src/Page.tsx::Page", "src/useAuth.ts::useAuth", EdgeKind::Call, None),
+        ("src/Page.tsx::Page", "src/Page.tsx::Page.effect", EdgeKind::Wire, Some("effect")),
+        ("src/Page.tsx::Page.effect", "src/Page.tsx::track", EdgeKind::Call, None),
+        ("src/Page.tsx::Page", "src/Page.tsx::LazyCard", EdgeKind::Render, None),
+        ("src/Page.tsx::LazyCard", "src/LazyCard.tsx::LazyCard", EdgeKind::Wire, Some("lazy")),
+        ("src/Page.tsx::MemoCard", "src/Card.tsx::Card", EdgeKind::Wire, Some("memo")),
+        ("src/Page.tsx::Wrapped", "src/Card.tsx::Card", EdgeKind::Wire, Some("withAuth")),
+        ("src/Protected.tsx::<module>", "src/Card.tsx::Card", EdgeKind::Wire, Some("withAuth")),
+        ("src/server.ts::<module>", "src/server.ts::authMw", EdgeKind::Wire, Some("use")),
+        ("src/server.ts::USE /users", "src/server.ts::usersRouter", EdgeKind::Wire, Some("mount")),
+        ("src/server.ts::usersRouter", "src/server.ts::authMw", EdgeKind::Wire, Some("use")),
+        ("src/server.ts::usersRouter", "src/server.ts::GET /", EdgeKind::Wire, Some("route")),
+        ("src/server.ts::GET /", "src/server.ts::userController.list", EdgeKind::Wire, Some("get")),
+    ] {
+        let exp = (src.to_string(), dst.to_string(), kind, detail.map(String::from));
+        assert!(edge_details.contains(&exp), "missing {exp:?} in {edge_details:#?}");
+    }
+    // Non-callable prop value `label` and `useState` setter `setCount` must not produce wire edges.
+    assert!(
+        !edge_details.iter().any(|(_, dst, kind, _)| *kind == EdgeKind::Wire && (dst.ends_with("::label") || dst.ends_with("::setCount"))),
+        "unexpected wire edge to non-callable/setter: {edge_details:#?}"
+    );
+    // Workflow traces from USE /users through usersRouter -> GET / -> userController.list -> findAll.
+    let wf = a.graph.workflow("src/server.ts::USE /users", None).unwrap();
+    let wf_nodes: BTreeSet<&str> = wf.nodes.iter().map(|n| n.id.as_str()).collect();
+    assert!(wf_nodes.contains("src/server.ts::usersRouter"), "{wf_nodes:#?}");
+    assert!(wf_nodes.contains("src/server.ts::GET /"), "{wf_nodes:#?}");
+    assert!(wf_nodes.contains("src/server.ts::userController.list"), "{wf_nodes:#?}");
+    assert!(wf_nodes.contains("src/server.ts::findAll"), "{wf_nodes:#?}");
+}
+
+#[test]
+fn type_ref_edges_resolve_across_files_and_stay_out_of_workflow() {
+    let dir = TempDir::new().unwrap();
+    for (rel, text) in [
+        (
+            "src/models.ts",
+            "export interface BaseEntity { id: string; }\n\
+             export interface Identifiable { id: string; }\n\
+             export enum UserRole { Admin = 'admin' }\n\
+             export interface User extends BaseEntity { role: UserRole; }\n\
+             export interface CardProps { user: User; }\n\
+             export interface RawConfig { port: number; }\n\
+             export interface CastOnly { x: number; }\n\
+             export class BaseRepo<T extends BaseEntity> {}\n",
+        ),
+        (
+            "src/impl.tsx",
+            "import type { FC } from 'react';\n\
+             import type { BaseEntity, BaseRepo, CardProps, CastOnly, Identifiable, RawConfig, User } from './models';\n\
+             export class UserRepo extends BaseRepo<User> implements Identifiable {\n\
+               current: User;\n\
+               find(id: string): Promise<User> {\n\
+                 return null as unknown as Promise<User>;\n\
+               }\n\
+             }\n\
+             export const config = { port: 3000 } satisfies RawConfig;\n\
+             export const casted = { x: 1 } as CastOnly;\n\
+             export const Card: FC<CardProps> = (props) => <div />;\n",
+        ),
+    ] {
+        let path = dir.path().join(rel);
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(path, text).unwrap();
+    }
+    let a = analyze(dir.path(), &HeuristicResolver);
+    let refs: BTreeSet<(String, String, Option<String>)> = a
+        .graph
+        .edges()
+        .filter(|e| e.edge_kind == EdgeKind::TypeRef)
+        .map(|e| (e.source.clone(), e.target.clone(), e.detail.clone()))
+        .collect();
+    for (src, dst, detail) in [
+        ("src/models.ts::User", "src/models.ts::BaseEntity", Some("extends")),
+        ("src/models.ts::User", "src/models.ts::UserRole", Some("field")),
+        ("src/models.ts::CardProps", "src/models.ts::User", Some("field")),
+        ("src/models.ts::BaseRepo", "src/models.ts::BaseEntity", Some("generic")),
+        ("src/impl.tsx::UserRepo", "src/models.ts::BaseRepo", Some("extends")),
+        ("src/impl.tsx::UserRepo", "src/models.ts::User", Some("generic")),
+        ("src/impl.tsx::UserRepo", "src/models.ts::Identifiable", Some("implements")),
+        ("src/impl.tsx::UserRepo", "src/models.ts::User", Some("field")),
+        ("src/impl.tsx::UserRepo.find", "src/models.ts::User", Some("generic")),
+        ("src/impl.tsx::config", "src/models.ts::RawConfig", Some("satisfies")),
+        ("src/impl.tsx::Card", "src/models.ts::CardProps", Some("Props")),
+    ] {
+        let exp = (src.to_string(), dst.to_string(), detail.map(String::from));
+        assert!(refs.contains(&exp), "missing {exp:?} in {refs:#?}");
+    }
+    // `as CastOnly` emits no typeRef edge.
+    assert!(
+        !refs.iter().any(|(_, dst, _)| dst.ends_with("::CastOnly")),
+        "unexpected cast typeRef: {refs:#?}"
+    );
+    // `config` has only a typeRef edge, so it is not a Workflow-traversable value root.
+    let cfg = a.graph.node("src/impl.tsx::config").unwrap();
+    assert_eq!(cfg.has_outgoing_traversable_edge, Some(false));
+    // Workflow from Card does not traverse typeRef to CardProps.
+    let wf = a.graph.workflow("src/impl.tsx::Card", None).unwrap();
+    assert_eq!(wf.nodes.len(), 1);
 }

@@ -8,7 +8,9 @@ mod typescript;
 
 pub use heuristic::HeuristicResolver;
 pub use index::SymbolIndex;
-pub(crate) use typescript::{defining_file, resolve_specifier};
+pub(crate) use typescript::{
+    BindingKind, TS_BUILTIN_TYPES, classify_binding, defining_file, resolve_specifier,
+};
 
 use crate::model::Resolution;
 use crate::walk::ProjectAnalysis;

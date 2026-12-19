@@ -1,8 +1,8 @@
 //! `import` / re-exporting `export … from` / simple `require` → bindings
 //! `local name → [specifier, imported name]`.
 
-use super::{string_value, text};
-use crate::analyzers::{ImportBinding, ModuleImport};
+use super::{has_token, string_value, text};
+use crate::analyzers::{ImportBinding, ModuleImport, SourcePos, text as pos};
 use tree_sitter::Node;
 
 /// Bindings from the file's top-level imports and re-exports, in source order.
@@ -20,10 +20,17 @@ pub(super) fn collect(source: &str, root: Node) -> Vec<ImportBinding> {
     out
 }
 
-fn bind(out: &mut Vec<ImportBinding>, local: &str, specifier: &str, imported: &str) {
+fn bind(
+    out: &mut Vec<ImportBinding>,
+    local: &str,
+    specifier: &str,
+    imported: &str,
+    is_type_only: bool,
+) {
     out.push(ImportBinding {
         local_name: local.to_string(),
         path: vec![specifier.to_string(), imported.to_string()],
+        is_type_only,
     });
 }
 
@@ -35,6 +42,7 @@ fn import(source: &str, statement: Node, out: &mut Vec<ImportBinding>) {
     let Some(spec) = specifier(source, statement) else {
         return;
     };
+    let stmt_type = has_token(statement, "type");
     let mut cursor = statement.walk();
     for clause in statement.named_children(&mut cursor) {
         if clause.kind() != "import_clause" {
@@ -43,21 +51,27 @@ fn import(source: &str, statement: Node, out: &mut Vec<ImportBinding>) {
         let mut inner = clause.walk();
         for part in clause.named_children(&mut inner) {
             match part.kind() {
-                "identifier" => bind(out, text(source, part), &spec, "default"),
+                "identifier" => bind(out, text(source, part), &spec, "default", stmt_type),
                 "namespace_import" => {
                     if let Some(local) = part.named_child(0) {
-                        bind(out, text(source, local), &spec, "*");
+                        bind(out, text(source, local), &spec, "*", stmt_type);
                     }
                 }
-                "named_imports" => specifiers(source, part, &spec, out),
+                "named_imports" => specifiers(source, part, &spec, stmt_type, out),
                 _ => {}
             }
         }
     }
 }
 
-/// `{ a, b as c }` of an import or export clause.
-fn specifiers(source: &str, list: Node, spec: &str, out: &mut Vec<ImportBinding>) {
+/// `{ a, b as c, type d }` of an import or export clause.
+fn specifiers(
+    source: &str,
+    list: Node,
+    spec: &str,
+    stmt_type: bool,
+    out: &mut Vec<ImportBinding>,
+) {
     let mut cursor = list.walk();
     for item in list.named_children(&mut cursor) {
         let Some(name) = item.child_by_field_name("name") else {
@@ -67,35 +81,37 @@ fn specifiers(source: &str, list: Node, spec: &str, out: &mut Vec<ImportBinding>
         let local = item
             .child_by_field_name("alias")
             .map_or(imported, |a| text(source, a));
-        bind(out, local, spec, imported);
+        let item_type = stmt_type || has_token(item, "type");
+        bind(out, local, spec, imported, item_type);
     }
 }
 
 /// `export { a as b } from './x'`, `export * from './x'`,
-/// `export * as ns from './x'`.
+/// `export * as ns from './x'`, `export type { T } from './x'`.
 fn reexport(source: &str, statement: Node, out: &mut Vec<ImportBinding>) {
     let Some(spec) = specifier(source, statement) else {
         return;
     };
+    let stmt_type = has_token(statement, "type");
     let mut cursor = statement.walk();
     let mut named = false;
     for part in statement.named_children(&mut cursor) {
         match part.kind() {
             "export_clause" => {
                 named = true;
-                specifiers(source, part, &spec, out);
+                specifiers(source, part, &spec, stmt_type, out);
             }
             "namespace_export" => {
                 named = true;
                 if let Some(local) = part.named_child(0) {
-                    bind(out, text(source, local), &spec, "*");
+                    bind(out, text(source, local), &spec, "*", stmt_type);
                 }
             }
             _ => {}
         }
     }
     if !named {
-        bind(out, "*", &spec, "*");
+        bind(out, "*", &spec, "*", stmt_type);
     }
 }
 
@@ -113,14 +129,14 @@ fn require(source: &str, statement: Node, out: &mut Vec<ImportBinding>) {
             continue;
         };
         match name.kind() {
-            "identifier" => bind(out, text(source, name), &spec, "*"),
+            "identifier" => bind(out, text(source, name), &spec, "*", false),
             "object_pattern" => {
                 let mut inner = name.walk();
                 for prop in name.named_children(&mut inner) {
                     match prop.kind() {
                         "shorthand_property_identifier_pattern" => {
                             let n = text(source, prop);
-                            bind(out, n, &spec, n);
+                            bind(out, n, &spec, n, false);
                         }
                         "pair_pattern" => {
                             let (Some(key), Some(local)) = (
@@ -130,7 +146,7 @@ fn require(source: &str, statement: Node, out: &mut Vec<ImportBinding>) {
                                 continue;
                             };
                             if local.kind() == "identifier" {
-                                bind(out, text(source, local), &spec, text(source, key));
+                                bind(out, text(source, local), &spec, text(source, key), false);
                             }
                         }
                         _ => {}
@@ -168,7 +184,7 @@ fn visit(source: &str, node: Node, out: &mut Vec<ModuleImport>) {
     match node.kind() {
         "import_statement" | "export_statement" => {
             if let Some(spec) = specifier(source, node) {
-                out.push(statement_import(source, node, spec));
+                statement_imports(source, node, spec, out);
             }
         }
         "call_expression" => {
@@ -199,20 +215,34 @@ fn call_import(source: &str, call: Node) -> Option<ModuleImport> {
     Some(ModuleImport {
         specifier,
         names: Vec::new(),
+        name_positions: Vec::new(),
         type_only: false,
         lazy,
     })
 }
 
-/// `import … from 's'` / `export … from 's'`.
-fn statement_import(source: &str, statement: Node, specifier: String) -> ModuleImport {
-    let mut cursor = statement.walk();
-    let statement_is_type = statement
-        .children(&mut cursor)
-        .any(|c| !c.is_named() && c.kind() == "type");
-    let mut names = Vec::new();
-    let mut all_type = statement_is_type;
-    let mut has_value = false;
+/// `import … from 's'` / `export … from 's'`, splitting mixed value + `type`
+/// specifier lists into separate value and type-only `ModuleImport` entries.
+fn statement_imports(
+    source: &str,
+    statement: Node,
+    specifier: String,
+    out: &mut Vec<ModuleImport>,
+) {
+    let statement_is_type = has_token(statement, "type");
+    let mut value_names: Vec<String> = Vec::new();
+    let mut value_positions: Vec<Option<SourcePos>> = Vec::new();
+    let mut type_names: Vec<String> = Vec::new();
+    let mut type_positions: Vec<Option<SourcePos>> = Vec::new();
+    let mut push = |name: String, pos: Option<SourcePos>, is_type: bool| {
+        if is_type {
+            type_names.push(name);
+            type_positions.push(pos);
+        } else {
+            value_names.push(name);
+            value_positions.push(pos);
+        }
+    };
     let mut cursor = statement.walk();
     for clause in statement.named_children(&mut cursor) {
         let mut inner = clause.walk();
@@ -224,12 +254,19 @@ fn statement_import(source: &str, statement: Node, specifier: String) -> ModuleI
         for part in parts {
             match part.kind() {
                 "identifier" => {
-                    names.push("default".to_string());
-                    has_value = true;
+                    push(
+                        "default".to_string(),
+                        Some(pos::pos_of(source, part.start_byte())),
+                        statement_is_type,
+                    );
                 }
                 "namespace_import" | "namespace_export" => {
-                    names.push("*".to_string());
-                    has_value = true;
+                    push(
+                        "*".to_string(),
+                        part.named_child(0)
+                            .map(|n| pos::pos_of(source, n.start_byte())),
+                        statement_is_type,
+                    );
                 }
                 "named_imports" | "export_clause" => {
                     let mut items = part.walk();
@@ -237,39 +274,58 @@ fn statement_import(source: &str, statement: Node, specifier: String) -> ModuleI
                         let Some(name) = item.child_by_field_name("name") else {
                             continue;
                         };
-                        let mut c = item.walk();
-                        let item_type = item
-                            .children(&mut c)
-                            .any(|c| !c.is_named() && c.kind() == "type");
-                        if !(item_type || statement_is_type) {
-                            names.push(text(source, name).to_string());
-                            has_value = true;
-                        }
+                        push(
+                            text(source, name).to_string(),
+                            Some(pos::pos_of(source, name.start_byte())),
+                            statement_is_type || has_token(item, "type"),
+                        );
                     }
                 }
                 _ => {}
             }
         }
     }
-    if statement.kind() == "export_statement" && names.is_empty() && !statement_is_type {
-        // `export * from './x'`
-        names.push("*".to_string());
-        has_value = true;
-    }
-    // `import { type A } from` has only type specifiers; `import './x'` none.
     let had_clause = statement.named_children(&mut statement.walk()).any(|c| {
         matches!(
             c.kind(),
             "import_clause" | "export_clause" | "namespace_export"
         )
     });
-    if had_clause && !has_value {
-        all_type = true;
+    if statement.kind() == "export_statement" && !had_clause {
+        // `export * from './x'` or `export type * from './x'`
+        if statement_is_type {
+            type_names.push("*".to_string());
+        } else {
+            value_names.push("*".to_string());
+        }
     }
-    ModuleImport {
-        specifier,
-        names,
-        type_only: all_type,
-        lazy: false,
+    // Side-effect import `import './setup'` (no clause, empty names) stays value / static.
+    if !had_clause && value_names.is_empty() && type_names.is_empty() {
+        out.push(ModuleImport {
+            specifier,
+            names: Vec::new(),
+            name_positions: Vec::new(),
+            type_only: false,
+            lazy: false,
+        });
+        return;
+    }
+    if !value_names.is_empty() {
+        out.push(ModuleImport {
+            specifier: specifier.clone(),
+            names: value_names,
+            name_positions: value_positions,
+            type_only: false,
+            lazy: false,
+        });
+    }
+    if !type_names.is_empty() {
+        out.push(ModuleImport {
+            specifier,
+            names: type_names,
+            name_positions: type_positions,
+            type_only: true,
+            lazy: false,
+        });
     }
 }

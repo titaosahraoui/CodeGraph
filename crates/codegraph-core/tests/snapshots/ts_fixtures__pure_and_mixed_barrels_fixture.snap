@@ -25,6 +25,12 @@ expression: "serde_json::json!({\n    \"pure\":\n    { \"symbols\": pure.symbols
     "module_imports": [
       {
         "lazy": false,
+        "name_positions": [
+          {
+            "column": 9,
+            "line": 0
+          }
+        ],
         "names": [
           "useAuth"
         ],
@@ -33,6 +39,12 @@ expression: "serde_json::json!({\n    \"pure\":\n    { \"symbols\": pure.symbols
       },
       {
         "lazy": false,
+        "name_positions": [
+          {
+            "column": 9,
+            "line": 2
+          }
+        ],
         "names": [
           "ThemeContext"
         ],
@@ -79,6 +91,12 @@ expression: "serde_json::json!({\n    \"pure\":\n    { \"symbols\": pure.symbols
       },
       {
         "lazy": false,
+        "name_positions": [
+          {
+            "column": 9,
+            "line": 1
+          }
+        ],
         "names": [
           "UserCard"
         ],
@@ -87,7 +105,15 @@ expression: "serde_json::json!({\n    \"pure\":\n    { \"symbols\": pure.symbols
       },
       {
         "lazy": false,
-        "names": [],
+        "name_positions": [
+          {
+            "column": 14,
+            "line": 2
+          }
+        ],
+        "names": [
+          "UserCardProps"
+        ],
         "specifier": "./UserCard",
         "type_only": true
       }

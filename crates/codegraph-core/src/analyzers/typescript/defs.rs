@@ -5,15 +5,26 @@
 use super::{
     classify::{self, ImportInfo, WrappedDecl},
     docs, express_route, has_token, imports, is_declaration_file, is_function_value,
-    prologue_directive, string_value, test_block, text, unwrap_expr,
+    prologue_directive, string_value, test_block, text, type_refs::TypeRefCtx, unparenthesized,
+    unwrap_expr,
 };
-use crate::analyzers::DefinedSymbol;
+use crate::analyzers::{CalleeExpr, DefinedSymbol, Receiver, SourcePos, text as pos};
 use crate::model::{
-    Archetype, ArchetypeConfidence, CodeNode, Directive, EntryKind, EventFact, HookEntry, Language,
-    NodeKind, OwnerLabel,
+    Archetype, ArchetypeConfidence, CodeNode, Directive, EdgeKind, EntryKind, EventFact, HookEntry,
+    Language, NodeKind, OwnerLabel,
 };
 use std::collections::{HashMap, HashSet};
 use tree_sitter::Node;
+
+/// A Pass 1 site emitted directly from `defs.rs` (exact AST target or
+/// declaration-level wrapper/lazy/typeRef target).
+pub(super) struct PendingSite {
+    pub caller_id: String,
+    pub callee: CalleeExpr,
+    pub edge_kind: EdgeKind,
+    pub position: SourcePos,
+    pub detail: Option<String>,
+}
 
 /// What runs when a node runs: the code its call sites come from.
 pub(super) enum Body<'t> {
@@ -23,9 +34,12 @@ pub(super) enum Body<'t> {
     Function(Node<'t>),
     /// A file's top-level code.
     Module(Node<'t>),
-    /// An Express route's handlers, in order: references are called,
+    /// An Express route's handlers, in order: references are wired,
     /// inline functions run as part of the route.
-    Route(Vec<Node<'t>>),
+    Route {
+        verb: String,
+        handlers: Vec<Node<'t>>,
+    },
 }
 
 pub(super) struct Definitions<'t> {
@@ -35,15 +49,16 @@ pub(super) struct Definitions<'t> {
     /// of an enclosing body does not enter them.
     pub boundaries: HashSet<usize>,
     pub default_export: Option<String>,
-    pub react_ns: HashSet<String>,
-    pub use_memo_names: HashSet<String>,
+    pub imports: ImportInfo,
+    /// Top-level `Router()` variable names mapped to their `CodeNode.id`.
+    pub router_nodes: HashMap<String, String>,
+    /// Syntactic `wire` / `typeRef` sites emitted during definition collection.
+    pub extra_sites: Vec<PendingSite>,
 }
 
 pub(super) fn collect<'t>(rel_path: &str, source: &str, root: Node<'t>) -> Definitions<'t> {
     let bindings = imports::collect(source, root);
     let import_info = ImportInfo::from_bindings(&bindings);
-    let react_ns = import_info.react_ns.clone();
-    let use_memo_names = import_info.use_memo_names.clone();
     let mut collector = Collector {
         rel_path,
         source,
@@ -56,6 +71,8 @@ pub(super) fn collect<'t>(rel_path: &str, source: &str, root: Node<'t>) -> Defin
         named_exports: HashSet::new(),
         default_exports: HashSet::new(),
         express_receivers: HashSet::new(),
+        router_nodes: HashMap::new(),
+        extra_sites: Vec::new(),
         next_route: is_next_route_file(rel_path),
         file_directive: prologue_directive(source, root),
         is_dts: is_declaration_file(rel_path),
@@ -67,8 +84,9 @@ pub(super) fn collect<'t>(rel_path: &str, source: &str, root: Node<'t>) -> Defin
         definitions: collector.out,
         boundaries: collector.boundaries,
         default_export: collector.default_export,
-        react_ns,
-        use_memo_names,
+        imports: collector.imports,
+        router_nodes: collector.router_nodes,
+        extra_sites: collector.extra_sites,
     };
     apply_export_clauses(&mut defs, &named_exports, &default_exports);
     mark_pages_api_default(rel_path, &mut defs);
@@ -201,6 +219,8 @@ struct Scope {
     ambient: bool,
     /// Identifier names wired directly to JSX `on[A-Z]*` attributes in the enclosing function.
     event_handlers: HashSet<String>,
+    /// Generic type parameter names in scope from enclosing classes/interfaces.
+    tparams: HashSet<String>,
 }
 
 impl Scope {
@@ -222,6 +242,7 @@ impl Scope {
             default_exported: false,
             ambient: self.ambient,
             event_handlers: HashSet::new(),
+            tparams: self.tparams.clone(),
         }
     }
 
@@ -260,6 +281,9 @@ struct Collector<'s, 't> {
     default_exports: HashSet<String>,
     /// Top-level identifiers initialized by `express()` / `Router()` imported from `"express"`.
     express_receivers: HashSet<String>,
+    /// Top-level `Router()` identifiers mapped to their `CodeNode.id` for `router -> route/use` wiring.
+    router_nodes: HashMap<String, String>,
+    extra_sites: Vec<PendingSite>,
     next_route: bool,
     file_directive: Option<Directive>,
     is_dts: bool,
@@ -356,6 +380,25 @@ impl<'s, 't> Collector<'s, 't> {
         local.or(self.file_directive)
     }
 
+    fn type_ref_ctx<'a>(
+        &'a mut self,
+        caller_id: String,
+        outer_tparams: &HashSet<String>,
+        is_component: bool,
+    ) -> TypeRefCtx<'a>
+    where
+        's: 'a,
+    {
+        TypeRefCtx::new(
+            self.source,
+            &self.imports,
+            caller_id,
+            outer_tparams,
+            is_component,
+            &mut self.extra_sites,
+        )
+    }
+
     fn export(&mut self, node: Node<'t>, scope: &Scope) {
         let is_default = has_token(node, "default");
         let is_reexport = node.child_by_field_name("source").is_some();
@@ -416,6 +459,14 @@ impl<'s, 't> Collector<'s, 't> {
                                 .unwrap_or("default");
                             self.default_export = Some(name.to_string());
                             self.wrapped_component(node, inner_fn, name, confidence, &exported);
+                            if inner_fn.is_none() {
+                                self.boundaries.insert(value.id());
+                                // Top-level `export default memo(Card)` emits `module init -> Card` (ADR 0005).
+                                self.push_hoc_wire(
+                                    format!("{}::<module>", self.rel_path),
+                                    value,
+                                );
+                            }
                             return;
                         }
                         WrappedDecl::LazyComponent {
@@ -427,6 +478,14 @@ impl<'s, 't> Collector<'s, 't> {
                             return;
                         }
                         WrappedDecl::Callback { .. } => {}
+                    }
+                }
+                if scope.top_level() {
+                    let mod_id = format!("{}::<module>", self.rel_path);
+                    self.type_ref_ctx(mod_id.clone(), &scope.tparams, false)
+                        .value_decl(None, Some(value));
+                    if self.push_hoc_wire(mod_id, value) {
+                        return;
                     }
                 }
                 self.walk(node, scope);
@@ -494,7 +553,15 @@ impl<'s, 't> Collector<'s, 't> {
                     WrappedDecl::Component {
                         inner_fn,
                         confidence,
-                    } => self.wrapped_component(node, inner_fn, name, confidence, scope),
+                    } => {
+                        let id =
+                            self.wrapped_component(node, inner_fn, name, confidence, scope);
+                        if inner_fn.is_none()
+                            && self.push_hoc_wire(id, raw_v)
+                        {
+                            self.boundaries.insert(raw_v.id());
+                        }
+                    }
                     WrappedDecl::Callback { inner_fn, .. } => {
                         let is_handler = classify::is_event_name(name)
                             || scope.event_handlers.contains(name);
@@ -564,13 +631,25 @@ impl<'s, 't> Collector<'s, 't> {
                     scope,
                     Body::None,
                 );
+                if scope.top_level()
+                    && let Some(v) = raw_value
+                    && self.imports.is_router_factory(self.source, v)
+                {
+                    self.router_nodes.insert(name.to_string(), id.clone());
+                }
                 if let Some(v) = raw_value {
+                    self.push_hoc_wire(id.clone(), v);
+                    self.type_ref_ctx(id.clone(), &scope.tparams, false)
+                        .value_decl(decl_type, Some(v));
                     let unwrapped = unwrap_expr(v);
                     if unwrapped.kind() == "object" {
                         self.object_methods(unwrapped, name, id, scope);
                     } else {
                         self.walk(v, scope);
                     }
+                } else if decl_type.is_some() {
+                    self.type_ref_ctx(id, &scope.tparams, false)
+                        .value_decl(decl_type, None);
                 }
             } else {
                 self.walk(declarator, scope);
@@ -616,6 +695,25 @@ impl<'s, 't> Collector<'s, 't> {
         }
     }
 
+    fn push_hoc_wire(&mut self, caller_id: String, expr: Node<'t>) -> bool {
+        let Some((target, wrapper_name)) =
+            classify::hoc_wrapped_target(self.source, &self.imports, expr)
+        else {
+            return false;
+        };
+        let Some((callee, pos_node)) = ref_expr(self.source, target) else {
+            return false;
+        };
+        self.extra_sites.push(PendingSite {
+            caller_id,
+            callee,
+            edge_kind: EdgeKind::Wire,
+            position: pos::pos_of(self.source, pos_node.start_byte()),
+            detail: Some(wrapper_name),
+        });
+        true
+    }
+
     fn wrapped_component(
         &mut self,
         item: Node<'t>,
@@ -623,7 +721,7 @@ impl<'s, 't> Collector<'s, 't> {
         name: &str,
         confidence: ArchetypeConfidence,
         scope: &Scope,
-    ) {
+    ) -> String {
         if let Some(f) = inner_fn {
             self.function_at_typed(
                 item,
@@ -632,7 +730,7 @@ impl<'s, 't> Collector<'s, 't> {
                 None,
                 Some((Some(Archetype::Component), Some(confidence))),
                 scope,
-            );
+            )
         } else {
             let doc = docs::extract_doc(self.source, item);
             self.push(
@@ -649,7 +747,7 @@ impl<'s, 't> Collector<'s, 't> {
                 },
                 scope,
                 Body::None,
-            );
+            )
         }
     }
 
@@ -665,7 +763,7 @@ impl<'s, 't> Collector<'s, 't> {
             self.boundaries.insert(f.id());
         }
         let doc = docs::extract_doc(self.source, item);
-        self.push(
+        let id = self.push(
             item,
             NodeSpec {
                 archetype: Some(Archetype::Component),
@@ -679,6 +777,21 @@ impl<'s, 't> Collector<'s, 't> {
             scope,
             Body::None,
         );
+        if let Some(loader) = inner_fn
+            && let Some((specifier, export_name, pos_node)) =
+                classify::lazy_import_target(self.source, loader)
+        {
+            self.extra_sites.push(PendingSite {
+                caller_id: id,
+                callee: CalleeExpr::ModuleExport {
+                    specifier,
+                    export_name,
+                },
+                edge_kind: EdgeKind::Wire,
+                position: pos::pos_of(self.source, pos_node.start_byte()),
+                detail: Some("lazy".to_string()),
+            });
+        }
     }
 
     fn type_alias(&mut self, item: Node<'t>, scope: &Scope) {
@@ -689,7 +802,7 @@ impl<'s, 't> Collector<'s, 't> {
         let doc = docs::extract_doc(self.source, item);
         let signature = docs::type_alias_signature(self.source, item);
         let is_ambient = self.is_ambient(item, scope);
-        self.push(
+        let id = self.push(
             item,
             NodeSpec {
                 summary: doc.summary,
@@ -701,6 +814,8 @@ impl<'s, 't> Collector<'s, 't> {
             scope,
             Body::None,
         );
+        self.type_ref_ctx(id, &scope.tparams, false)
+            .type_alias_decl(item);
     }
 
     fn enum_decl(&mut self, item: Node<'t>, scope: &Scope) {
@@ -778,7 +893,7 @@ impl<'s, 't> Collector<'s, 't> {
         declarator_type: Option<Node<'t>>,
         override_archetype: Option<(Option<Archetype>, Option<ArchetypeConfidence>)>,
         scope: &Scope,
-    ) {
+    ) -> String {
         self.boundaries.insert(function.id());
         let kind = match scope.owner {
             Some(_) => NodeKind::Method,
@@ -844,9 +959,19 @@ impl<'s, 't> Collector<'s, 't> {
             scope,
             Body::Function(function),
         );
+        let mut ty_ctx = self.type_ref_ctx(
+            id.clone(),
+            &scope.tparams,
+            archetype == Some(Archetype::Component),
+        );
+        ty_ctx.function_sig(function, declarator_type);
+        let fn_tparams = ty_ctx.into_tparams();
         if let Some(body) = fn_body {
-            self.walk_nested(body, name, kind, id, scope);
+            let mut nested_scope = scope.clone();
+            nested_scope.tparams = fn_tparams;
+            self.walk_nested(body, name, kind, id.clone(), &nested_scope);
         }
+        id
     }
 
     fn route_display_label(
@@ -940,6 +1065,8 @@ impl<'s, 't> Collector<'s, 't> {
             scope,
             Body::None,
         );
+        self.type_ref_ctx(id.clone(), &scope.tparams, false)
+            .function_sig(item, None);
         self.signatures.insert(id, (self.out.len() - 1, usize::from(is_public)));
     }
 
@@ -968,6 +1095,13 @@ impl<'s, 't> Collector<'s, 't> {
             scope,
             Body::None,
         );
+        let mut ty_ctx = self.type_ref_ctx(
+            id.clone(),
+            &scope.tparams,
+            archetype == Some(Archetype::Component),
+        );
+        ty_ctx.class_decl(item);
+        let class_tparams = ty_ctx.into_tparams();
         let Some(body) = item.child_by_field_name("body") else {
             return;
         };
@@ -981,6 +1115,7 @@ impl<'s, 't> Collector<'s, 't> {
         );
         inner.owner = Some(name.to_string());
         inner.owner_id = Some(id);
+        inner.tparams = class_tparams;
         let mut cursor = body.walk();
         for member in body.named_children(&mut cursor) {
             let member_name = member.child_by_field_name("name").map(|n| self.text(n));
@@ -990,7 +1125,7 @@ impl<'s, 't> Collector<'s, 't> {
                 ("abstract_method_signature", Some(m)) => {
                     let doc = docs::extract_doc(self.source, member);
                     let signature = docs::function_signature(self.source, member);
-                    self.push(
+                    let m_id = self.push(
                         member,
                         NodeSpec {
                             summary: doc.summary,
@@ -1003,6 +1138,8 @@ impl<'s, 't> Collector<'s, 't> {
                         &inner,
                         Body::None,
                     );
+                    self.type_ref_ctx(m_id, &inner.tparams, false)
+                        .function_sig(member, None);
                 }
                 // `handle = () => {..}`: a method in all but syntax.
                 ("public_field_definition", Some(m)) => {
@@ -1040,6 +1177,9 @@ impl<'s, 't> Collector<'s, 't> {
             scope,
             Body::None,
         );
+        let mut ty_ctx = self.type_ref_ctx(id.clone(), &scope.tparams, false);
+        ty_ctx.interface_decl(item);
+        let iface_tparams = ty_ctx.into_tparams();
         let Some(body) = item.child_by_field_name("body") else {
             return;
         };
@@ -1053,6 +1193,7 @@ impl<'s, 't> Collector<'s, 't> {
         );
         inner.owner = Some(name.to_string());
         inner.owner_id = Some(id);
+        inner.tparams = iface_tparams;
         let mut cursor = body.walk();
         for member in body.named_children(&mut cursor) {
             if member.kind() == "method_signature"
@@ -1094,6 +1235,15 @@ impl<'s, 't> Collector<'s, 't> {
                 scope,
                 Body::Function(callback),
             );
+            if let Some(parent_id) = scope.enclosing_fn.as_ref() {
+                self.extra_sites.push(PendingSite {
+                    caller_id: parent_id.clone(),
+                    callee: CalleeExpr::Node { id: id.clone() },
+                    edge_kind: EdgeKind::Wire,
+                    position: pos::pos_of(self.source, call.start_byte()),
+                    detail: Some("effect".to_string()),
+                });
+            }
             if let Some(body) = fn_body {
                 self.walk_nested(body, spec_name, NodeKind::Function, id, scope);
             }
@@ -1134,8 +1284,22 @@ impl<'s, 't> Collector<'s, 't> {
                     ..NodeSpec::plain(&name, NodeKind::Function)
                 },
                 scope,
-                Body::Route(handlers.clone()),
+                Body::Route {
+                    verb,
+                    handlers: handlers.clone(),
+                },
             );
+            if let Some(r) = receiver_name
+                && let Some(router_id) = self.router_nodes.get(r)
+            {
+                self.extra_sites.push(PendingSite {
+                    caller_id: router_id.clone(),
+                    callee: CalleeExpr::Node { id: id.clone() },
+                    edge_kind: EdgeKind::Wire,
+                    position: pos::pos_of(self.source, call.start_byte()),
+                    detail: Some("route".to_string()),
+                });
+            }
             let inner = scope.nested_with_owner(
                 &name,
                 OwnerLabel {
@@ -1286,6 +1450,43 @@ impl<'s, 't> Collector<'s, 't> {
         };
         self.out.push((symbol, body));
         id
+    }
+}
+
+/// Extracts a `Plain` / `Path` / `this.prop` reference callee and position node.
+pub(super) fn ref_expr<'t>(source: &str, node: Node<'t>) -> Option<(CalleeExpr, Node<'t>)> {
+    let node = unparenthesized(node);
+    match node.kind() {
+        "identifier" => Some((
+            CalleeExpr::Plain {
+                name: text(source, node).to_string(),
+            },
+            node,
+        )),
+        "member_expression" => {
+            let object = unparenthesized(node.child_by_field_name("object")?);
+            let property = node.child_by_field_name("property")?;
+            match object.kind() {
+                "this" => Some((
+                    CalleeExpr::Method {
+                        receiver: Receiver::SelfValue,
+                        name: text(source, property).to_string(),
+                    },
+                    property,
+                )),
+                "identifier" => Some((
+                    CalleeExpr::Path {
+                        segments: vec![
+                            text(source, object).to_string(),
+                            text(source, property).to_string(),
+                        ],
+                    },
+                    property,
+                )),
+                _ => None,
+            }
+        }
+        _ => None,
     }
 }
 
