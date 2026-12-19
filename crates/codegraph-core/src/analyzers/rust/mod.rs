@@ -34,6 +34,8 @@ impl LanguageAnalyzer for RustAnalyzer {
             trait_impls: Vec::new(),
             default_export: None,
             entry_targets: Vec::new(),
+            file_shape: super::FileShape::Normal,
+            export_specs: Vec::new(),
         };
         let Some(tree) = parser.parse(source, None) else {
             return analysis;

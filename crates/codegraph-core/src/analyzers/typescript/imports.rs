@@ -1,8 +1,9 @@
 //! `import` / re-exporting `export … from` / simple `require` → bindings
 //! `local name → [specifier, imported name]`.
 
-use super::{has_token, string_value, text};
-use crate::analyzers::{ImportBinding, ModuleImport, SourcePos, text as pos};
+use super::{has_token, is_declaration_file, string_value, text, unparenthesized};
+use crate::analyzers::{ExportSpec, FileShape, ImportBinding, ModuleImport, SourcePos, text as pos};
+use std::collections::HashSet;
 use tree_sitter::Node;
 
 /// Bindings from the file's top-level imports and re-exports, in source order.
@@ -328,4 +329,342 @@ fn statement_imports(
             lazy: false,
         });
     }
+}
+
+/// Whole-file shape for role classification (ADR 0008): declaration files and
+/// declaration-only type files → `Types`; pure re-export files (with optional
+/// leading directives, comments, empty statements, and pure import-then-export)
+/// → `Barrel`; otherwise `Normal`.
+pub(super) fn file_shape(rel_path: &str, source: &str, root: Node) -> FileShape {
+    if is_declaration_file(rel_path) {
+        return FileShape::Types;
+    }
+    if root.has_error() {
+        return FileShape::Normal;
+    }
+    let mut in_prologue = true;
+    let mut all_barrel = true;
+    let mut all_types = true;
+    let mut has_direct_reexport = false;
+    let mut has_type_reexport = false;
+    let mut has_type_decl = false;
+    let mut value_imports: HashSet<String> = HashSet::new();
+    let mut type_imports: HashSet<String> = HashSet::new();
+    let mut reexported_value_locals: HashSet<String> = HashSet::new();
+    let mut reexported_type_locals: HashSet<String> = HashSet::new();
+    let mut local_type_names: HashSet<String> = HashSet::new();
+
+    let mut cursor = root.walk();
+    for stmt in root.named_children(&mut cursor) {
+        match stmt.kind() {
+            "comment" | "empty_statement" => continue,
+            "expression_statement" if in_prologue && is_directive_stmt(source, stmt) => continue,
+            _ => in_prologue = false,
+        }
+        match stmt.kind() {
+            "import_statement" => {
+                let Some(clause) = stmt
+                    .named_children(&mut stmt.walk())
+                    .find(|c| c.kind() == "import_clause")
+                else {
+                    // Side-effect `import './setup'`.
+                    all_barrel = false;
+                    all_types = false;
+                    continue;
+                };
+                let stmt_type = has_token(stmt, "type");
+                let mut inner = clause.walk();
+                for part in clause.named_children(&mut inner) {
+                    match part.kind() {
+                        "identifier" => {
+                            let name = text(source, part).to_string();
+                            if stmt_type {
+                                type_imports.insert(name);
+                            } else {
+                                value_imports.insert(name);
+                            }
+                        }
+                        "namespace_import" => {
+                            if let Some(local) = part.named_child(0) {
+                                let name = text(source, local).to_string();
+                                if stmt_type {
+                                    type_imports.insert(name);
+                                } else {
+                                    value_imports.insert(name);
+                                }
+                            }
+                        }
+                        "named_imports" => {
+                            let mut items = part.walk();
+                            for item in part.named_children(&mut items) {
+                                let Some(name_node) = item
+                                    .child_by_field_name("alias")
+                                    .or_else(|| item.child_by_field_name("name"))
+                                else {
+                                    continue;
+                                };
+                                let name = text(source, name_node).to_string();
+                                if stmt_type || has_token(item, "type") {
+                                    type_imports.insert(name);
+                                } else {
+                                    value_imports.insert(name);
+                                }
+                            }
+                        }
+                        _ => {}
+                    }
+                }
+            }
+            "export_statement" => {
+                if stmt.child_by_field_name("source").is_some() {
+                    has_direct_reexport = true;
+                    if has_token(stmt, "type") || export_clause_all_type(stmt) {
+                        has_type_reexport = true;
+                    } else {
+                        all_types = false;
+                    }
+                } else if let Some(decl) = stmt.child_by_field_name("declaration") {
+                    all_barrel = false;
+                    if is_type_only_decl(decl) {
+                        has_type_decl = true;
+                        collect_declared_names(source, decl, &mut local_type_names);
+                    } else {
+                        all_types = false;
+                    }
+                } else if stmt.child_by_field_name("value").is_some() {
+                    all_barrel = false;
+                    all_types = false;
+                } else {
+                    let stmt_type = has_token(stmt, "type");
+                    let mut inner = stmt.walk();
+                    for part in stmt.named_children(&mut inner) {
+                        if part.kind() != "export_clause" {
+                            continue;
+                        }
+                        let mut items = part.walk();
+                        for item in part.named_children(&mut items) {
+                            let Some(name_node) = item.child_by_field_name("name") else {
+                                continue;
+                            };
+                            let name = text(source, name_node).to_string();
+                            if stmt_type || has_token(item, "type") {
+                                reexported_type_locals.insert(name);
+                            } else {
+                                reexported_value_locals.insert(name);
+                            }
+                        }
+                    }
+                }
+            }
+            _ if is_type_only_decl(stmt) => {
+                all_barrel = false;
+                has_type_decl = true;
+                collect_declared_names(source, stmt, &mut local_type_names);
+            }
+            _ => {
+                all_barrel = false;
+                all_types = false;
+            }
+        }
+    }
+
+    let has_import_reexport =
+        !reexported_value_locals.is_empty() || !reexported_type_locals.is_empty();
+    let barrel_imports_reexported = value_imports
+        .iter()
+        .all(|n| reexported_value_locals.contains(n) || reexported_type_locals.contains(n));
+    let barrel_clauses_from_imports = reexported_value_locals
+        .iter()
+        .chain(reexported_type_locals.iter())
+        .all(|n| value_imports.contains(n) || type_imports.contains(n));
+    if all_barrel
+        && (has_direct_reexport || has_import_reexport)
+        && barrel_imports_reexported
+        && barrel_clauses_from_imports
+    {
+        return FileShape::Barrel;
+    }
+    let value_clauses_are_types = reexported_value_locals
+        .iter()
+        .all(|n| local_type_names.contains(n) || type_imports.contains(n));
+    if all_types
+        && (has_type_decl || has_type_reexport || !reexported_type_locals.is_empty())
+        && value_clauses_are_types
+    {
+        return FileShape::Types;
+    }
+    FileShape::Normal
+}
+
+fn is_directive_stmt(source: &str, stmt: Node) -> bool {
+    let Some(expr) = stmt.named_child(0) else {
+        return false;
+    };
+    expr.kind() == "string"
+        && matches!(
+            string_value(source, expr).as_deref(),
+            Some("use client" | "use server")
+        )
+}
+
+fn export_clause_all_type(stmt: Node) -> bool {
+    let mut found_item = false;
+    let mut cursor = stmt.walk();
+    for part in stmt.named_children(&mut cursor) {
+        if part.kind() != "export_clause" {
+            continue;
+        }
+        let mut items = part.walk();
+        for item in part.named_children(&mut items) {
+            if item.kind() != "export_specifier" {
+                continue;
+            }
+            found_item = true;
+            if !has_token(item, "type") {
+                return false;
+            }
+        }
+    }
+    found_item
+}
+
+fn is_type_only_decl(node: Node) -> bool {
+    matches!(
+        node.kind(),
+        "interface_declaration" | "type_alias_declaration" | "ambient_declaration"
+    ) || has_token(node, "declare")
+}
+
+fn collect_declared_names(source: &str, node: Node, out: &mut HashSet<String>) {
+    if node.kind() == "ambient_declaration" {
+        let mut cursor = node.walk();
+        for child in node.named_children(&mut cursor) {
+            collect_declared_names(source, child, out);
+        }
+        return;
+    }
+    if matches!(node.kind(), "lexical_declaration" | "variable_declaration") {
+        let mut cursor = node.walk();
+        for declarator in node.named_children(&mut cursor) {
+            if declarator.kind() == "variable_declarator"
+                && let Some(name) = declarator.child_by_field_name("name")
+                && name.kind() == "identifier"
+            {
+                out.insert(text(source, name).to_string());
+            }
+        }
+        return;
+    }
+    if let Some(name) = node.child_by_field_name("name") {
+        out.insert(text(source, name).to_string());
+    }
+}
+
+/// Top-level export declarations, clauses, default exports, and direct
+/// re-exports in source order, for building `FileDetails.exports: ExportEntry[]`.
+pub(super) fn export_specs(source: &str, root: Node) -> Vec<ExportSpec> {
+    let mut out = Vec::new();
+    let mut cursor = root.walk();
+    for stmt in root.named_children(&mut cursor) {
+        if stmt.kind() != "export_statement" {
+            continue;
+        }
+        let stmt_type = has_token(stmt, "type");
+        if let Some(spec) = specifier(source, stmt) {
+            let mut named = false;
+            let mut inner = stmt.walk();
+            for part in stmt.named_children(&mut inner) {
+                match part.kind() {
+                    "export_clause" => {
+                        named = true;
+                        let mut items = part.walk();
+                        for item in part.named_children(&mut items) {
+                            let Some(name_node) = item.child_by_field_name("name") else {
+                                continue;
+                            };
+                            let imported_name = text(source, name_node).to_string();
+                            let exported_name = item
+                                .child_by_field_name("alias")
+                                .map_or_else(|| imported_name.clone(), |a| text(source, a).to_string());
+                            out.push(ExportSpec::Reexport {
+                                specifier: spec.clone(),
+                                imported_name,
+                                exported_name,
+                                is_type_only: stmt_type || has_token(item, "type"),
+                                line: item.start_position().row + 1,
+                            });
+                        }
+                    }
+                    "namespace_export" => {
+                        named = true;
+                        if let Some(local) = part.named_child(0) {
+                            out.push(ExportSpec::Reexport {
+                                specifier: spec.clone(),
+                                imported_name: "*".to_string(),
+                                exported_name: text(source, local).to_string(),
+                                is_type_only: stmt_type,
+                                line: part.start_position().row + 1,
+                            });
+                        }
+                    }
+                    _ => {}
+                }
+            }
+            if !named {
+                out.push(ExportSpec::Reexport {
+                    specifier: spec,
+                    imported_name: "*".to_string(),
+                    exported_name: "*".to_string(),
+                    is_type_only: stmt_type,
+                    line: stmt.start_position().row + 1,
+                });
+            }
+        } else if let Some(decl) = stmt.child_by_field_name("declaration") {
+            if has_token(stmt, "default") {
+                out.push(ExportSpec::DefaultExport);
+            } else {
+                let mut names = HashSet::new();
+                collect_declared_names(source, decl, &mut names);
+                for local_name in names {
+                    out.push(ExportSpec::Direct { local_name });
+                }
+            }
+        } else if let Some(value) = stmt.child_by_field_name("value") {
+            if has_token(stmt, "default") {
+                let value = unparenthesized(value);
+                if value.kind() == "identifier" {
+                    out.push(ExportSpec::DefaultRef {
+                        local_name: text(source, value).to_string(),
+                        line: value.start_position().row + 1,
+                    });
+                } else {
+                    out.push(ExportSpec::DefaultExport);
+                }
+            }
+        } else {
+            let mut inner = stmt.walk();
+            for part in stmt.named_children(&mut inner) {
+                if part.kind() != "export_clause" {
+                    continue;
+                }
+                let mut items = part.walk();
+                for item in part.named_children(&mut items) {
+                    let Some(name_node) = item.child_by_field_name("name") else {
+                        continue;
+                    };
+                    let local_name = text(source, name_node).to_string();
+                    let exported_name = item
+                        .child_by_field_name("alias")
+                        .map_or_else(|| local_name.clone(), |a| text(source, a).to_string());
+                    out.push(ExportSpec::LocalClause {
+                        local_name,
+                        exported_name,
+                        is_type_only: stmt_type || has_token(item, "type"),
+                        line: item.start_position().row + 1,
+                    });
+                }
+            }
+        }
+    }
+    out
 }

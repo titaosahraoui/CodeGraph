@@ -341,10 +341,17 @@ fn details_of_a_file_and_a_folder() {
     let (_d, a) = fixture();
     let d = a.file_details("server/services/admin.service.ts").unwrap();
     let labels: Vec<&str> = d.exports.iter().map(|e| e.label.as_str()).collect();
-    assert_eq!((d.role, labels), (Role::Service, vec!["audit", "getAdmins"]));
+    assert_eq!((d.role, labels), (Role::Service, vec!["getAdmins"]));
     assert_eq!(d.value_importer_count, 2);
     assert_eq!(d.type_importer_count, 0);
     assert_eq!(d.literal_importer_count, None);
+    let idx = a.file_details("server/index.ts").unwrap();
+    assert_eq!(idx.value_import_count, 3);
+    assert_eq!(idx.type_import_count, 1);
+    let barrel = a.file_details("server/controllers/index.ts").unwrap();
+    assert_eq!(barrel.role, Role::Barrel);
+    assert_eq!(barrel.literal_importer_count, Some(1));
+    assert!(barrel.reached);
     let f = a.folder_details("server/middleware");
     assert_eq!((f.file_count, f.roles[0]), (3, (Role::Middleware, 3)));
     assert_eq!(f.unreached_count, 2);
@@ -725,4 +732,424 @@ fn barrel_following_preserves_direct_edges_and_marks_reached_barrels_only_from_r
     // Barrels imported only by unreached files or tests stay unreached.
     assert!(!a.file_details("src/dead_barrel/index.ts").unwrap().reached);
     assert!(!a.file_details("src/test_barrel/barrel.ts").unwrap().reached);
+}
+
+fn temp_project(files: &[(&str, &str)]) -> (TempDir, Analysis) {
+    let dir = TempDir::new().unwrap();
+    for (p, c) in files {
+        let full = dir.path().join(p);
+        fs::create_dir_all(full.parent().unwrap()).unwrap();
+        fs::write(full, c).unwrap();
+    }
+    let a = analyze(dir.path(), &HeuristicResolver);
+    (dir, a)
+}
+
+#[test]
+fn nextjs_app_router_splits_reachability_and_overview_roots_with_collapsed_fallback() {
+    let (_d, a) = temp_project(&[
+        (
+            "app/layout.tsx",
+            "import { Nav } from '../components/Nav';\n\
+             export default function RootLayout({ children }: any) { return <Nav>{children}</Nav>; }\n",
+        ),
+        (
+            "app/page.tsx",
+            "import { Hero } from '../components/Hero';\n\
+             export default function HomePage() { return <Hero />; }\n",
+        ),
+        (
+            "app/dashboard/page.tsx",
+            "export default function DashboardPage() { return <div />; }\n",
+        ),
+        (
+            "app/api/users/route.ts",
+            "import { listUsers } from '../../../lib/users';\n\
+             export async function GET() { return listUsers(); }\n",
+        ),
+        (
+            "components/Nav.tsx",
+            "export function Nav({ children }: any) { return <nav>{children}</nav>; }\n",
+        ),
+        ("components/Hero.tsx", "export function Hero() { return <h1 />; }\n"),
+        ("components/Unused.tsx", "export function Unused() { return <p />; }\n"),
+        ("lib/users.ts", "export function listUsers() { return []; }\n"),
+        (
+            "app/page.test.tsx",
+            "import { Unused } from '../components/Unused';\n\
+             it('renders unused', () => { Unused(); });\n",
+        ),
+    ]);
+
+    assert_eq!(a.file_details("app/layout.tsx").unwrap().role, Role::Layout);
+    assert_eq!(a.file_details("app/page.tsx").unwrap().role, Role::Page);
+    assert_eq!(
+        a.file_details("app/dashboard/page.tsx").unwrap().role,
+        Role::Page
+    );
+    assert_eq!(
+        a.file_details("app/api/users/route.ts").unwrap().role,
+        Role::Router
+    );
+
+    for reached_path in [
+        "app/layout.tsx",
+        "app/page.tsx",
+        "app/dashboard/page.tsx",
+        "app/api/users/route.ts",
+        "components/Nav.tsx",
+        "components/Hero.tsx",
+        "lib/users.ts",
+    ] {
+        assert!(
+            a.file_details(reached_path).unwrap().reached,
+            "{reached_path} should be reached"
+        );
+    }
+    assert!(!a.file_details("components/Unused.tsx").unwrap().reached);
+    assert!(!a.file_details("app/page.test.tsx").unwrap().reached);
+
+    // No single root entry -> overview collapses route/page files into `dir:app`.
+    let view = a.overview(&[]);
+    let nodes = ids(&view);
+    assert!(nodes.contains(&"dir:app"), "{nodes:#?}");
+    assert!(
+        !nodes.iter().any(|n| n.starts_with("file:app/")),
+        "must not dump route/page files directly onto overview: {nodes:#?}"
+    );
+    assert!(edge(&view, "dir:app", "dir:components").is_some(), "{:#?}", view.edges);
+    assert!(edge(&view, "dir:app", "dir:lib").is_some(), "{:#?}", view.edges);
+
+    // Expanding `dir:app` reveals its route/page/layout files.
+    let expanded = a.overview(&["dir:app".to_string()]);
+    let exp_ids = ids(&expanded);
+    assert!(exp_ids.contains(&"file:app/layout.tsx"), "{exp_ids:#?}");
+    assert!(exp_ids.contains(&"file:app/page.tsx"), "{exp_ids:#?}");
+    assert!(exp_ids.contains(&"file:app/dashboard/page.tsx"), "{exp_ids:#?}");
+    assert!(exp_ids.contains(&"file:app/api/users/route.ts"), "{exp_ids:#?}");
+    assert!(!exp_ids.contains(&"file:app/page.test.tsx"), "{exp_ids:#?}");
+    let layout_node = expanded
+        .nodes
+        .iter()
+        .find(|n| n.id == "file:app/layout.tsx")
+        .unwrap();
+    assert_eq!(layout_node.parent_id.as_deref(), Some("dir:app"));
+    assert_eq!(layout_node.role, Role::Layout);
+}
+
+#[test]
+fn nextjs_pages_router_uses_collapsed_pages_folder_and_keeps_page_roles() {
+    let (_d, a) = temp_project(&[
+        (
+            "pages/index.tsx",
+            "import { Header } from '../components/Header';\n\
+             export default function Index() { return <Header />; }\n",
+        ),
+        (
+            "pages/about.tsx",
+            "export default function About() { return <main />; }\n",
+        ),
+        (
+            "pages/api/health.ts",
+            "export default function handler(req: any, res: any) { res.end('ok'); }\n",
+        ),
+        (
+            "components/Header.tsx",
+            "export function Header() { return <header />; }\n",
+        ),
+    ]);
+
+    assert_eq!(a.file_details("pages/index.tsx").unwrap().role, Role::Page);
+    assert_eq!(a.file_details("pages/about.tsx").unwrap().role, Role::Page);
+    assert_eq!(
+        a.file_details("pages/api/health.ts").unwrap().role,
+        Role::Api
+    );
+    assert!(a.file_details("pages/index.tsx").unwrap().reached);
+    assert!(a.file_details("pages/about.tsx").unwrap().reached);
+    assert!(a.file_details("pages/api/health.ts").unwrap().reached);
+    assert!(a.file_details("components/Header.tsx").unwrap().reached);
+
+    let view = a.overview(&[]);
+    let nodes = ids(&view);
+    assert!(nodes.contains(&"dir:pages"), "{nodes:#?}");
+    assert!(
+        !nodes.contains(&"file:pages/index.tsx"),
+        "pages/index.tsx must not become top-level overview Entry: {nodes:#?}"
+    );
+    assert!(edge(&view, "dir:pages", "dir:components").is_some(), "{:#?}", view.edges);
+}
+
+#[test]
+fn shape_precedence_pure_and_mixed_barrels_and_declaration_only_type_files() {
+    let (_d, a) = temp_project(&[
+        (
+            "src/index.ts",
+            "import { UserCard } from './components';\n\
+             import type { User } from './services/contracts';\n\
+             import { mixedFn } from './services/mixed';\n\
+             import { cfg } from './config';\n\
+             UserCard({ name: 'a' });\n\
+             mixedFn();\n\
+             console.log(cfg);\n\
+             export const useU = (u: User) => u;\n",
+        ),
+        (
+            "src/components/index.ts",
+            "\"use client\";\n\
+             // pure re-export barrel\n\
+             export { UserCard } from './UserCard';\n\
+             export type { UserCardProps } from './UserCard';\n",
+        ),
+        (
+            "src/components/UserCard.tsx",
+            "export interface UserCardProps { name: string }\n\
+             export function UserCard(props: UserCardProps) { return props.name; }\n",
+        ),
+        (
+            "src/components/index.test.ts",
+            "import { UserCard } from './index';\n\
+             it('works', () => { UserCard({ name: 't' }); });\n",
+        ),
+        (
+            "src/services/contracts.ts",
+            "// declaration-only file inside services/\n\
+             export interface User { id: string }\n\
+             export type RoleName = 'admin' | 'member';\n\
+             export declare const VERSION: string;\n",
+        ),
+        (
+            "src/services/mixed.ts",
+            "export { UserCard } from '../components/UserCard';\n\
+             export function mixedFn() { return 1; }\n",
+        ),
+        ("src/services/empty_comments.ts", "// just a comment\n"),
+        (
+            "src/services/side_effect_barrel.ts",
+            "import './mixed';\n\
+             export { UserCard } from '../components/UserCard';\n",
+        ),
+        (
+            "src/types/runtime.ts",
+            "export function makeId() { return '1'; }\n",
+        ),
+        (
+            "src/config.ts",
+            "export const cfg = { port: 3000 };\n",
+        ),
+        (
+            "src/ambient.d.ts",
+            "declare module 'virtual:foo' { export const bar: string; }\n",
+        ),
+        (
+            "src/import_then_export_barrel.ts",
+            "import { UserCard } from './components/UserCard';\n\
+             export { UserCard };\n",
+        ),
+        (
+            "src/type_only_barrel.ts",
+            "export type { User } from './services/contracts';\n",
+        ),
+    ]);
+
+    // Pure barrel beats `components/` folder, tracks non-test literal importers, and stays reached.
+    let barrel = a.file_details("src/components/index.ts").unwrap();
+    assert_eq!(barrel.role, Role::Barrel);
+    assert_eq!(barrel.literal_importer_count, Some(1));
+    assert!(barrel.reached);
+
+    // Import-then-export pure barrel and pure type re-export barrel are also Role::Barrel.
+    let ite = a.file_details("src/import_then_export_barrel.ts").unwrap();
+    assert_eq!(ite.role, Role::Barrel);
+    assert_eq!(ite.literal_importer_count, Some(0));
+    assert!(!ite.reached);
+    assert_eq!(
+        a.file_details("src/type_only_barrel.ts").unwrap().role,
+        Role::Barrel
+    );
+
+    // Declaration-only `.ts` file beats `services/` folder and is reached via `import type`.
+    let contracts = a.file_details("src/services/contracts.ts").unwrap();
+    assert_eq!(contracts.role, Role::Types);
+    assert_eq!(contracts.literal_importer_count, None);
+    assert!(contracts.reached);
+    assert_eq!(contracts.type_importer_count, 2);
+
+    // Mixed barrel, comment-only file, and side-effect import file keep folder role.
+    assert_eq!(a.file_details("src/services/mixed.ts").unwrap().role, Role::Service);
+    assert_eq!(
+        a.file_details("src/services/mixed.ts")
+            .unwrap()
+            .literal_importer_count,
+        None
+    );
+    assert_eq!(
+        a.file_details("src/services/empty_comments.ts").unwrap().role,
+        Role::Service
+    );
+    assert_eq!(
+        a.file_details("src/services/side_effect_barrel.ts").unwrap().role,
+        Role::Service
+    );
+
+    // Runtime file inside `types/` falls back to folder role; runtime `config.ts` stays Config.
+    assert_eq!(a.file_details("src/types/runtime.ts").unwrap().role, Role::Types);
+    assert_eq!(a.file_details("src/config.ts").unwrap().role, Role::Config);
+
+    // Unimported ambient `.d.ts` is factually unreached and excluded from `unreached_count`.
+    let ambient = a.file_details("src/ambient.d.ts").unwrap();
+    assert_eq!(ambient.role, Role::Types);
+    assert!(!ambient.reached);
+    // In `src/`, direct files are: index.ts (reached), config.ts (reached),
+    // ambient.d.ts (excluded), import_then_export_barrel.ts (unreached), type_only_barrel.ts (unreached),
+    // plus sub-folders (components/index.test.ts excluded, empty_comments.ts, side_effect_barrel.ts, types/runtime.ts).
+    let services = a.folder_details("src/services");
+    assert_eq!(services.unreached_count, 2);
+    let src_folder = a.folder_details("src");
+    assert_eq!(src_folder.unreached_count, 5);
+
+    // Folder view always keeps in-folder barrel and types files visible.
+    let comp_view = a.folder_view("src/components");
+    assert!(ids(&comp_view).contains(&"file:src/components/index.ts"));
+    let svc_view = a.folder_view("src/services");
+    assert!(ids(&svc_view).contains(&"file:src/services/contracts.ts"));
+}
+
+#[test]
+fn exports_list_true_public_exports_reexports_aliases_and_wildcards_sorted() {
+    use codegraph_core::NodeKind;
+    let (_d, a) = temp_project(&[
+        (
+            "src/a.ts",
+            "export interface Foo { id: string }\n\
+             export function helper() { return 1; }\n\
+             export const val = 2;\n\
+             export default function mainA() {}\n\
+             function privateFn() {}\n\
+             it('ignored test', () => { privateFn(); });\n",
+        ),
+        (
+            "src/b.ts",
+            "export const z = 1;\nexport const y = 2;\n",
+        ),
+        ("src/c.ts", "export function cFn() {}\n"),
+        (
+            "src/express.ts",
+            "import express from 'express';\n\
+             const app = express();\n\
+             app.get('/health', () => {});\n\
+             function localSecret() {}\n\
+             export function exportedLocal() { return localSecret(); }\n\
+             export { exportedLocal as renamedLocal };\n",
+        ),
+        (
+            "src/barrel.ts",
+            "import { helper as h } from './a';\n\
+             import type { Foo as F } from './a';\n\
+             import { z } from './b';\n\
+             export { h as renamedHelper };\n\
+             export { z };\n\
+             export type { F as AliasedFoo };\n\
+             export { val, val as vAlias } from './a';\n\
+             export { default as MainA } from './a';\n\
+             export type { Foo as BarFoo } from './a';\n\
+             export * from './b';\n\
+             export * as cNs from './c';\n\
+             export * from 'external-pkg';\n\
+             export function localFn() {}\n\
+             export { localFn as localAlias };\n\
+             function unexported() {}\n",
+        ),
+        (
+            "src/consumer.ts",
+            "import { helper, type Foo } from './a';\n\
+             export const lazyA = () => import('./a');\n\
+             helper();\n\
+             export type Use = Foo;\n",
+        ),
+    ]);
+
+    let exp_a = a.file_details("src/a.ts").unwrap();
+    let labels_a: Vec<(&str, bool)> = exp_a
+        .exports
+        .iter()
+        .map(|e| (e.label.as_str(), e.is_default))
+        .collect();
+    assert_eq!(
+        labels_a,
+        vec![
+            ("Foo", false),
+            ("helper", false),
+            ("mainA", true),
+            ("val", false),
+        ]
+    );
+
+    let express = a.file_details("src/express.ts").unwrap();
+    let express_labels: Vec<&str> = express.exports.iter().map(|e| e.label.as_str()).collect();
+    assert_eq!(express_labels, vec!["exportedLocal", "renamedLocal"]);
+    let renamed_local = express
+        .exports
+        .iter()
+        .find(|e| e.label == "renamedLocal")
+        .unwrap();
+    assert_eq!(renamed_local.from_path, None);
+    assert_eq!(renamed_local.original_name.as_deref(), Some("exportedLocal"));
+    assert!(renamed_local.node_id.is_some());
+
+    let barrel = a.file_details("src/barrel.ts").unwrap();
+    let summary: Vec<(
+        &str,
+        Option<&str>,
+        Option<&str>,
+        NodeKind,
+        bool,
+        bool,
+    )> = barrel
+        .exports
+        .iter()
+        .map(|e| {
+            (
+                e.label.as_str(),
+                e.from_path.as_deref(),
+                e.original_name.as_deref(),
+                e.kind,
+                e.is_type_only,
+                e.node_id.is_some(),
+            )
+        })
+        .collect();
+    assert_eq!(
+        summary,
+        vec![
+            ("localAlias", None, Some("localFn"), NodeKind::Function, false, true),
+            ("localFn", None, None, NodeKind::Function, false, true),
+            ("*", Some("src/b.ts"), None, NodeKind::Module, false, false),
+            ("*", Some("external-pkg"), None, NodeKind::Module, false, false),
+            ("AliasedFoo", Some("src/a.ts"), Some("Foo"), NodeKind::Interface, true, false),
+            ("BarFoo", Some("src/a.ts"), Some("Foo"), NodeKind::Interface, true, false),
+            ("cNs", Some("src/c.ts"), Some("*"), NodeKind::Module, false, false),
+            ("MainA", Some("src/a.ts"), Some("default"), NodeKind::Function, false, false),
+            ("renamedHelper", Some("src/a.ts"), Some("helper"), NodeKind::Function, false, false),
+            ("val", Some("src/a.ts"), None, NodeKind::Value, false, false),
+            ("vAlias", Some("src/a.ts"), Some("val"), NodeKind::Value, false, false),
+            ("z", Some("src/b.ts"), None, NodeKind::Value, false, false),
+        ]
+    );
+
+    // Split import/importer counts and (source, target, is_type_only) edge merging.
+    let consumer = a.file_details("src/consumer.ts").unwrap();
+    assert_eq!(consumer.value_import_count, 1);
+    assert_eq!(consumer.type_import_count, 1);
+    let pair: Vec<_> = a
+        .imports
+        .edges
+        .iter()
+        .filter(|e| e.source == "src/consumer.ts" && e.target == "src/a.ts")
+        .collect();
+    assert_eq!(pair.len(), 2, "{pair:#?}");
+    let val_edge = pair.iter().find(|e| !e.is_type_only).unwrap();
+    let ty_edge = pair.iter().find(|e| e.is_type_only).unwrap();
+    assert_eq!(val_edge.mode, codegraph_core::ImportMode::Mixed);
+    assert_eq!(ty_edge.mode, codegraph_core::ImportMode::Static);
 }

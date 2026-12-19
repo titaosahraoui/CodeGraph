@@ -1,8 +1,9 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { ancestorsOf, buildTree, defaultOpen, visibleRows } from "../explorer/tree";
-import { ROLE_COLORS, roleName } from "../map/roleColors";
+import { roleColorVar, roleName } from "../map/roleColors";
 import type { Theme } from "../theme/theme";
 import type { TreeEntry } from "../types/structure";
+import { isDeclarationFile } from "../details/pathSuffix";
 import { FileIcon } from "./FileIcon";
 
 export interface RevealRequest {
@@ -70,7 +71,10 @@ export function Explorer({
 
   return (
     <ul className="explorer" role="tree">
-      {rows.map(({ node, depth, open: isOpen }) => (
+      {rows.map(({ node, depth, open: isOpen }) => {
+        const isAmbient = node.isSource && isDeclarationFile(node.path);
+        const isUnreached = node.dimmed && !isAmbient;
+        return (
         <li key={node.path} role="treeitem" aria-expanded={node.isDir ? isOpen : undefined}>
           <div
             ref={(el) => {
@@ -80,13 +84,19 @@ export function Explorer({
             className={[
               "explorer-row",
               node.path === highlightPath && "selected",
-              node.dimmed && "dimmed",
+              isUnreached && "dimmed",
               node.role === "entry" && "entry-file",
             ]
               .filter(Boolean)
               .join(" ")}
             style={{ paddingLeft: 8 + depth * INDENT }}
-            title={node.dimmed ? `${node.path}\nnot reached from any entry` : node.path}
+            title={
+              isAmbient
+                ? `${node.path}\nambient declaration file`
+                : isUnreached
+                  ? `${node.path}\nnot reached from any entry`
+                  : node.path
+            }
             onClick={(e) => {
               // The clicks of a double-click do not navigate: it opens the editor.
               if (e.detail > 1) return;
@@ -115,18 +125,23 @@ export function Explorer({
             />
             <FileIcon name={node.name} isDir={node.isDir} open={isOpen} theme={theme} />
             <span className="explorer-name">{node.name}</span>
-            {node.dimmed && <span className="explorer-hint">not reached</span>}
+            {isAmbient ? (
+              <span className="explorer-hint">ambient</span>
+            ) : (
+              isUnreached && <span className="explorer-hint">not reached</span>
+            )}
             {node.role && (
               <span
                 className="role-dot"
-                style={{ background: ROLE_COLORS[node.role] }}
+                style={{ background: roleColorVar(node.role) }}
                 title={roleName(node.role)}
                 aria-label={roleName(node.role)}
               />
             )}
           </div>
         </li>
-      ))}
+        );
+      })}
     </ul>
   );
 }

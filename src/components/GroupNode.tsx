@@ -1,11 +1,14 @@
 import type { NodeProps } from "@xyflow/react";
 import { useMapActions } from "../map/MapActions";
+import { roleColorVar, roleName } from "../map/roleColors";
 import type { GroupFlowNode } from "../layout/grouping";
+import type { Role } from "../types/structure";
 
-/** An expanded file or class group: a box around its members. Double-click collapses it. */
+/** An expanded file, folder, or class group: a box around its members. Double-click collapses it. */
 export function GroupNode({ data }: NodeProps<GroupFlowNode>) {
   const { toggleExpand } = useMapActions();
   const side = typeof data.side === "string" ? data.side : undefined;
+  const role = typeof data.role === "string" ? (data.role as Role) : undefined;
   const title =
     data.collapsible || side === undefined
       ? `${data.label}: double-click to collapse`
@@ -15,6 +18,14 @@ export function GroupNode({ data }: NodeProps<GroupFlowNode>) {
   return (
     <div className={["group-node", side && `group-${side}`].filter(Boolean).join(" ")} title={title}>
       <div className="group-node-header">
+        {role && (
+          <span
+            className="role-dot"
+            style={{ background: roleColorVar(role) }}
+            title={roleName(role)}
+            aria-label={roleName(role)}
+          />
+        )}
         <span className="group-node-label">{data.label}</span>
         <span className="count-badge">{data.memberCount}</span>
         {data.collapsible === true && (

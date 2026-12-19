@@ -4,7 +4,14 @@ import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import type { ExportContents } from "./export/exportGraph";
 import type { JobEvent } from "./jobs/analysisJob";
-import type { CodeNode, GraphData, InstallProgress, Language, ServerInfo } from "./types/graph";
+import type {
+  CodeNode,
+  GraphData,
+  HoverSignaturesResponse,
+  InstallProgress,
+  Language,
+  ServerInfo,
+} from "./types/graph";
 import type { FileDetails, FileView, FolderDetails, MapView, TreeEntry } from "./types/structure";
 
 /** Starts analyzing a folder; progress and the outcome arrive as job events. Resolves to the job id. */
@@ -56,6 +63,7 @@ const JOB_EVENTS = {
   "analysis://progress": "progress",
   "analysis://snapshot": "snapshot",
   "analysis://edges-resolved": "edgesResolved",
+  "analysis://metadata-upgraded": "metadataUpgraded",
   "analysis://resolver-status": "resolverStatus",
   "analysis://error": "error",
   "analysis://cancelled": "cancelled",
@@ -110,6 +118,11 @@ export function getFolderView(path: string): Promise<MapView> {
 /** One file's definitions, internal calls and one-hop neighbours. */
 export function getFileView(path: string): Promise<FileView> {
   return invoke("get_file_view", { path });
+}
+
+/** Cached on-demand `textDocument/hover` return-type signatures (`{}` in fallback modes). */
+export function getHoverSignatures(nodeIds: string[]): Promise<HoverSignaturesResponse> {
+  return invoke("get_hover_signatures", { nodeIds });
 }
 
 /** Every listed file and folder of the open project, with roles. */

@@ -14,7 +14,25 @@
   --rust: #dea584;
   --python: #6fa8dc;
   --typescript: #4fc1b0;
-  --back-edge: #d9822b;
+  /* Semantic node families (ADR 0007, ADR 0008). */
+  --family-ui: #a78bfa;
+  --family-entry: #f59e0b;
+  --family-logic: #58a6ff;
+  --family-data: #34d399;
+  --family-contract: #94a3b8;
+  --family-test: #f472b6;
+  --family-module: #c8a951;
+  --family-neutral: #8b92a1;
+  /* Behavioural edge kinds & back-edge (ADR 0007). */
+  --edge-call: #7fb3ff;
+  --edge-render: #b794f6;
+  --edge-instantiate: #34d399;
+  --edge-dispatch: #facc15;
+  --edge-wire: #2dd4bf;
+  --edge-typeRef: #8b94a7;
+  --back-edge: #fb923c;
+  /* Structural ImportEdge (ADR 0008). */
+  --import-value: #cbd5e1;
   --hover: #2a2d2e;
   --list-active: #37373d;
   --input-bg: #313131;
@@ -46,6 +64,25 @@
   --rust: #b5653a;
   --python: #2f6ea8;
   --typescript: #1d8a7c;
+  /* Semantic node families (ADR 0007, ADR 0008). */
+  --family-ui: #6d28d9;
+  --family-entry: #b45309;
+  --family-logic: #0369a1;
+  --family-data: #047857;
+  --family-contract: #475569;
+  --family-test: #be185d;
+  --family-module: #8a6406;
+  --family-neutral: #5b6070;
+  /* Behavioural edge kinds & back-edge (ADR 0007). */
+  --edge-call: #1d4ed8;
+  --edge-render: #6d28d9;
+  --edge-instantiate: #047857;
+  --edge-dispatch: #a16207;
+  --edge-wire: #0f766e;
+  --edge-typeRef: #596579;
+  --back-edge: #c2410c;
+  /* Structural ImportEdge (ADR 0008). */
+  --import-value: #334155;
   --hover: #f2f2f2;
   --list-active: #e4e6f1;
   --input-bg: #ffffff;
@@ -493,57 +530,67 @@ body,
   cursor: pointer;
 }
 
-/* Size comes from NODE_WIDTH × NODE_HEIGHT in layout/elkLayout.ts. */
+/* Size comes from NODE_WIDTH × NODE_HEIGHT (224×72) in layout/elkLayout.ts. */
 .flow-node {
-  --lang: var(--rust);
+  --node-accent: var(--rust);
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: 2px;
   padding: 6px 10px;
   border: 1px solid var(--border);
-  border-left: 3px solid var(--lang);
+  border-left: 3px solid var(--node-accent);
   border-radius: 6px;
   background: var(--panel);
   color: var(--text);
+  overflow: hidden;
 }
 
-/* Colored by language: the left stripe, the module pill's border, the class header. */
+/* Rust / Python preserve language coloring; TypeScript nodes pass semantic --node-accent inline. */
 .flow-node.lang-rust {
-  --lang: var(--rust);
+  --node-accent: var(--rust);
 }
 
 .flow-node.lang-python {
-  --lang: var(--python);
-}
-
-.flow-node.lang-typescript {
-  --lang: var(--typescript);
+  --node-accent: var(--python);
 }
 
 /* Shaped by kind: a module is a pill. */
 .flow-node.kind-module {
-  border: 1px solid var(--lang);
+  border: 1px solid var(--node-accent);
   border-radius: 999px;
   padding-inline: 16px;
 }
 
-/* Class, struct, trait and interface: a rounded box with a colored header. */
+/* Class, struct, trait and interface: a 10px rounded frame with a tinted header band. */
 .flow-node.kind-container {
+  justify-content: flex-start;
   padding: 0;
-  border: 1px solid var(--lang);
+  border: 1px solid var(--node-accent);
   border-radius: 10px;
   overflow: hidden;
 }
 
-.flow-node.kind-container .flow-node-label {
-  padding: 3px 10px;
-  background: color-mix(in srgb, var(--lang) 28%, var(--panel));
+.flow-node.kind-container .node-band-1 {
+  padding: 4px 10px;
+  background: color-mix(in srgb, var(--node-accent) 20%, var(--panel));
+  border-bottom: 1px solid color-mix(in srgb, var(--node-accent) 30%, var(--border));
 }
 
-.flow-node.kind-container .flow-node-file {
-  padding: 2px 10px;
+.flow-node.kind-container .node-band-2,
+.flow-node.kind-container .node-band-3 {
+  padding: 1px 10px 0;
 }
 
-.flow-node.entry-point {
+.flow-node.is-ambient {
+  border-style: dashed;
+  border-left-style: dashed;
+}
+
+.flow-node.entry-point,
+.map-node.entry-point {
+  border-width: 2px;
   border-color: var(--accent);
-  border-left-color: var(--accent);
 }
 
 .flow-node.cycle-focused {
@@ -559,21 +606,327 @@ body,
 
 .entry-marker {
   color: var(--accent);
+  font-size: 11px;
+  flex-shrink: 0;
+}
+
+.symbol-glyph {
+  font-size: 13px;
+  color: var(--node-accent, var(--muted));
+  flex-shrink: 0;
+}
+
+.node-band {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  min-width: 0;
+  line-height: 1.25;
+}
+
+.node-band-1 {
+  font-size: 12.5px;
+}
+
+.node-band-2 {
+  justify-content: space-between;
+  gap: 6px;
+  font-size: 11px;
+  color: var(--muted);
+}
+
+.node-band-3 {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 10.5px;
+  color: var(--muted);
+}
+
+.node-identity {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+  flex-shrink: 0;
+}
+
+.node-chips,
+.mini-symbol-chips {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  margin-left: auto;
+  flex-shrink: 0;
+}
+
+.node-chip {
+  display: inline-flex;
+  align-items: center;
+  padding: 0 4px;
+  border: 1px solid var(--border);
+  border-radius: 3px;
+  background: color-mix(in srgb, var(--text) 7%, transparent);
+  color: var(--muted);
+  font-size: 9.5px;
+  line-height: 1.4;
+  white-space: nowrap;
+}
+
+/* Hollow dotted ring for heuristic archetypes without fading card opacity (ADR 0007). */
+.heuristic-ring {
+  display: inline-block;
+  width: 9px;
+  height: 9px;
+  flex-shrink: 0;
+  border-radius: 50%;
+  border: 1.5px dotted var(--muted);
+  background: transparent;
 }
 
 .flow-node-label {
+  flex: 1;
+  min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
   font-weight: 600;
+  color: var(--text-strong);
 }
 
 .flow-node-file {
+  min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+  font-size: 10.5px;
+  color: var(--muted);
+}
+
+/* Shared mini symbol row (ADR 0003). */
+.mini-symbol-row {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  width: 100%;
+  padding: 5px 8px;
+  border: 1px solid transparent;
+  border-left: 2.5px solid var(--muted);
+  border-radius: 4px;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+}
+
+.mini-symbol-row.interactive {
+  cursor: pointer;
+}
+
+.mini-symbol-row.interactive:hover {
+  background: var(--hover);
+}
+
+.mini-symbol-row.selected {
+  background: var(--list-active);
+  border-color: var(--accent);
+}
+
+.mini-symbol-row.is-ambient {
+  border-left-style: dashed;
+}
+
+.mini-symbol-main {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  min-width: 0;
+}
+
+.mini-symbol-leading {
+  font-size: 10.5px;
+  color: var(--accent);
+  font-variant-numeric: tabular-nums;
+  flex-shrink: 0;
+}
+
+.mini-symbol-label {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 12px;
+  font-weight: 500;
+}
+
+.mini-symbol-detail {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  padding-left: 18px;
   font-size: 11px;
   color: var(--muted);
+}
+
+/* Hidden SVG <defs> for custom edge start/end markers. */
+.edge-marker-defs {
+  position: absolute;
+  width: 0;
+  height: 0;
+  overflow: hidden;
+  pointer-events: none;
+}
+
+/* Legend popover positioned directly beside React Flow <Controls />. */
+.react-flow__panel.legend-panel {
+  left: 42px;
+  bottom: 0;
+  margin: 15px;
+}
+
+.legend-control {
+  position: relative;
+}
+
+.legend-toggle {
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.25);
+  background: var(--panel);
+}
+
+.legend-popover {
+  position: absolute;
+  bottom: calc(100% + 6px);
+  left: 0;
+  z-index: 30;
+  width: 310px;
+  max-height: min(68vh, 520px);
+  overflow-y: auto;
+  padding: 10px 12px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--panel);
+  color: var(--text);
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.35);
+  font-size: 11.5px;
+}
+
+.legend-section + .legend-section {
+  margin-top: 10px;
+  padding-top: 8px;
+  border-top: 1px solid var(--border);
+}
+
+.legend-section h3 {
+  margin: 0 0 6px;
+  font-size: 10.5px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  color: var(--muted);
+}
+
+.legend-note {
+  margin: 0 0 6px;
+  font-size: 10.5px;
+  color: var(--muted);
+}
+
+.legend-list {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.legend-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.legend-swatch {
+  flex-shrink: 0;
+}
+
+.legend-name {
+  font-weight: 500;
+  color: var(--text-strong);
+  white-space: nowrap;
+}
+
+.legend-detail {
+  margin-left: auto;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 10.5px;
+  color: var(--muted);
+}
+
+.legend-family-chip {
+  display: inline-block;
+  width: 12px;
+  height: 12px;
+  flex-shrink: 0;
+  border-radius: 3px;
+}
+
+.legend-marker-box {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 16px;
+  flex-shrink: 0;
+  border: 1px solid var(--border);
+  border-radius: 3px;
+  background: var(--bg);
+}
+
+.legend-marker-box.legend-entry {
+  border: 2px solid var(--accent);
+}
+
+.legend-marker-box.legend-ambient {
+  border-style: dashed;
+}
+
+.legend-marker-box.legend-pill {
+  border-radius: 999px;
+  border-color: var(--family-module);
+}
+
+.legend-marker-box.legend-container {
+  border-radius: 5px;
+  border-color: var(--family-logic);
+  background: linear-gradient(
+    to bottom,
+    color-mix(in srgb, var(--family-logic) 28%, var(--bg)) 38%,
+    var(--bg) 38%
+  );
+}
+
+.legend-marker-box.legend-leaf {
+  border-left: 3px solid var(--family-logic);
+}
+
+.legend-marker-box.legend-folder {
+  border-style: solid dashed solid solid;
+  border-left: 3px solid var(--family-neutral);
+}
+
+.legend-marker-box.legend-outside {
+  opacity: 0.55;
+  border-left: 3px solid var(--family-neutral);
+}
+
+.legend-marker-box.legend-unreached {
+  border-left: 3px solid var(--family-entry);
 }
 
 /* Size comes from STUB_WIDTH × STUB_HEIGHT in layout/elkLayout.ts. */
@@ -1127,22 +1480,30 @@ body,
   margin-left: 6px;
 }
 
-/* Structural views */
+/* Structural views (224×72 3-band FileNode / FolderNode cards). */
 .map-node {
+  --node-accent: var(--family-neutral);
   position: relative;
   display: flex;
   align-items: center;
   gap: 6px;
-  padding: 0 8px 0 10px;
+  padding: 6px 8px 6px 10px;
   border: 1px solid var(--border);
-  border-left: 4px solid var(--muted);
+  border-left: 3px solid var(--node-accent);
   border-radius: 6px;
   background: var(--panel);
+  color: var(--text);
   font-size: 12px;
+  overflow: hidden;
 }
 
 .map-node.map-folder {
   border-style: solid dashed solid solid;
+}
+
+.map-node.is-ambient {
+  border-style: dashed;
+  border-left-style: dashed;
 }
 
 .map-node.map-outside {
@@ -1150,13 +1511,20 @@ body,
 }
 
 .map-node-main {
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: 2px;
   min-width: 0;
   flex: 1;
 }
 
 .map-node-label {
+  flex: 1;
+  min-width: 0;
   overflow: hidden;
   font-weight: 600;
+  color: var(--text-strong);
   text-overflow: ellipsis;
   white-space: nowrap;
 }

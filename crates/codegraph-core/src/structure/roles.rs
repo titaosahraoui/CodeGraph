@@ -2,6 +2,7 @@
 //! names alone. A role decides only colour and column; it never creates or
 //! hides an edge.
 
+use crate::analyzers::FileShape;
 use serde::{Deserialize, Serialize};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
@@ -78,6 +79,22 @@ const SUFFIXES: &[(&str, Role)] = &[
     ("helper", Role::Util),
     ("page", Role::Page),
     ("layout", Role::Layout),
+    ("types", Role::Types),
+    ("schema", Role::Schema),
+    ("schemas", Role::Schema),
+    ("config", Role::Config),
+];
+
+/// Exact file stems (`page.tsx`, `layout.tsx`, `route.ts`, `types.ts`, `schema.ts`, `config.ts`, `env.ts`).
+const EXACT_STEMS: &[(&str, Role)] = &[
+    ("page", Role::Page),
+    ("layout", Role::Layout),
+    ("route", Role::Router),
+    ("types", Role::Types),
+    ("schema", Role::Schema),
+    ("schemas", Role::Schema),
+    ("config", Role::Config),
+    ("env", Role::Config),
 ];
 
 /// Folder names, plural or singular.
@@ -119,6 +136,11 @@ const FOLDERS: &[(&str, Role)] = &[
     ("layout", Role::Layout),
     ("components", Role::Component),
     ("component", Role::Component),
+    ("types", Role::Types),
+    ("schemas", Role::Schema),
+    ("schema", Role::Schema),
+    ("configs", Role::Config),
+    ("config", Role::Config),
 ];
 
 /// The role of the source file at `path` (repo-relative, `/` separators):
@@ -135,6 +157,17 @@ pub fn classify_file(path: &str) -> Role {
         .rev()
         .find_map(|dir| from_folder_name(dir))
         .unwrap_or(Role::Other)
+}
+
+/// The role of the source file at `path`, applying whole-file shape (`Barrel`,
+/// `Types`) before filename/suffix and folder rules (ADR 0008). Entry files
+/// are decided by the caller (they come from the graph).
+pub(crate) fn classify_file_with_shape(path: &str, shape: FileShape) -> Role {
+    match shape {
+        FileShape::Barrel => Role::Barrel,
+        FileShape::Types => Role::Types,
+        FileShape::Normal => classify_file(path),
+    }
 }
 
 /// The role of a folder: its own name first, else the role all its source
@@ -156,6 +189,13 @@ fn from_folder_name(name: &str) -> Option<Role> {
 }
 
 fn from_file_name(file: &str) -> Option<Role> {
+    let file_lower = file.to_lowercase();
+    if file_lower.ends_with(".d.ts")
+        || file_lower.ends_with(".d.mts")
+        || file_lower.ends_with(".d.cts")
+    {
+        return Some(Role::Types);
+    }
     let stem = file.split('.').next().unwrap_or(file);
     let dotted: Vec<String> = file.split('.').skip(1).map(str::to_lowercase).collect();
     // `admin.controller.ts`: a middle part names the role.
@@ -164,6 +204,11 @@ fn from_file_name(file: &str) -> Option<Role> {
         if let Some((_, role)) = SUFFIXES.iter().find(|(n, _)| n == part) {
             return Some(*role);
         }
+    }
+    // Exact stems: `page.tsx`, `layout.tsx`, `route.ts`, `types.ts`, `schema.ts`, `config.ts`, `env.ts`.
+    let lower = stem.to_lowercase();
+    if let Some((_, role)) = EXACT_STEMS.iter().find(|(n, _)| *n == lower) {
+        return Some(*role);
     }
     // `useAuth.ts` is a hook, `use-auth.ts` too.
     if let Some(rest) = stem.strip_prefix("use")
@@ -175,7 +220,6 @@ fn from_file_name(file: &str) -> Option<Role> {
         return Some(Role::Hook);
     }
     // `AdminController.ts`, `admin_service.py`, `auth-middleware.ts`.
-    let lower = stem.to_lowercase();
     if lower.len() > 3 {
         for (name, role) in SUFFIXES {
             if lower.ends_with(name) && lower.len() > name.len() && name.len() >= 4 {

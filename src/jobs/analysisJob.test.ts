@@ -48,13 +48,18 @@ describe("jobReducer", () => {
     expect(state).toMatchObject({ phase: "parsing", done: 6 });
   });
 
-  it("ignores edge batches, which only matter once a language server resolves edges", () => {
+  it("ignores edge batches and metadata upgrades, which are handled by serverResolution", () => {
     const before = apply([{ type: "start", kind: "open" }, { type: "started", jobId: 1 }, progress(1, "resolving", 0, 1)]);
-    const after = jobReducer(before, {
+    const afterEdges = jobReducer(before, {
       type: "event",
       event: { type: "edgesResolved", jobId: 1, revision: 2, upgraded: [], added: [], removed: [], edgeCount: 1, heuristicEdgeCount: 0 },
     });
-    expect(after).toEqual(before);
+    const afterMeta = jobReducer(afterEdges, {
+      type: "event",
+      event: { type: "metadataUpgraded", jobId: 1, revision: 3, nodes: [], importEdges: [] },
+    });
+    expect(afterEdges).toEqual(before);
+    expect(afterMeta).toEqual(before);
   });
 
   it("records how the job ended", () => {

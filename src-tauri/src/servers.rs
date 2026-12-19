@@ -1,13 +1,17 @@
 //! Language servers as the shell uses them: the resolver seam a job's
 //! language-server stage runs through, and listing and installing servers.
 
+use codegraph_core::structure::AmbiguousImport;
 use codegraph_core::walk::ProjectAnalysis;
-use codegraph_core::{JobControl, Language, SiteAnswer, SiteRef, SymbolIndex};
+use codegraph_core::{
+    Analysis, JobControl, Language, MetadataUpgrades, SiteAnswer, SiteRef, SymbolIndex,
+};
 use codegraph_lsp::{
     Install, InstallStep, LanguageStatus, LspOptions, LspResolver, NODE_MISSING, SERVER_KINDS,
     find_on_path, kind_for, locate,
 };
 use serde::Serialize;
+use std::collections::BTreeMap;
 use std::ffi::OsStr;
 use std::path::Path;
 use std::sync::Arc;
@@ -22,6 +26,28 @@ pub trait ServerResolver: Send + Sync {
         job: &JobControl,
         on_answers: &mut dyn FnMut(Vec<(SiteRef, SiteAnswer)>),
     ) -> Vec<LanguageStatus>;
+    /// See [`LspResolver::resolve_pass2`].
+    fn resolve_pass2(
+        &self,
+        project: &ProjectAnalysis,
+        index: &SymbolIndex,
+        _ambiguous_imports: &[AmbiguousImport],
+        job: &JobControl,
+        on_answers: &mut dyn FnMut(Vec<(SiteRef, SiteAnswer)>),
+        _on_metadata: &mut dyn FnMut(MetadataUpgrades),
+    ) -> Vec<LanguageStatus> {
+        self.resolve_answers(project, index, job, on_answers)
+    }
+    /// See [`LspResolver::hover_signatures`].
+    fn hover_signatures(
+        &self,
+        _analysis: &Analysis,
+        _node_ids: &[String],
+    ) -> BTreeMap<String, String> {
+        BTreeMap::new()
+    }
+    /// Clears cached hover signatures (called on `reanalyze`).
+    fn invalidate_hover_cache(&self) {}
     /// These project files changed on disk since the servers last looked.
     fn files_changed(&self, files: &[String]);
     /// Stops the servers.
@@ -37,6 +63,30 @@ impl ServerResolver for LspResolver {
         on_answers: &mut dyn FnMut(Vec<(SiteRef, SiteAnswer)>),
     ) -> Vec<LanguageStatus> {
         LspResolver::resolve_answers(self, project, index, job, on_answers)
+    }
+
+    fn resolve_pass2(
+        &self,
+        project: &ProjectAnalysis,
+        index: &SymbolIndex,
+        ambiguous_imports: &[AmbiguousImport],
+        job: &JobControl,
+        on_answers: &mut dyn FnMut(Vec<(SiteRef, SiteAnswer)>),
+        on_metadata: &mut dyn FnMut(MetadataUpgrades),
+    ) -> Vec<LanguageStatus> {
+        LspResolver::resolve_pass2(self, project, index, ambiguous_imports, job, on_answers, on_metadata)
+    }
+
+    fn hover_signatures(
+        &self,
+        analysis: &Analysis,
+        node_ids: &[String],
+    ) -> BTreeMap<String, String> {
+        LspResolver::hover_signatures(self, analysis, node_ids)
+    }
+
+    fn invalidate_hover_cache(&self) {
+        LspResolver::invalidate_hover_cache(self)
     }
 
     fn files_changed(&self, files: &[String]) {

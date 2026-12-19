@@ -38,20 +38,28 @@ impl ProjectFiles {
         Url::from_file_path(self.root.join(file_path)).ok()
     }
 
-    /// Where `uri` is: outside the project, or in it (in an analyzed file,
-    /// or one that was not analyzed).
+    /// Where `uri` is: outside the project (including `<root>/node_modules/**`
+    /// and nested `node_modules/**`), or in it (in an analyzed file, or one
+    /// that was not analyzed).
     pub fn place(&self, uri: &Url) -> Place<'_> {
         let Ok(path) = uri.to_file_path() else {
             return Place::Outside;
         };
         let key = fold(&slashes(&path));
         match key.strip_prefix(&self.root_key) {
-            Some(rel) if !rel.split('/').any(|c| c == "..") => {
+            Some(rel) if !rel.split('/').any(|c| c == ".." || c == "node_modules") => {
                 Place::Inside(self.files.get(rel).map(String::as_str))
             }
             _ => Place::Outside,
         }
     }
+}
+
+/// Normalized `/` lowercased path string for inspecting external package paths
+/// (such as `node_modules/@types/react/` or `typescript/lib/lib.*.d.ts`).
+pub(crate) fn path_key(uri: &Url) -> Option<String> {
+    let path = uri.to_file_path().ok()?;
+    Some(slashes(&path).to_ascii_lowercase())
 }
 
 /// Where a location is, relative to the project.

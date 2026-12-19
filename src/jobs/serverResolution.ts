@@ -12,8 +12,10 @@ export interface ServerResolution {
   phase: "indexing" | "resolving" | null;
   done: number;
   total: number;
-  /** How many edge batches arrived: each one means the graph changed. */
+  /** How many edge/metadata batches arrived: each one means the open view should refresh. */
   revision: number;
+  /** Highest backend monotonic `revision` observed for this job (drops stale deltas). */
+  serverRevision: number;
   /** The project's edge counts after the latest batch, if any. */
   edgeCount: number | null;
   heuristicEdgeCount: number | null;
@@ -37,6 +39,7 @@ export function resolutionReducer(state: ResolutionState, action: ResolutionActi
       done: 0,
       total: 0,
       revision: 0,
+      serverRevision: event.revision,
       edgeCount: null,
       heuristicEdgeCount: null,
       fallbacks: [],
@@ -50,14 +53,28 @@ export function resolutionReducer(state: ResolutionState, action: ResolutionActi
       if (event.phase !== "indexing" && event.phase !== "resolving") return state;
       return { ...state, phase: event.phase, done: event.done, total: event.total };
     case "edgesResolved":
+      if (event.revision <= state.serverRevision) return state;
       return {
         ...state,
         revision: state.revision + 1,
+        serverRevision: event.revision,
         edgeCount: event.edgeCount,
         heuristicEdgeCount: event.heuristicEdgeCount,
       };
+    case "metadataUpgraded":
+      if (event.revision <= state.serverRevision) return state;
+      return {
+        ...state,
+        revision: state.revision + 1,
+        serverRevision: event.revision,
+      };
     case "resolverStatus":
-      return { ...state, fallbacks: event.languages.filter((l) => l.fallback !== undefined) };
+      if (event.revision <= state.serverRevision) return state;
+      return {
+        ...state,
+        serverRevision: event.revision,
+        fallbacks: event.languages.filter((l) => l.fallback !== undefined),
+      };
     default:
       return state;
   }

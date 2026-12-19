@@ -57,21 +57,46 @@ describe("structuralElements", () => {
     const ids = nodes.map((n) => n.id);
     expect(ids.indexOf("dir:ctl")).toBeLessThan(ids.indexOf("file:ctl/a.ts"));
     const group = nodes.find((n) => n.id === "dir:ctl")!;
-    expect(group).toMatchObject({ type: "group", data: { collapsible: true, memberCount: 1 } });
+    expect(group).toMatchObject({ type: "group", data: { collapsible: true, memberCount: 1, role: "controller" } });
     const member = nodes.find((n) => n.id === "file:ctl/a.ts")!;
     expect(member).toMatchObject({ parentId: "dir:ctl", type: "file" });
     expect(member.data.column).toBeUndefined();
     expect(nodes.find((n) => n.id === "more:ctl")?.type).toBe("more");
   });
 
-  it("draws lazy edges dashed and keeps the names for the hover", () => {
-    const { edges } = structuralElements(view);
-    const [eager, lazy] = edges;
-    expect(eager.style).toBeUndefined();
-    expect(lazy.style).toMatchObject({ strokeDasharray: expect.any(String) });
-    expect(eager.label).toBeUndefined();
-    expect(importTooltip({ names: eager.data!.names, mode: "static", isTypeOnly: false })).toBe("a, b");
-    expect(importTooltip({ names: [], mode: "lazy", isTypeOnly: false })).toBe("(whole module) (lazy)");
+  it("encodes structural ImportEdge matrix (mode × isTypeOnly) and distinguishes empty-name tooltips", () => {
+    const { edges } = structuralElements({
+      nodes: view.nodes,
+      edges: [
+        { id: "e1", source: "file:app.ts", target: "dir:routers", names: ["a"], mode: "static", isTypeOnly: false },
+        { id: "e2", source: "file:app.ts", target: "dir:mix", names: [], mode: "lazy", isTypeOnly: false },
+        { id: "e3", source: "file:app.ts", target: "dir:ctl", names: [], mode: "mixed", isTypeOnly: false },
+        { id: "e4", source: "file:app.ts", target: "dir:routers", names: ["T"], mode: "static", isTypeOnly: true },
+        { id: "e5", source: "file:app.ts", target: "dir:mix", names: [], mode: "lazy", isTypeOnly: true },
+        { id: "e6", source: "file:app.ts", target: "dir:ctl", names: ["U"], mode: "mixed", isTypeOnly: true },
+      ],
+    });
+    expect(edges[0].style).toMatchObject({ stroke: "var(--import-value)", strokeWidth: 1.8 });
+    expect(edges[0].style?.strokeDasharray).toBeUndefined();
+    expect(edges[0].markerEnd).toBe("url(#cg-end-filledTriangle-import-value)");
+
+    expect(edges[1].style).toMatchObject({ stroke: "var(--import-value)", strokeWidth: 1.8, strokeDasharray: "6 4" });
+    expect(edges[2].style).toMatchObject({ stroke: "var(--import-value)", strokeWidth: 1.8, strokeDasharray: "8 3 2 3" });
+
+    expect(edges[3].style).toMatchObject({
+      stroke: "var(--edge-typeRef)",
+      strokeWidth: 1.25,
+      opacity: 0.78,
+      strokeDasharray: "3 4",
+    });
+    expect(edges[3].markerEnd).toBe("url(#cg-end-hollowTriangle-typeRef)");
+    expect(edges[4].style?.strokeDasharray).toBe("1.5 3.5");
+    expect(edges[5].style?.strokeDasharray).toBe("5 3 1.5 3");
+
+    expect(importTooltip({ names: ["a", "b"], mode: "static", isTypeOnly: false })).toBe("a, b");
+    expect(importTooltip({ names: [], mode: "static", isTypeOnly: false })).toBe("(side effect)");
+    expect(importTooltip({ names: [], mode: "lazy", isTypeOnly: false })).toBe("(dynamic module) (lazy)");
+    expect(importTooltip({ names: [], mode: "mixed", isTypeOnly: false })).toBe("(side effect + dynamic) (mixed)");
     expect(importTooltip({ names: ["Props"], mode: "mixed", isTypeOnly: true })).toBe("Props (type, mixed)");
   });
 });
@@ -118,13 +143,31 @@ describe("fileViewElements", () => {
     expect(nodes.find((n) => n.id === "svc.ts::getAdmins")).toMatchObject({ parentId: "right:svc.ts" });
   });
 
-  it("draws every call, internal and crossing", () => {
+  it("draws every call, internal and crossing, keyed by edgeKind and without step numbers", () => {
     const { edges } = fileViewElements(view);
     expect(edges.map((e) => e.id).sort()).toEqual([
-      "ctl.ts::list->ctl.ts::helper",
-      "ctl.ts::list->svc.ts::getAdmins",
-      "router.ts::wire->ctl.ts::list",
+      "ctl.ts::list->ctl.ts::helper#call",
+      "ctl.ts::list->svc.ts::getAdmins#call",
+      "router.ts::wire->ctl.ts::list#call",
     ]);
+    expect(edges.every((e) => e.label === "")).toBe(true);
+  });
+
+  it("uses shortest unique trailing path suffixes on file-view group headers", () => {
+    const collided: FileView = {
+      filePath: "src/a/index.ts",
+      nodes: [fn("src/a/index.ts::list", "src/a/index.ts")],
+      outgoing: [fn("src/b/index.ts::get", "src/b/index.ts")],
+      incoming: [],
+      edges: [],
+    };
+    const { nodes } = fileViewElements(collided);
+    expect(nodes.find((n) => n.id === "centre:src/a/index.ts")?.data).toMatchObject({
+      label: "a/index.ts (this file)",
+    });
+    expect(nodes.find((n) => n.id === "right:src/b/index.ts")?.data).toMatchObject({
+      label: "b/index.ts",
+    });
   });
 
   it("keeps a function both used by and called on the right only once", () => {
