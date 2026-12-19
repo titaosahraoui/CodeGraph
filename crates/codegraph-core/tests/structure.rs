@@ -547,3 +547,182 @@ fn mixed_static_and_lazy_imports_merge_to_mixed_and_ambient_files_excluded_from_
         })
     );
 }
+
+#[test]
+fn implicit_is_type_only_side_effect_mixed_and_ambiguous_flagging() {
+    use codegraph_core::ImportMode;
+    let dir = TempDir::new().unwrap();
+    for (p, c) in [
+        ("src/setup.ts", "export function init() {}\ninit();\n"),
+        (
+            "src/user.ts",
+            "export interface User { id: string; }\n\
+             export type UserRole = 'admin' | 'member';\n\
+             export function formatUser(u: User): string { return u.id; }\n",
+        ),
+        (
+            "src/private_shadow.ts",
+            "export interface Shadowed { id: string; }\nfunction Shadowed() {}\n",
+        ),
+        (
+            "src/merged.ts",
+            "export interface Merged { id: string; }\nexport function Merged() {}\n",
+        ),
+        ("src/klass.ts", "export class Box {}\n"),
+        ("src/type_barrel.ts", "export type { Box } from './klass';\n"),
+        ("src/star_a.ts", "export const dup = 1;\n"),
+        ("src/star_b.ts", "export const dup = 2;\n"),
+        (
+            "src/star_barrel.ts",
+            "export * from './star_a';\nexport * from './star_b';\n",
+        ),
+        ("src/only_type.ts", "export interface OnlyType { x: number; }\n"),
+        (
+            "src/index.ts",
+            "import './setup';\n\
+             import { User, formatUser } from './user';\n\
+             import { Shadowed } from './private_shadow';\n\
+             import { Merged } from './merged';\n\
+             import { Box } from './type_barrel';\n\
+             import { Missing } from './user';\n\
+             import { dup } from './star_barrel';\n\
+             import type { OnlyType } from './only_type';\n\
+             export const loadType = () => import('./only_type');\n\
+             export function run(u: User, m: Merged, b: Box, o: OnlyType) {\n\
+               return formatUser(u) + String(Missing) + String(dup);\n\
+             }\n",
+        ),
+    ] {
+        let full = dir.path().join(p);
+        fs::create_dir_all(full.parent().unwrap()).unwrap();
+        fs::write(full, c).unwrap();
+    }
+    let a = analyze(dir.path(), &HeuristicResolver);
+    let imp = |src: &str, tgt: &str, is_type: bool| {
+        a.imports
+            .edges
+            .iter()
+            .find(|e| e.source == src && e.target == tgt && e.is_type_only == is_type)
+    };
+    // Side-effect import is value / static with empty names.
+    let setup = imp("src/index.ts", "src/setup.ts", false).expect("side-effect edge");
+    assert_eq!(setup.mode, ImportMode::Static);
+    assert!(setup.names.is_empty());
+
+    // Mixed untagged import splits cleanly into value (`formatUser`) + implicit type-only (`User`).
+    let user_val = imp("src/index.ts", "src/user.ts", false).expect("value edge to user.ts");
+    assert!(user_val.names.contains(&"formatUser".to_string()));
+    assert!(!user_val.names.contains(&"User".to_string()));
+    let user_ty = imp("src/index.ts", "src/user.ts", true).expect("implicit type-only edge to user.ts");
+    assert_eq!(user_ty.names, vec!["User".to_string()]);
+    assert_eq!(user_ty.mode, ImportMode::Static);
+
+    // Declaration merging stays value; unexported private helper does not turn exported interface into value.
+    assert!(imp("src/index.ts", "src/merged.ts", false).is_some());
+    assert!(imp("src/index.ts", "src/merged.ts", true).is_none());
+    assert!(imp("src/index.ts", "src/private_shadow.ts", true).is_some());
+    assert!(imp("src/index.ts", "src/private_shadow.ts", false).is_none());
+
+    // Explicit `export type { Box }` in barrel makes consumer edge type-only.
+    assert!(imp("src/index.ts", "src/klass.ts", true).is_some());
+    assert!(imp("src/index.ts", "src/klass.ts", false).is_none());
+
+    // Static type-only + dynamic lazy value stay two separate edges.
+    let ot_ty = imp("src/index.ts", "src/only_type.ts", true).expect("type-only edge");
+    assert_eq!(ot_ty.mode, ImportMode::Static);
+    let ot_val = imp("src/index.ts", "src/only_type.ts", false).expect("lazy value edge");
+    assert_eq!(ot_val.mode, ImportMode::Lazy);
+
+    // Unresolved (`Missing`) and ambiguous `export *` (`dup`) stay value and are flagged for Pass 2 LSP.
+    assert!(user_val.names.contains(&"Missing".to_string()));
+    let amb: Vec<(&str, &str)> = a
+        .imports
+        .ambiguous_imports
+        .iter()
+        .map(|b| (b.specifier.as_str(), b.name.as_str()))
+        .collect();
+    assert!(amb.contains(&("./user", "Missing")), "{amb:#?}");
+    assert!(amb.contains(&("./star_barrel", "dup")), "{amb:#?}");
+    assert!(
+        a.imports
+            .ambiguous_imports
+            .iter()
+            .all(|b| b.position.is_some()),
+        "{:#?}",
+        a.imports.ambiguous_imports
+    );
+
+    // Default overview hides isTypeOnly edges.
+    let ov = a.overview(&[]);
+    assert!(ov.edges.iter().all(|e| !e.is_type_only), "{:#?}", ov.edges);
+
+    // With verbatimModuleSyntax: true, untagged `User` stays value and nothing is flagged.
+    fs::write(
+        dir.path().join("tsconfig.json"),
+        "{ \"compilerOptions\": { \"verbatimModuleSyntax\": true } }",
+    )
+    .unwrap();
+    let vms = analyze(dir.path(), &HeuristicResolver);
+    assert!(
+        vms.imports
+            .edges
+            .iter()
+            .any(|e| e.source == "src/index.ts"
+                && e.target == "src/user.ts"
+                && !e.is_type_only
+                && e.names.contains(&"User".to_string())),
+        "{:#?}",
+        vms.imports.edges
+    );
+    assert!(
+        vms.imports.ambiguous_imports.is_empty(),
+        "verbatimModuleSyntax: true must not queue untagged bindings: {:#?}",
+        vms.imports.ambiguous_imports
+    );
+}
+
+#[test]
+fn barrel_following_preserves_direct_edges_and_marks_reached_barrels_only_from_reached_sources() {
+    let dir = TempDir::new().unwrap();
+    for (p, c) in [
+        ("src/index.ts", "import { greet } from './outer';\ngreet();\n"),
+        ("src/outer/index.ts", "export * from '../inner';\n"),
+        ("src/inner/index.ts", "export { greet } from '../impl';\n"),
+        ("src/impl.ts", "export function greet() {}\n"),
+        ("src/dead.ts", "import { dead } from './dead_barrel';\ndead();\n"),
+        ("src/dead_barrel/index.ts", "export { dead } from '../dead_impl';\n"),
+        ("src/dead_impl.ts", "export function dead() {}\n"),
+        ("src/spec.test.ts", "import { t } from './test_barrel/barrel';\nt();\n"),
+        ("src/test_barrel/barrel.ts", "export { t } from '../test_impl';\n"),
+        ("src/test_impl.ts", "export function t() {}\n"),
+    ] {
+        let full = dir.path().join(p);
+        fs::create_dir_all(full.parent().unwrap()).unwrap();
+        fs::write(full, c).unwrap();
+    }
+    let a = analyze(dir.path(), &HeuristicResolver);
+    // Default structural edge follows barrels straight to definer.
+    assert!(
+        a.imports
+            .edges
+            .iter()
+            .any(|e| e.source == "src/index.ts" && e.target == "src/impl.ts"),
+        "{:#?}",
+        a.imports.edges
+    );
+    assert!(
+        !a.imports
+            .edges
+            .iter()
+            .any(|e| e.source == "src/index.ts" && e.target == "src/outer/index.ts"),
+        "barrel-following must stay direct: {:#?}",
+        a.imports.edges
+    );
+    // Multi-hop barrels imported by a reached file are reached.
+    assert!(a.file_details("src/outer/index.ts").unwrap().reached);
+    assert!(a.file_details("src/inner/index.ts").unwrap().reached);
+    assert!(a.file_details("src/impl.ts").unwrap().reached);
+    // Barrels imported only by unreached files or tests stay unreached.
+    assert!(!a.file_details("src/dead_barrel/index.ts").unwrap().reached);
+    assert!(!a.file_details("src/test_barrel/barrel.ts").unwrap().reached);
+}

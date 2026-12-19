@@ -81,6 +81,7 @@ fn bind(local_name: &str, path: Vec<String>, out: &mut Vec<ImportBinding>) {
     out.push(ImportBinding {
         local_name: local_name.to_string(),
         path,
+        is_type_only: false,
     });
 }
 

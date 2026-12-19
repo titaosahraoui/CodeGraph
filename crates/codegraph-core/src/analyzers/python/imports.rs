@@ -40,6 +40,7 @@ fn bind(out: &mut Vec<ImportBinding>, local: &str, module: &str, imported: &str)
     out.push(ImportBinding {
         local_name: local.to_string(),
         path: vec![module.to_string(), imported.to_string()],
+        is_type_only: false,
     });
 }
 

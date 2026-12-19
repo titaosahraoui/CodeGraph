@@ -232,7 +232,7 @@ impl CodeGraph {
                     is_awaited,
                     resolution: call.resolution,
                     is_back_edge: false,
-                    detail: None,
+                    detail: site.detail.clone(),
                 },
             );
         }

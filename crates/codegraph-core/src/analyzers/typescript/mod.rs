@@ -10,6 +10,7 @@ mod classify;
 mod defs;
 mod docs;
 mod imports;
+mod type_refs;
 
 pub struct TypeScriptAnalyzer;
 
@@ -52,15 +53,16 @@ impl LanguageAnalyzer for TypeScriptAnalyzer {
         let mut calls = calls::Collector::new(
             source,
             &found.boundaries,
-            &found.react_ns,
-            &found.use_memo_names,
+            &found.imports,
+            &found.router_nodes,
         );
         for (symbol, body) in &found.definitions {
-            calls.body(&symbol.node.id, body);
+            calls.body(&symbol.node.id, symbol.enclosing_fn.as_deref(), body);
         }
         // The file's own top-level code, as a `<module>` node when it calls anything.
         let module = defs::module_node(rel_path, source, root);
-        calls.body(&module.node.id, &defs::Body::Module(root));
+        calls.body(&module.node.id, None, &defs::Body::Module(root));
+        calls.extend_pending(found.extra_sites);
         let (call_sites, entry_targets) = calls.finish();
         analysis.symbols = found.definitions.into_iter().map(|(s, _)| s).collect();
         if call_sites.iter().any(|c| c.caller_id == module.node.id) {
@@ -178,6 +180,14 @@ struct ExpressRoute<'t> {
     handlers: Vec<Node<'t>>,
 }
 
+fn is_express_receiver_name(ident: &str) -> bool {
+    let receiver = ident.to_lowercase();
+    receiver == "app"
+        || receiver == "server"
+        || receiver.ends_with("router")
+        || receiver.ends_with("app")
+}
+
 /// `app.get('/path', ...handlers)` / `router.post(..)`, if `call` is one.
 fn express_route<'t>(source: &str, call: Node<'t>) -> Option<ExpressRoute<'t>> {
     let function = call.child_by_field_name("function")?;
@@ -189,12 +199,7 @@ fn express_route<'t>(source: &str, call: Node<'t>) -> Option<ExpressRoute<'t>> {
     if object.kind() != "identifier" || !HTTP_VERBS.contains(&verb) {
         return None;
     }
-    let receiver = text(source, object).to_lowercase();
-    if !(receiver == "app"
-        || receiver == "server"
-        || receiver.ends_with("router")
-        || receiver.ends_with("app"))
-    {
+    if !is_express_receiver_name(text(source, object)) {
         return None;
     }
     let args = call.child_by_field_name("arguments")?;

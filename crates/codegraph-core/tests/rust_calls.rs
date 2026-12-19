@@ -26,6 +26,11 @@ fn show(callee: &CalleeExpr) -> String {
         } => format!(".{name}"),
         CalleeExpr::StructLiteral { type_name } => format!("{type_name}{{}}"),
         CalleeExpr::Command { name } => format!("cmd:{name}"),
+        CalleeExpr::Node { id } => format!("node:{id}"),
+        CalleeExpr::ModuleExport {
+            specifier,
+            export_name,
+        } => format!("export:{specifier}#{export_name}"),
     }
 }
 

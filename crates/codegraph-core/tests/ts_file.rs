@@ -31,6 +31,11 @@ fn show(callee: &CalleeExpr) -> String {
         } => format!(".{name}"),
         CalleeExpr::StructLiteral { type_name } => format!("{type_name}{{}}"),
         CalleeExpr::Command { name } => format!("cmd:{name}"),
+        CalleeExpr::Node { id } => format!("node:{id}"),
+        CalleeExpr::ModuleExport {
+            specifier,
+            export_name,
+        } => format!("export:{specifier}#{export_name}"),
     }
 }
 
@@ -1250,5 +1255,382 @@ fn review_regressions_overloads_lazy_and_use_memo_comment() {
                 && c.contexts.is_empty()),
         "useMemo with leading comment must drop Callback context: {:#?}",
         contexts(&memo_comment, "Comp")
+    );
+}
+
+fn wire_sites(fa: &FileAnalysis) -> Vec<(String, String, Option<String>)> {
+    let prefix = format!("{}::", fa.file_path);
+    fa.call_sites
+        .iter()
+        .filter(|s| s.edge_kind == EdgeKind::Wire)
+        .map(|s| {
+            assert!(
+                s.contexts.is_empty() && !s.is_awaited,
+                "wire site must have empty contexts and is_awaited=false: {s:?}"
+            );
+            (
+                s.caller_id
+                    .strip_prefix(&prefix)
+                    .unwrap_or(&s.caller_id)
+                    .to_string(),
+                show(&s.callee),
+                s.detail.clone(),
+            )
+        })
+        .collect()
+}
+
+#[test]
+fn wire_sites_extract_react_callbacks_effects_context_hocs_and_lazy() {
+    let fa = analyze_as(
+        "src/View.tsx",
+        "import React, { lazy, memo, forwardRef, useContext, useEffect, useState } from 'react';\n\
+         import { ThemeContext } from './ctx';\n\
+         import { useAuth } from './useAuth';\n\
+         import { BaseCard } from './BaseCard';\n\
+         export const LazyPage = lazy(() => import('./LazyPage'));\n\
+         export const LazyNamed = lazy(() => import('./LazyNamed').then((m) => ({ default: m.Named })));\n\
+         export const MemoCard = memo(BaseCard);\n\
+         export const ForwardCard = forwardRef(BaseCard);\n\
+         export const Protected = withAuth(BaseCard);\n\
+         export function View() {\n\
+           const theme = useContext(ThemeContext);\n\
+           const [count, setCount] = useState(0);\n\
+           const auth = useAuth();\n\
+           useEffect(() => { track(); }, []);\n\
+           useEffect(setupSub, [count]);\n\
+           fetch('/api').then(onOk, onErr).catch(onFail).finally(onDone);\n\
+           bus.on('msg', onMsg);\n\
+           bus.once('ready', onReady);\n\
+           el.addEventListener('click', onDomClick);\n\
+           console.log(onOk);\n\
+           map.set('k', onOk);\n\
+           return (\n\
+             <>\n\
+               <button onClick={handleSave} onKeyDown={setCount} title={label}>ok</button>\n\
+               <List renderItem={renderRow} data={items} onSelect={handlers.pick} />\n\
+             </>\n\
+           );\n\
+         }\n",
+    );
+    let wires = wire_sites(&fa);
+    for expected in [
+        ("LazyPage", "export:./LazyPage#default", Some("lazy")),
+        ("LazyNamed", "export:./LazyNamed#Named", Some("lazy")),
+        ("MemoCard", "BaseCard", Some("memo")),
+        ("ForwardCard", "BaseCard", Some("forwardRef")),
+        ("Protected", "BaseCard", Some("withAuth")),
+        ("View", "ThemeContext", Some("useContext")),
+        ("View", "node:src/View.tsx::View.effect", Some("effect")),
+        ("View", "setupSub", Some("useEffect")),
+        ("View", "onOk", Some("then")),
+        ("View", "onErr", Some("then")),
+        ("View", "onFail", Some("catch")),
+        ("View", "onDone", Some("finally")),
+        ("View", "onMsg", Some("on")),
+        ("View", "onReady", Some("once")),
+        ("View", "onDomClick", Some("addEventListener")),
+        ("View", "handleSave", Some("onClick")),
+        ("View", "renderRow", Some("renderItem")),
+        ("View", "handlers.pick", Some("onSelect")),
+    ] {
+        let exp = (
+            expected.0.to_string(),
+            expected.1.to_string(),
+            expected.2.map(String::from),
+        );
+        assert!(wires.contains(&exp), "missing {exp:?} in {wires:#?}");
+    }
+    // Exclusions: useState setter, arbitrary value args, non-callable props.
+    assert!(
+        !wires.iter().any(|(_, t, _)| t == "setCount"),
+        "useState setter must not emit wire: {wires:#?}"
+    );
+    assert!(
+        !wires.iter().any(|(_, t, _)| t == "label" || t == "items"),
+        "non-event/render props must not emit wire: {wires:#?}"
+    );
+    assert!(
+        !wires
+            .iter()
+            .any(|(_, _, d)| matches!(d.as_deref(), Some("log" | "set"))),
+        "arbitrary value args must not emit wire: {wires:#?}"
+    );
+    // Custom hook stays Call, not Wire.
+    assert!(
+        fa.call_sites
+            .iter()
+            .any(|s| s.caller_id == "src/View.tsx::View"
+                && show(&s.callee) == "useAuth"
+                && s.edge_kind == EdgeKind::Call),
+        "custom hook call must remain Call"
+    );
+}
+
+#[test]
+fn wire_sites_extract_express_pathless_mount_router_and_default_hoc() {
+    let fa = analyze_as(
+        "src/server.ts",
+        "import express, { Router } from 'express';\n\
+         export const app = express();\n\
+         export const usersRouter = Router();\n\
+         app.use(express.json());\n\
+         app.use(authGuard);\n\
+         app.use('/users', usersRouter);\n\
+         usersRouter.use(rateLimit);\n\
+         usersRouter.get('/list', userController.list);\n\
+         usersRouter.post('/create', authGuard, createUser);\n",
+    );
+    let wires = wire_sites(&fa);
+    for expected in [
+        ("<module>", "authGuard", Some("use")),
+        ("USE /users", "usersRouter", Some("mount")),
+        (
+            "usersRouter",
+            "node:src/server.ts::GET /list",
+            Some("route"),
+        ),
+        (
+            "usersRouter",
+            "node:src/server.ts::POST /create",
+            Some("route"),
+        ),
+        ("usersRouter", "rateLimit", Some("use")),
+        ("GET /list", "userController.list", Some("get")),
+        ("POST /create", "authGuard", Some("post")),
+        ("POST /create", "createUser", Some("post")),
+    ] {
+        let exp = (
+            expected.0.to_string(),
+            expected.1.to_string(),
+            expected.2.map(String::from),
+        );
+        assert!(wires.contains(&exp), "missing {exp:?} in {wires:#?}");
+    }
+    // No synthetic USE * route node.
+    assert!(
+        !fa.symbols.iter().any(|s| s.node.label.contains("USE *")),
+        "pathless app.use must not create synthetic USE *"
+    );
+    // Top-level export default withAuth(Card) / memo(Card) emit module init -> Card.
+    let def_with = analyze_as(
+        "src/Protected.tsx",
+        "import { Card } from './Card';\nexport default withAuth(Card);\n",
+    );
+    assert!(
+        wire_sites(&def_with).contains(&(
+            "<module>".into(),
+            "Card".into(),
+            Some("withAuth".into())
+        )),
+        "{:#?}",
+        wire_sites(&def_with)
+    );
+    let def_memo = analyze_as(
+        "src/Memo.tsx",
+        "import { memo } from 'react';\nimport { Card } from './Card';\nexport default memo(Card);\n",
+    );
+    assert!(
+        wire_sites(&def_memo).contains(&("<module>".into(), "Card".into(), Some("memo".into()))),
+        "{:#?}",
+        wire_sites(&def_memo)
+    );
+
+    // Review regressions: arbitrarily named router pathless `.use(mw)`, plain `render={fn}`,
+    // nested `useState` setter exclusion inside `useEffect`.
+    let api_fa = analyze_as(
+        "src/api.ts",
+        "import { Router } from 'express';\n\
+         export const api = Router();\n\
+         api.use(authMw);\n",
+    );
+    assert!(
+        wire_sites(&api_fa).contains(&("api".into(), "authMw".into(), Some("use".into()))),
+        "{:#?}",
+        wire_sites(&api_fa)
+    );
+    let nested_setter = analyze_as(
+        "src/Nested.tsx",
+        "import { useEffect, useState } from 'react';\n\
+         export function Nested() {\n\
+           const [open, setOpen] = useState(false);\n\
+           useEffect(() => { bus.on('close', setOpen); }, []);\n\
+           return <Box render={renderBody} />;\n\
+         }\n",
+    );
+    let nested_wires = wire_sites(&nested_setter);
+    assert!(
+        nested_wires.contains(&("Nested".into(), "renderBody".into(), Some("render".into()))),
+        "{nested_wires:#?}"
+    );
+    assert!(
+        !nested_wires.iter().any(|(_, t, _)| t == "setOpen"),
+        "nested useState setter must not emit wire: {nested_wires:#?}"
+    );
+}
+
+fn type_ref_sites(fa: &FileAnalysis) -> Vec<(String, String, Option<String>)> {
+    let prefix = format!("{}::", fa.file_path);
+    fa.call_sites
+        .iter()
+        .filter(|s| s.edge_kind == EdgeKind::TypeRef)
+        .map(|s| {
+            assert!(
+                s.contexts.is_empty() && !s.is_awaited,
+                "typeRef site must have empty contexts and is_awaited=false: {s:?}"
+            );
+            (
+                s.caller_id
+                    .strip_prefix(&prefix)
+                    .unwrap_or(&s.caller_id)
+                    .to_string(),
+                show(&s.callee),
+                s.detail.clone(),
+            )
+        })
+        .collect()
+}
+
+#[test]
+fn type_ref_sites_cover_declarations_heritage_satisfies_and_skip_casts_and_locals() {
+    let fa = analyze_as(
+        "src/contracts.tsx",
+        "import React, { type FC } from 'react';\n\
+         import type { Request } from 'express';\n\
+         import type { BaseEntity, Identifiable, User, UserRole, CardProps, RawConfig, AuditMeta, CastOnly, BodyLocal } from './models';\n\
+         export interface Entity extends BaseEntity {\n\
+           role: UserRole;\n\
+         }\n\
+         export type Envelope<T extends BaseEntity> = {\n\
+           data: T;\n\
+           meta: AuditMeta;\n\
+         };\n\
+         export class Repo<T extends BaseEntity> extends BaseRepo<T> implements Identifiable {\n\
+           current: User;\n\
+           get(id: string): Promise<User> {\n\
+             const local: BodyLocal = {} as CastOnly;\n\
+             return Promise.resolve(local as unknown as User);\n\
+           }\n\
+         }\n\
+         export const config = { mode: 'prod' } satisfies RawConfig;\n\
+         export const castConfig = { mode: 'dev' } as CastOnly;\n\
+         export const Card: FC<CardProps> = (props) => <div />;\n\
+         export function handle(req: Request, user: User): Envelope<Entity> {\n\
+           return null as unknown as Envelope<Entity>;\n\
+         }\n\
+         export function fnWithGeneric<Item extends BaseEntity>(item: Item): Array<User> {\n\
+           return [];\n\
+         }\n",
+    );
+    let refs = type_ref_sites(&fa);
+    for expected in [
+        ("Entity", "BaseEntity", Some("extends")),
+        ("Entity", "UserRole", Some("field")),
+        ("Envelope", "BaseEntity", Some("generic")),
+        ("Envelope", "AuditMeta", Some("field")),
+        ("Repo", "BaseEntity", Some("generic")),
+        ("Repo", "BaseRepo", Some("extends")),
+        ("Repo", "Identifiable", Some("implements")),
+        ("Repo", "User", Some("field")),
+        ("Repo.get", "User", Some("generic")),
+        ("config", "RawConfig", Some("satisfies")),
+        ("Card", "CardProps", Some("Props")),
+        ("handle", "User", Some("param")),
+        ("handle", "Envelope", Some("return")),
+        ("handle", "Entity", Some("generic")),
+        ("fnWithGeneric", "BaseEntity", Some("generic")),
+        ("fnWithGeneric", "User", Some("generic")),
+    ] {
+        let exp = (
+            expected.0.to_string(),
+            expected.1.to_string(),
+            expected.2.map(String::from),
+        );
+        assert!(refs.contains(&exp), "missing {exp:?} in {refs:#?}");
+    }
+    // Exclusions: `as` casts, local body annotations, local generic type params, built-ins, libs.
+    for forbidden in ["CastOnly", "BodyLocal", "T", "Item", "Promise", "Array", "FC", "Request"] {
+        assert!(
+            !refs.iter().any(|(_, t, _)| t == forbidden),
+            "forbidden typeRef target `{forbidden}` in {refs:#?}"
+        );
+    }
+
+    // Review regressions: `export default { ... } satisfies Config` and precise `Props` detail.
+    let def_sat = analyze_as(
+        "src/cfg.ts",
+        "import type { AppConfig } from './types';\nexport default { port: 3000 } satisfies AppConfig;\n",
+    );
+    assert!(
+        type_ref_sites(&def_sat).contains(&(
+            "<module>".into(),
+            "AppConfig".into(),
+            Some("satisfies".into())
+        )),
+        "{:#?}",
+        type_ref_sites(&def_sat)
+    );
+    let prec_props = analyze_as(
+        "src/Comp.tsx",
+        "import type { Wrapper, CardProps, User } from './types';\n\
+         export const Comp: Wrapper<CardProps> = (props: { user: User }) => <div />;\n",
+    );
+    let pr = type_ref_sites(&prec_props);
+    assert!(pr.contains(&("Comp".into(), "Wrapper".into(), Some("type".into()))), "{pr:#?}");
+    assert!(pr.contains(&("Comp".into(), "CardProps".into(), Some("Props".into()))), "{pr:#?}");
+    assert!(pr.contains(&("Comp".into(), "User".into(), Some("field".into()))), "{pr:#?}");
+}
+
+#[test]
+fn module_imports_split_mixed_value_and_type_and_preserve_type_names() {
+    let fa = analyze_as(
+        "src/consumer.ts",
+        "import './setup';\n\
+         import type { Alpha, Beta } from './types';\n\
+         import Def, { run, type Opts } from './mod';\n\
+         export type { Gamma } from './types';\n\
+         export { helper, type HelperCfg } from './helper';\n\
+         export const lazyLoad = () => import('./lazy');\n",
+    );
+    let summary: Vec<(&str, Vec<&str>, bool, bool, usize)> = fa
+        .module_imports
+        .iter()
+        .map(|m| {
+            (
+                m.specifier.as_str(),
+                m.names.iter().map(String::as_str).collect(),
+                m.type_only,
+                m.lazy,
+                m.name_positions.len(),
+            )
+        })
+        .collect();
+    assert_eq!(
+        summary,
+        vec![
+            ("./setup", vec![], false, false, 0),
+            ("./types", vec!["Alpha", "Beta"], true, false, 2),
+            ("./mod", vec!["default", "run"], false, false, 2),
+            ("./mod", vec!["Opts"], true, false, 1),
+            ("./types", vec!["Gamma"], true, false, 1),
+            ("./helper", vec!["helper"], false, false, 1),
+            ("./helper", vec!["HelperCfg"], true, false, 1),
+            ("./lazy", vec![], false, true, 0),
+        ]
+    );
+    // Explicit type-only re-export binding is marked is_type_only.
+    assert!(
+        fa.imports
+            .iter()
+            .any(|b| b.local_name == "Gamma" && b.is_type_only),
+        "{:#?}",
+        fa.imports
+    );
+    assert!(
+        fa.imports
+            .iter()
+            .any(|b| b.local_name == "helper" && !b.is_type_only),
+        "{:#?}",
+        fa.imports
     );
 }

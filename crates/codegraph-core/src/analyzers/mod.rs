@@ -39,6 +39,14 @@ pub enum CalleeExpr {
     StructLiteral { type_name: String },
     /// `invoke("name", ..)` in a Tauri front end: the Rust command `name`.
     Command { name: String },
+    /// Exact intra-file target symbol id known syntactically in Pass 1
+    /// (e.g. `Comp -> effect`, `router -> GET /`, `router -> authMw`).
+    Node { id: String },
+    /// Cross-file module export target (e.g. `lazy(() => import("./Page"))`).
+    ModuleExport {
+        specifier: String,
+        export_name: String,
+    },
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -53,6 +61,9 @@ pub struct CallSite {
     pub is_awaited: bool,
     /// Position of the identifier naming the callee.
     pub position: SourcePos,
+    /// Short relationship cue for `wire` / `typeRef` edges (ADR 0005).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub detail: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -82,6 +93,10 @@ pub struct DefinedSymbol {
 pub struct ImportBinding {
     pub local_name: String,
     pub path: Vec<String>,
+    /// True when the binding was declared explicitly type-only
+    /// (`import type`, `{ type A }`, `export type { A } from`).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub is_type_only: bool,
 }
 
 /// One file-level dependency of a TS/JS file on a module, before it is
@@ -93,6 +108,10 @@ pub struct ModuleImport {
     /// Imported names (`default`, `*`, `a`); empty for `import './x'` and
     /// dynamic `import('./x')`.
     pub names: Vec<String>,
+    /// 0-based positions aligned with `names` when available (used to flag
+    /// ambiguous untagged bindings for Pass 2 LSP).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub name_positions: Vec<Option<SourcePos>>,
     /// Every name is type-only (`import type`, `{ type A }`).
     pub type_only: bool,
     /// `import('./x')`: loaded when the code runs, not when the file loads.

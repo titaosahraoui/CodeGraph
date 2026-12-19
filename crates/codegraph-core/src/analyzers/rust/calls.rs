@@ -165,6 +165,7 @@ impl Walker<'_> {
             contexts: self.contexts.clone(),
             is_awaited,
             position: text::pos_of(self.source, name_node.start_byte()),
+            detail: None,
         });
     }
 }

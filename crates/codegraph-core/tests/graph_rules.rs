@@ -67,6 +67,7 @@ fn build(symbols: Vec<CodeNode>, edges: &[(&str, &str, EdgeKind, usize)]) -> Cod
             contexts: Vec::new(),
             is_awaited: false,
             position: SourcePos { line: 0, column: 0 },
+            detail: None,
         });
         resolved.push(ResolvedCall {
             file_idx: 0,
@@ -368,6 +369,7 @@ fn wire_and_type_ref_always_clear_contexts_and_is_awaited_and_terminal_outgoing_
                     contexts: vec![FlowContext::Conditional],
                     is_awaited: true,
                     position: SourcePos { line: 0, column: 0 },
+                    detail: None,
                 },
                 CallSite {
                     caller_id: "src/app.ts::root".into(),
@@ -379,6 +381,7 @@ fn wire_and_type_ref_always_clear_contexts_and_is_awaited_and_terminal_outgoing_
                     contexts: vec![FlowContext::Loop],
                     is_awaited: true,
                     position: SourcePos { line: 0, column: 0 },
+                    detail: None,
                 },
                 CallSite {
                     caller_id: "src/app.ts::root".into(),
@@ -390,6 +393,7 @@ fn wire_and_type_ref_always_clear_contexts_and_is_awaited_and_terminal_outgoing_
                     contexts: Vec::new(),
                     is_awaited: false,
                     position: SourcePos { line: 0, column: 0 },
+                    detail: None,
                 },
                 CallSite {
                     caller_id: "src/app.ts::root".into(),
@@ -401,6 +405,7 @@ fn wire_and_type_ref_always_clear_contexts_and_is_awaited_and_terminal_outgoing_
                     contexts: Vec::new(),
                     is_awaited: false,
                     position: SourcePos { line: 0, column: 0 },
+                    detail: None,
                 },
                 CallSite {
                     caller_id: "src/app.ts::EmptyClass".into(),
@@ -412,6 +417,7 @@ fn wire_and_type_ref_always_clear_contexts_and_is_awaited_and_terminal_outgoing_
                     contexts: Vec::new(),
                     is_awaited: false,
                     position: SourcePos { line: 0, column: 0 },
+                    detail: None,
                 },
             ],
             imports: Vec::new(),

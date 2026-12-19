@@ -7,8 +7,7 @@ mod imports;
 mod roles;
 mod tree;
 
-pub use imports::ImportEdge;
-pub use imports::StaticImports;
+pub use imports::{AmbiguousImport, ImportEdge, StaticImports};
 pub(crate) use imports::{call_edges, static_edges};
 pub use roles::{Role, classify_file, classify_folder};
 pub use tree::TreeEntry;
@@ -254,12 +253,22 @@ impl<'a> Structure<'a> {
         out
     }
 
-    /// Files an entry reaches through import edges, entries included.
+    /// Files an entry reaches through import edges (including type-only imports)
+    /// and literal barrel hits from non-test files, entries included.
     fn reached(&self) -> HashSet<&str> {
         let mut by_source: HashMap<&str, Vec<&str>> = HashMap::new();
         // Tests import what they test: that does not make it reachable from an entry.
         for e in self.edges.iter().filter(|e| !is_test_file(&e.source)) {
             by_source.entry(&e.source).or_default().push(&e.target);
+        }
+        for (source, targets) in &self.analysis.imports.literal_imports {
+            if is_test_file(source) {
+                continue;
+            }
+            let entry = by_source.entry(source.as_str()).or_default();
+            for target in targets {
+                entry.push(target.as_str());
+            }
         }
         let mut seen: HashSet<&str> = self.entries.iter().map(String::as_str).collect();
         let mut stack: Vec<&str> = seen.iter().copied().collect();
@@ -505,7 +514,7 @@ impl Analysis {
         }
         let mut merge = EdgeMerge::default();
         let mut outside: BTreeSet<String> = BTreeSet::new();
-        for edge in &s.edges {
+        for edge in s.edges.iter().filter(|e| !e.is_type_only) {
             let mut out_node = |file: &str| {
                 let dir = parent_dir(file);
                 outside.insert(dir.to_string());
@@ -706,7 +715,11 @@ impl<'a> Structure<'a> {
     ) -> (BTreeSet<String>, BTreeSet<String>, Vec<MapEdge>) {
         let mut file_nodes: BTreeSet<String> = self.entries.clone();
         let mut reps: Vec<(&ImportEdge, Result<String, String>)> = Vec::new();
-        for edge in self.edges.iter().filter(|e| sources.contains(&e.source)) {
+        for edge in self
+            .edges
+            .iter()
+            .filter(|e| !e.is_type_only && sources.contains(&e.source))
+        {
             if !self.files.contains(&edge.target.as_str()) {
                 continue;
             }

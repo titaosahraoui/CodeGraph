@@ -469,6 +469,7 @@ fn imports_bind_local_names() {
     let b = |local: &str, module: &str, imported: &str| ImportBinding {
         local_name: local.to_string(),
         path: vec![module.to_string(), imported.to_string()],
+        is_type_only: false,
     };
     assert_eq!(
         fa.imports,

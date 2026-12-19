@@ -112,6 +112,23 @@ expression: "snap(\"src/contracts.ts\", include_str!(\"fixtures/ts/contracts.ts\
         "column": 28,
         "line": 22
       }
+    },
+    {
+      "callee": {
+        "Plain": {
+          "name": "UserId"
+        }
+      },
+      "caller_id": "src/contracts.ts::BaseEntity",
+      "contexts": [],
+      "detail": "field",
+      "edge_kind": "typeRef",
+      "is_awaited": false,
+      "order": 1,
+      "position": {
+        "column": 6,
+        "line": 7
+      }
     }
   ],
   "symbols": [

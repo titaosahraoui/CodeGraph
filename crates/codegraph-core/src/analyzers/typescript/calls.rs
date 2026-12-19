@@ -1,46 +1,119 @@
 //! Call sites: callee shape, evaluation (post-order) order per caller,
 //! control-flow contexts, `await`, `new` and JSX render edges.
 
-use super::classify::is_use_memo_callback;
-use super::defs::Body;
-use super::{is_function_value, string_value, text, unparenthesized};
+use super::classify::{
+    ImportInfo, collect_state_setters, is_jsx_event_prop, is_jsx_render_prop, is_use_memo_callback,
+};
+use super::defs::{Body, PendingSite, ref_expr};
+use super::{
+    express_route, is_express_receiver_name, is_function_value, string_value, text,
+    unparenthesized, unwrap_expr,
+};
 use crate::analyzers::{CallSite, CalleeExpr, EntryTarget, Receiver, text as pos};
 use crate::model::{EdgeKind, EntryKind, FlowContext};
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use tree_sitter::Node;
 
 pub(super) struct Collector<'a> {
     source: &'a str,
     boundaries: &'a HashSet<usize>,
-    react_ns: &'a HashSet<String>,
-    use_memo_names: &'a HashSet<String>,
+    imports: &'a ImportInfo,
+    router_nodes: &'a HashMap<String, String>,
     sites: Vec<CallSite>,
     entry_targets: Vec<EntryTarget>,
+    next_order: HashMap<String, usize>,
+    setters_by_caller: HashMap<String, HashSet<String>>,
 }
 
 impl<'a> Collector<'a> {
     pub fn new(
         source: &'a str,
         boundaries: &'a HashSet<usize>,
-        react_ns: &'a HashSet<String>,
-        use_memo_names: &'a HashSet<String>,
+        imports: &'a ImportInfo,
+        router_nodes: &'a HashMap<String, String>,
     ) -> Self {
         Self {
             source,
             boundaries,
-            react_ns,
-            use_memo_names,
+            imports,
+            router_nodes,
             sites: Vec::new(),
             entry_targets: Vec::new(),
+            next_order: HashMap::new(),
+            setters_by_caller: HashMap::new(),
         }
     }
 
-    /// Records the call sites of `body`, attributed to `caller_id`.
-    pub fn body(&mut self, caller_id: &str, body: &Body) {
+    fn push_site(
+        &mut self,
+        caller_id: &str,
+        callee: CalleeExpr,
+        edge_kind: EdgeKind,
+        contexts: Vec<FlowContext>,
+        is_awaited: bool,
+        position: crate::analyzers::SourcePos,
+        detail: Option<String>,
+    ) {
+        let entry = self.next_order.entry(caller_id.to_string()).or_insert(0);
+        *entry += 1;
+        let order = *entry;
+        let (contexts, is_awaited) = if matches!(edge_kind, EdgeKind::Wire | EdgeKind::TypeRef) {
+            (Vec::new(), false)
+        } else {
+            (contexts, is_awaited)
+        };
+        self.sites.push(CallSite {
+            caller_id: caller_id.to_string(),
+            callee,
+            order,
+            edge_kind,
+            contexts,
+            is_awaited,
+            position,
+            detail,
+        });
+    }
+
+    /// Appends syntactic sites emitted directly from `defs.rs`, assigning
+    /// strictly unique 1-based orders per `caller_id`.
+    pub fn extend_pending(&mut self, pending: Vec<PendingSite>) {
+        for site in pending {
+            self.push_site(
+                &site.caller_id,
+                site.callee,
+                site.edge_kind,
+                Vec::new(),
+                false,
+                site.position,
+                site.detail,
+            );
+        }
+    }
+
+    /// Records the call sites of `body`, attributed to `caller_id`, inheriting
+    /// `useState` setter exclusions from `enclosing_fn` when nested.
+    pub fn body(&mut self, caller_id: &str, enclosing_fn: Option<&str>, body: &Body) {
+        let mut state_setters = enclosing_fn
+            .and_then(|p| self.setters_by_caller.get(p))
+            .cloned()
+            .unwrap_or_default();
+        let own_setters = match body {
+            Body::Function(function) => function
+                .child_by_field_name("body")
+                .map(|code| collect_state_setters(self.source, self.imports, code))
+                .unwrap_or_default(),
+            Body::Module(root) => collect_state_setters(self.source, self.imports, *root),
+            Body::None | Body::Route { .. } => HashSet::new(),
+        };
+        state_setters.extend(own_setters);
+        if !state_setters.is_empty() {
+            self.setters_by_caller
+                .insert(caller_id.to_string(), state_setters.clone());
+        }
         let mut walker = Walker {
             caller_id,
-            order: 0,
             contexts: Vec::new(),
+            state_setters,
             collector: self,
         };
         match body {
@@ -51,9 +124,10 @@ impl<'a> Collector<'a> {
                 }
             }
             Body::Module(root) => walker.children(*root),
-            Body::Route(handlers) => {
+            Body::Route { verb, handlers } => {
+                let detail = if verb == "use" { "mount" } else { verb.as_str() };
                 for &handler in handlers {
-                    walker.handler(handler);
+                    walker.handler(handler, detail);
                 }
             }
         }
@@ -66,9 +140,9 @@ impl<'a> Collector<'a> {
 
 struct Walker<'c, 'a> {
     caller_id: &'c str,
-    order: usize,
     /// Control-flow contexts enclosing the current node, outermost first.
     contexts: Vec<FlowContext>,
+    state_setters: HashSet<String>,
     collector: &'c mut Collector<'a>,
 }
 
@@ -77,17 +151,18 @@ impl<'a> Walker<'_, 'a> {
         text(self.collector.source, node)
     }
 
-    /// An Express handler argument: a reference is called; an inline
+    /// An Express handler argument: a reference is wired; an inline
     /// function's body is the route's own code.
-    fn handler(&mut self, handler: Node) {
-        if is_function_value(handler) {
-            if let Some(code) = handler.child_by_field_name("body") {
+    fn handler(&mut self, handler: Node, detail: &str) {
+        let unwrapped = unwrap_expr(handler);
+        if is_function_value(unwrapped) {
+            if let Some(code) = unwrapped.child_by_field_name("body") {
                 self.visit(code);
             }
             return;
         }
-        if let Some((callee, name)) = self.reference(handler) {
-            self.record(callee, name, EdgeKind::Call, false, false);
+        if let Some((callee, name)) = self.reference(unwrapped) {
+            self.record_wire(callee, name, detail);
         } else {
             self.visit(handler);
         }
@@ -100,8 +175,8 @@ impl<'a> Walker<'_, 'a> {
                 node,
                 child,
                 self.collector.source,
-                self.collector.react_ns,
-                self.collector.use_memo_names,
+                &self.collector.imports.react_ns,
+                &self.collector.imports.use_memo_names,
             ) {
                 Some(context) => {
                     self.contexts.push(context);
@@ -183,6 +258,79 @@ impl<'a> Walker<'_, 'a> {
                 is_optional_call(call),
             );
         }
+        self.wire_call_args(call, function);
+    }
+
+    /// Extracts `wire` edges from recognized deferred/registration callbacks,
+    /// `useEffect(fnRef)`, `useContext(Ctx)`, and pathless Express `.use(mw)`.
+    fn wire_call_args(&mut self, call: Node, function: Node) {
+        let Some(args_node) = call.child_by_field_name("arguments") else {
+            return;
+        };
+        let mut cursor = args_node.walk();
+        let args: Vec<Node> = args_node
+            .named_children(&mut cursor)
+            .filter(|a| a.kind() != "comment")
+            .collect();
+        if args.is_empty() {
+            return;
+        }
+        // React `useEffect(fnRef)` / `useLayoutEffect(fnRef)` / `useContext(Ctx)`.
+        if let Some((hook, _)) = self.collector.imports.match_react_call(
+            self.collector.source,
+            call,
+            &["useEffect", "useLayoutEffect", "useContext"],
+        ) {
+            let first = unwrap_expr(args[0]);
+            if let Some((callee, pos_node)) = self.reference(first) {
+                self.record_wire(callee, pos_node, &hook);
+            }
+            return;
+        }
+        if function.kind() != "member_expression" {
+            return;
+        }
+        let Some(prop_node) = function.child_by_field_name("property") else {
+            return;
+        };
+        let prop = self.text(prop_node);
+        match prop {
+            "then" | "catch" | "finally" => {
+                let limit = if prop == "then" { 2 } else { 1 };
+                for &arg in args.iter().take(limit) {
+                    let unwrapped = unwrap_expr(arg);
+                    if let Some((callee, pos_node)) = self.reference(unwrapped) {
+                        self.record_wire(callee, pos_node, prop);
+                    }
+                }
+            }
+            "on" | "once" | "addEventListener" => {
+                if let Some(&handler) = args.get(1) {
+                    let unwrapped = unwrap_expr(handler);
+                    if let Some((callee, pos_node)) = self.reference(unwrapped) {
+                        self.record_wire(callee, pos_node, prop);
+                    }
+                }
+            }
+            "use"
+                if express_route(self.collector.source, call).is_none()
+                    && let Some(obj) = function.child_by_field_name("object")
+                    && obj.kind() == "identifier"
+                    && (self.collector.router_nodes.contains_key(self.text(obj))
+                        || is_express_receiver_name(self.text(obj))) =>
+            {
+                let obj_name = self.text(obj);
+                let router_id = self.collector.router_nodes.get(obj_name).map(String::as_str);
+                for &arg in &args {
+                    let unwrapped = unwrap_expr(arg);
+                    if let Some((callee, pos_node)) = self.reference(unwrapped) {
+                        let caller = router_id.unwrap_or(self.caller_id);
+                        self.record_wire_for(caller, callee, pos_node, "use");
+                    }
+                }
+            }
+            _ => {}
+        }
     }
 
     /// `invoke("cmd", ..)` / `x.invoke("cmd", ..)`: the command and its literal.
@@ -222,37 +370,44 @@ impl<'a> Walker<'_, 'a> {
         Some((callee, property))
     }
 
-    /// A name or `object.name` that refers to a function, class or component.
+    /// A name, `object.name`, or `this.name` that refers to a symbol.
     fn reference<'t>(&self, node: Node<'t>) -> Option<(CalleeExpr, Node<'t>)> {
-        match node.kind() {
-            "identifier" => Some((
-                CalleeExpr::Plain {
-                    name: self.text(node).to_string(),
-                },
-                node,
-            )),
-            "member_expression" => {
-                let object = node.child_by_field_name("object")?;
-                let property = node.child_by_field_name("property")?;
-                (object.kind() == "identifier").then(|| {
-                    (
-                        CalleeExpr::Path {
-                            segments: vec![
-                                self.text(object).to_string(),
-                                self.text(property).to_string(),
-                            ],
-                        },
-                        property,
-                    )
-                })
-            }
-            _ => None,
-        }
+        ref_expr(self.collector.source, node)
     }
 
-    /// A JSX element: a render edge when its tag names a component
-    /// (capitalized, or `<Foo.Bar>`); intrinsic elements are ignored.
+    /// A JSX element: emits `wire` edges for event/render prop references on
+    /// both intrinsic and component tags, and a `render` edge for component tags.
     fn jsx(&mut self, element: Node, name: Option<Node>) {
+        let attr_host = if element.kind() == "jsx_element" {
+            element.child_by_field_name("open_tag")
+        } else {
+            Some(element)
+        };
+        if let Some(host) = attr_host {
+            let mut cursor = host.walk();
+            for attr in host.named_children(&mut cursor) {
+                if attr.kind() != "jsx_attribute" {
+                    continue;
+                }
+                let (Some(prop_node), Some(val_node)) = (attr.named_child(0), attr.named_child(1))
+                else {
+                    continue;
+                };
+                let prop = self.text(prop_node);
+                if !(is_jsx_event_prop(prop) || is_jsx_render_prop(prop)) {
+                    continue;
+                }
+                if val_node.kind() != "jsx_expression" {
+                    continue;
+                }
+                let Some(expr) = val_node.named_child(0).map(unwrap_expr) else {
+                    continue;
+                };
+                if let Some((callee, pos_node)) = self.reference(expr) {
+                    self.record_wire(callee, pos_node, prop);
+                }
+            }
+        }
         let Some(name) = name else { return };
         let (callee, name_node) = match name.kind() {
             "identifier"
@@ -280,6 +435,33 @@ impl<'a> Walker<'_, 'a> {
         }
     }
 
+    fn record_wire(&mut self, callee: CalleeExpr, name_node: Node, detail: &str) {
+        self.record_wire_for(self.caller_id, callee, name_node, detail);
+    }
+
+    fn record_wire_for(
+        &mut self,
+        caller_id: &str,
+        callee: CalleeExpr,
+        name_node: Node,
+        detail: &str,
+    ) {
+        if let CalleeExpr::Plain { ref name } = callee
+            && self.state_setters.contains(name)
+        {
+            return;
+        }
+        self.collector.push_site(
+            caller_id,
+            callee,
+            EdgeKind::Wire,
+            Vec::new(),
+            false,
+            pos::pos_of(self.collector.source, name_node.start_byte()),
+            Some(detail.to_string()),
+        );
+    }
+
     fn record(
         &mut self,
         callee: CalleeExpr,
@@ -288,20 +470,19 @@ impl<'a> Walker<'_, 'a> {
         is_awaited: bool,
         optional: bool,
     ) {
-        self.order += 1;
         let mut contexts = self.contexts.clone();
         if optional {
             contexts.push(FlowContext::Conditional);
         }
-        self.collector.sites.push(CallSite {
-            caller_id: self.caller_id.to_string(),
+        self.collector.push_site(
+            self.caller_id,
             callee,
-            order: self.order,
             edge_kind,
             contexts,
             is_awaited,
-            position: pos::pos_of(self.collector.source, name_node.start_byte()),
-        });
+            pos::pos_of(self.collector.source, name_node.start_byte()),
+            None,
+        );
     }
 }
 

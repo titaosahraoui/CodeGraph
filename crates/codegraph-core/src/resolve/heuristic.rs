@@ -58,8 +58,10 @@ fn resolve_site(site: &CallSite, index: &SymbolIndex) -> Option<String> {
         CalleeExpr::StructLiteral { type_name } => {
             caller.plain(type_name, |s| s.node.kind == NodeKind::Struct)
         }
-        // Only front-end code invokes commands.
-        CalleeExpr::Command { .. } => None,
+        // Only front-end code invokes commands or uses TS syntactic/module targets.
+        CalleeExpr::Command { .. } | CalleeExpr::Node { .. } | CalleeExpr::ModuleExport { .. } => {
+            None
+        }
     };
     target.map(|t| t.node.id.clone())
 }

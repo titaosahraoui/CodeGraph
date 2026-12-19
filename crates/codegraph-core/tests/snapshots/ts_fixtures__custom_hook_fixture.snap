@@ -165,6 +165,23 @@ expression: "snap(\"src/hooks/useAuth.ts\", include_str!(\"fixtures/ts/useAuth.t
         "column": 4,
         "line": 17
       }
+    },
+    {
+      "callee": {
+        "Node": {
+          "id": "src/hooks/useAuth.ts::useAuth.hydrateSession"
+        }
+      },
+      "caller_id": "src/hooks/useAuth.ts::useAuth",
+      "contexts": [],
+      "detail": "effect",
+      "edge_kind": "wire",
+      "is_awaited": false,
+      "order": 6,
+      "position": {
+        "column": 2,
+        "line": 16
+      }
     }
   ],
   "symbols": [

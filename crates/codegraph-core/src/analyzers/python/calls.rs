@@ -199,6 +199,7 @@ impl<'a> Walker<'_, 'a> {
             contexts: self.contexts.clone(),
             is_awaited,
             position: pos::pos_of(self.collector.source, name_node.start_byte()),
+            detail: None,
         });
     }
 }

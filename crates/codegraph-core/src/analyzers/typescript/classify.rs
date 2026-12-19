@@ -268,6 +268,40 @@ impl ImportInfo {
         }
     }
 
+    /// Whether `expr` constructs an Express `Router()` (imported from `"express"`
+    /// or bare `Router()` heuristic when `"express"` isn't imported with another `Router`).
+    pub(super) fn is_router_factory(&self, source: &str, expr: Node) -> bool {
+        let expr = unwrap_expr(expr);
+        if expr.kind() != "call_expression" {
+            return false;
+        }
+        let Some(func) = expr.child_by_field_name("function") else {
+            return false;
+        };
+        match func.kind() {
+            "identifier" => {
+                let name = text(source, func);
+                if let Some(orig) = self.express_named.get(name) {
+                    orig == "Router"
+                } else {
+                    name == "Router"
+                }
+            }
+            "member_expression" => {
+                let (Some(obj), Some(prop)) = (
+                    func.child_by_field_name("object"),
+                    func.child_by_field_name("property"),
+                ) else {
+                    return false;
+                };
+                let obj_name = text(source, obj);
+                text(source, prop) == "Router"
+                    && (self.express_ns.contains(obj_name) || obj_name == "express")
+            }
+            _ => false,
+        }
+    }
+
     fn is_express_type(&self, source: &str, node: Node) -> bool {
         if node.kind() == "type_identifier" {
             return self
@@ -284,6 +318,19 @@ impl ImportInfo {
 
     fn is_next_server_type(&self, source: &str, node: Node) -> bool {
         node.kind() == "type_identifier" && self.next_server_aliases.contains(text(source, node))
+    }
+
+    pub(super) fn is_known_lib_type(&self, name: &str) -> bool {
+        self.react_named.contains_key(name)
+            || self.express_named.contains_key(name)
+            || self.next_server_aliases.contains(name)
+            || self.schema_aliases.contains(name)
+    }
+
+    pub(super) fn is_known_lib_ns(&self, name: &str) -> bool {
+        self.react_ns.contains(name)
+            || self.express_ns.contains(name)
+            || self.schema_aliases.contains(name)
     }
 
     fn is_react_hook_call(&self, source: &str, call: Node) -> bool {
@@ -1011,10 +1058,209 @@ pub(super) fn jsx_event_handlers(source: &str, body: Node) -> HashSet<String> {
         .collect()
 }
 
-pub(super) fn is_jsx_event_prop(name: &str) -> bool {
-    name.strip_prefix("on")
+fn has_prefix_upper(name: &str, prefix: &str) -> bool {
+    name.strip_prefix(prefix)
         .and_then(|rest| rest.chars().next())
         .is_some_and(|c| c.is_ascii_uppercase())
+}
+
+pub(super) fn is_jsx_event_prop(name: &str) -> bool {
+    has_prefix_upper(name, "on")
+}
+
+pub(super) fn is_jsx_render_prop(name: &str) -> bool {
+    name == "render" || has_prefix_upper(name, "render")
+}
+
+pub(super) fn is_hoc_name(name: &str) -> bool {
+    has_prefix_upper(name, "with")
+}
+
+/// Collects local `useState` setter binding names declared directly in `body`
+/// (`const [value, setValue] = useState(...)`), without entering nested scopes.
+pub(super) fn collect_state_setters(source: &str, imports: &ImportInfo, body: Node) -> HashSet<String> {
+    let mut out = HashSet::new();
+    collect_state_setters_in(source, imports, body, &mut out);
+    out
+}
+
+fn collect_state_setters_in(
+    source: &str,
+    imports: &ImportInfo,
+    node: Node,
+    out: &mut HashSet<String>,
+) {
+    if is_scope_boundary(node) {
+        return;
+    }
+    if node.kind() == "variable_declarator"
+        && let (Some(pat), Some(val)) = (
+            node.child_by_field_name("name"),
+            node.child_by_field_name("value").map(unwrap_expr),
+        )
+        && pat.kind() == "array_pattern"
+        && val.kind() == "call_expression"
+        && imports
+            .match_react_call(source, val, &["useState"])
+            .is_some()
+        && let Some(setter) = pat.named_child(1)
+        && setter.kind() == "identifier"
+    {
+        out.insert(text(source, setter).to_string());
+    }
+    let mut cursor = node.walk();
+    for child in node.named_children(&mut cursor) {
+        collect_state_setters_in(source, imports, child, out);
+    }
+}
+
+/// Extracts a wrapped component reference from `memo(Card)`, `forwardRef(Card)`,
+/// or `withAuth(Card)` (recursing through nested wrappers). Returns the target
+/// node and the innermost wrapper name that directly wraps it.
+pub(super) fn hoc_wrapped_target<'t>(
+    source: &str,
+    imports: &ImportInfo,
+    expr: Node<'t>,
+) -> Option<(Node<'t>, String)> {
+    let expr = unwrap_expr(expr);
+    if expr.kind() != "call_expression" {
+        return None;
+    }
+    let wrapper_name = if let Some((name, _)) =
+        imports.match_react_call(source, expr, &["memo", "forwardRef"])
+    {
+        name
+    } else {
+        let func = expr.child_by_field_name("function")?;
+        if func.kind() != "identifier" {
+            return None;
+        }
+        let name = text(source, func);
+        if !is_hoc_name(name) {
+            return None;
+        }
+        name.to_string()
+    };
+    let args = expr.child_by_field_name("arguments")?;
+    let mut cursor = args.walk();
+    let first = unwrap_expr(
+        args.named_children(&mut cursor)
+            .find(|a| a.kind() != "comment")?,
+    );
+    match first.kind() {
+        "identifier" | "member_expression" => Some((first, wrapper_name)),
+        "call_expression" => hoc_wrapped_target(source, imports, first),
+        _ => None,
+    }
+}
+
+/// Extracts `(specifier, export_name, position_node)` from a `lazy(() => import("./X"))`
+/// loader, recognizing `.then(m => ({ default: m.Named }))`.
+pub(super) fn lazy_import_target<'t>(
+    source: &str,
+    loader: Node<'t>,
+) -> Option<(String, String, Node<'t>)> {
+    let body = loader.child_by_field_name("body")?;
+    find_lazy_import(source, body)
+}
+
+fn find_lazy_import<'t>(source: &str, node: Node<'t>) -> Option<(String, String, Node<'t>)> {
+    if node.kind() == "call_expression" {
+        if let Some(func) = node.child_by_field_name("function") {
+            if func.kind() == "import"
+                && let Some(arg) = node
+                    .child_by_field_name("arguments")
+                    .and_then(|a| a.named_child(0))
+                && let Some(spec) = super::string_value(source, arg)
+            {
+                return Some((spec, "default".to_string(), arg));
+            }
+            if func.kind() == "member_expression"
+                && let (Some(obj), Some(prop)) = (
+                    func.child_by_field_name("object"),
+                    func.child_by_field_name("property"),
+                )
+                && text(source, prop) == "then"
+                && let Some((spec, _, pos_node)) = find_lazy_import(source, obj)
+            {
+                let named = node
+                    .child_by_field_name("arguments")
+                    .and_then(|a| a.named_child(0))
+                    .and_then(|cb| then_default_export_name(source, cb));
+                return Some((spec, named.unwrap_or_else(|| "default".to_string()), pos_node));
+            }
+        }
+    }
+    let mut cursor = node.walk();
+    for child in node.named_children(&mut cursor) {
+        if let Some(found) = find_lazy_import(source, child) {
+            return Some(found);
+        }
+    }
+    None
+}
+
+fn then_default_export_name(source: &str, callback: Node) -> Option<String> {
+    let cb = unwrap_expr(callback);
+    if !super::is_function_value(cb) {
+        return None;
+    }
+    let param_name = cb
+        .child_by_field_name("parameters")
+        .and_then(|p| p.named_child(0))
+        .and_then(|p| {
+            if p.kind() == "identifier" {
+                Some(text(source, p))
+            } else {
+                p.child_by_field_name("pattern")
+                    .filter(|n| n.kind() == "identifier")
+                    .map(|n| text(source, n))
+            }
+        })
+        .or_else(|| {
+            cb.child_by_field_name("parameter")
+                .filter(|n| n.kind() == "identifier")
+                .map(|n| text(source, n))
+        })?;
+    let body = cb.child_by_field_name("body")?;
+    let expr = if body.kind() == "statement_block" {
+        let mut cursor = body.walk();
+        let ret = body
+            .named_children(&mut cursor)
+            .find(|c| c.kind() == "return_statement")?;
+        unwrap_expr(ret.named_child(0)?)
+    } else {
+        unwrap_expr(body)
+    };
+    if expr.kind() != "object" {
+        return None;
+    }
+    let mut cursor = expr.walk();
+    for member in expr.named_children(&mut cursor) {
+        if member.kind() != "pair" {
+            continue;
+        }
+        let (Some(key), Some(val)) = (
+            member.child_by_field_name("key"),
+            member.child_by_field_name("value").map(unwrap_expr),
+        ) else {
+            continue;
+        };
+        let key_name = super::string_value(source, key).unwrap_or_else(|| text(source, key).to_string());
+        if key_name != "default" {
+            continue;
+        }
+        if val.kind() == "member_expression"
+            && let (Some(obj), Some(prop)) = (
+                val.child_by_field_name("object"),
+                val.child_by_field_name("property"),
+            )
+            && text(source, obj) == param_name
+        {
+            return Some(text(source, prop).to_string());
+        }
+    }
+    None
 }
 
 pub(super) fn is_event_name(name: &str) -> bool {
