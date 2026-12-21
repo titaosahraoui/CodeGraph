@@ -157,14 +157,12 @@ Projects open in **Restricted Mode**, where language servers don't run the proje
 ## How it works
 
 ```mermaid
-flowchart LR
-    A[Your project] --> B[Find source files]
-    B --> C[Parse with tree-sitter]
-    C --> D[Match calls by name]
-    D --> E[(Graph)]
-    E --> F[Interactive map]
-    E -. unconfirmed calls .-> G[Language servers]
-    G -. confirmed links .-> E
+flowchart TD
+    A[Your project] --> B[Parse source files with tree-sitter]
+    B --> C[Match calls by name]
+    C --> D[(Graph)]
+    L[Language servers] -. confirm, correct or add links .-> D
+    D --> E[Interactive map]
 ```
 
 The engine is written in Rust and does all the analysis. [Tauri](https://tauri.app/) connects it to a React interface that draws the graph with [React Flow](https://reactflow.dev/) and [ELK](https://eclipse.dev/elk/).
