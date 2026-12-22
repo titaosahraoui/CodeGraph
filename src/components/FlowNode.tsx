@@ -1,15 +1,18 @@
 import { Handle, Position, type NodeProps } from "@xyflow/react";
+import { displayLabel } from "../details/displayLabel";
 import { formatScopedPath } from "../details/pathSuffix";
 import { NODE_HEIGHT, NODE_WIDTH } from "../layout/elkLayout";
-import { CONTAINER_KINDS, type CodeFlowNode } from "../layout/viewModel";
+import { IN_RIGHT, OUT_LEFT } from "../layout/fileViewLayout";
+import { CONTAINER_KINDS, type CodeFlowNode, type CodeFlowNodeData } from "../layout/viewModel";
 import { familyColorVar, symbolFamily } from "../theme/tokens";
 import type { CodeNode } from "../types/graph";
 import { HeuristicRing, SymbolGlyph } from "./MiniSymbolRow";
 
 /** The shape a node kind is drawn as: modules are pills, containers get a header frame. */
 function shapeClass(node: CodeNode, isContainer?: boolean): string {
-  if (node.kind === "module") return "kind-module";
+  // A namespace is a module too, but it holds members: a frame once they are drawn in it.
   if (isContainer || CONTAINER_KINDS.has(node.kind)) return "kind-container";
+  if (node.kind === "module") return "kind-module";
   return "kind-leaf";
 }
 
@@ -28,20 +31,9 @@ function modifierChips(node: CodeNode): string[] {
   return chips.slice(0, 3);
 }
 
-/**
- * Fixed 224×72 3-band canonical node card (ADR 0003, ADR 0007).
- * TypeScript nodes use the 7 WCAG-AA semantic color families; Rust and Python keep language colors.
- */
-export function FlowNode({ data }: NodeProps<CodeFlowNode>) {
-  const { node, focused, dimmed, pathSuffixes, inFileGroup, isContainer } = data;
-  const label = node.displayLabel || node.label;
-  const identity = node.archetype ?? node.kind;
-  const location = inFileGroup
-    ? `:${node.lineRange[0]}`
-    : formatScopedPath(node.filePath, pathSuffixes, node.lineRange[0]);
-  const chips = modifierChips(node);
-  const summary = node.summary || node.signature;
-
+/** Class, accent and tooltip of a node card, flat or a frame around nested ones. */
+export function cardProps(data: CodeFlowNodeData) {
+  const { node, focused, dimmed, isContainer, promotedBy } = data;
   const className = [
     "flow-node",
     `lang-${node.language}`,
@@ -49,30 +41,41 @@ export function FlowNode({ data }: NodeProps<CodeFlowNode>) {
     shapeClass(node, isContainer),
     node.entryKind && "entry-point",
     node.isAmbient && "is-ambient",
+    promotedBy && "promoted",
     focused && "cycle-focused",
     dimmed && "cycle-dimmed",
   ]
     .filter(Boolean)
     .join(" ");
+  const title = [
+    node.id,
+    `${node.archetype ?? node.kind} · ${node.filePath}:${node.lineRange[0]}`,
+    promotedBy && `Shown here because of ${promotedBy}`,
+    // A frame lists these itself.
+    !isContainer && node.hooks?.length && `Hooks & state: ${node.hooks.map((h) => h.label).join(", ")}`,
+    !isContainer && node.returns && `Returns ${node.returns}`,
+  ]
+    .filter(Boolean)
+    .join("\n");
+  return { className, title, style: { ["--node-accent" as string]: nodeAccentVar(node) } };
+}
 
+/** The three bands of the canonical node card (ADR 0003): name, identity and place, summary. */
+export function CardBands({ data }: { data: CodeFlowNodeData }) {
+  const { node, pathSuffixes, inFileGroup } = data;
+  const location = inFileGroup
+    ? `:${node.lineRange[0]}`
+    : formatScopedPath(node.filePath, pathSuffixes, node.lineRange[0]);
+  const chips = modifierChips(node);
+  const summary = node.summary || node.signature;
   return (
-    <div
-      className={className}
-      style={{
-        width: NODE_WIDTH,
-        height: NODE_HEIGHT,
-        ["--node-accent" as string]: nodeAccentVar(node),
-      }}
-      title={`${node.id}\n${identity} · ${node.filePath}:${node.lineRange[0]}`}
-    >
-      <Handle type="target" position={Position.Left} />
-
+    <>
       <div className="node-band node-band-1">
         {node.entryKind && (
           <span className="entry-marker codicon codicon-play" aria-label="Entry point" title="Entry point" />
         )}
         <SymbolGlyph kind={node.kind} archetype={node.archetype} />
-        <span className="flow-node-label">{label}</span>
+        <span className="flow-node-label">{data.label ?? displayLabel(node)}</span>
         {chips.length > 0 && (
           <span className="node-chips">
             {chips.map((chip) => (
@@ -86,7 +89,7 @@ export function FlowNode({ data }: NodeProps<CodeFlowNode>) {
 
       <div className="node-band node-band-2">
         <span className="node-identity">
-          <span>{identity}</span>
+          <span>{node.archetype ?? node.kind}</span>
           {node.archetypeConfidence === "heuristic" && <HeuristicRing />}
         </span>
         <span className="flow-node-file" title={`${node.filePath}:${node.lineRange[0]}`}>
@@ -99,8 +102,40 @@ export function FlowNode({ data }: NodeProps<CodeFlowNode>) {
           {summary}
         </div>
       )}
+    </>
+  );
+}
 
-      <Handle type="source" position={Position.Right} />
+/**
+ * Where edges meet a card. The left-in and right-out pair comes first: an edge that names no handle
+ * takes the first of its type.
+ */
+export function CardHandles({ sideHandles, top }: { sideHandles?: boolean; top?: number }) {
+  const style = top === undefined ? undefined : { top };
+  return (
+    <>
+      <Handle type="target" position={Position.Left} style={style} />
+      <Handle type="source" position={Position.Right} style={style} />
+      {sideHandles && (
+        <>
+          <Handle type="target" position={Position.Right} id={IN_RIGHT} style={style} />
+          <Handle type="source" position={Position.Left} id={OUT_LEFT} style={style} />
+        </>
+      )}
+    </>
+  );
+}
+
+/**
+ * Fixed 224×72 3-band canonical node card (ADR 0003, ADR 0007).
+ * TypeScript nodes use the 7 WCAG-AA semantic color families; Rust and Python keep language colors.
+ */
+export function FlowNode({ data }: NodeProps<CodeFlowNode>) {
+  const { className, title, style } = cardProps(data);
+  return (
+    <div className={className} style={{ ...style, width: NODE_WIDTH, height: NODE_HEIGHT }} title={title}>
+      <CardBands data={data} />
+      <CardHandles sideHandles={data.sideHandles} />
     </div>
   );
 }

@@ -1,11 +1,19 @@
 import { createContext, useContext } from "react";
 
-/** What the file and folder nodes on the canvas can ask the app to do. */
+/** What the nodes on the canvas can ask the app to do. */
 export interface MapActions {
   /** The ▸ chevron: expand or collapse one node of the overview. */
   toggleExpand: (nodeId: string) => void;
+  /** File view: fold or unfold a component's or hook's Hooks & state strip. */
+  toggleHooks: (nodeId: string) => void;
+  /** File view: hide or show the Internal nodes no visible edge touches. */
+  toggleInternal: () => void;
 }
 
-export const MapActionsContext = createContext<MapActions>({ toggleExpand: () => {} });
+export const MapActionsContext = createContext<MapActions>({
+  toggleExpand: () => {},
+  toggleHooks: () => {},
+  toggleInternal: () => {},
+});
 
 export const useMapActions = (): MapActions => useContext(MapActionsContext);

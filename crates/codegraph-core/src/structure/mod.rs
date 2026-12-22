@@ -89,6 +89,17 @@ pub struct FileView {
     pub incoming: Vec<CodeNode>,
     /// Among the file's nodes and between them and the neighbours.
     pub edges: Vec<CallEdge>,
+    /// The file is nothing but re-exports, whatever its role: a root `index.ts`
+    /// is an entry.
+    #[serde(default)]
+    pub is_barrel: bool,
+    /// What the file re-exports from other modules, import-then-export included.
+    #[serde(default)]
+    pub re_exports: Vec<ExportEntry>,
+    /// Ids of `value` nodes that wire things together (a server, a router, a
+    /// wrapped component) rather than hold data.
+    #[serde(default)]
+    pub wiring_values: Vec<String>,
 }
 
 /// One public export row for `FileDetails` / `MapDetailsPanel` (ADR 0008).
@@ -696,6 +707,9 @@ impl Analysis {
         let s = Structure::new(self);
         let mut nodes: Vec<CodeNode> = own.into_iter().cloned().collect();
         nodes.sort_by(|a, b| (a.line_range.0, &a.id).cmp(&(b.line_range.0, &b.id)));
+        let file = self.project.files.iter().find(|f| f.file_path == path);
+        let mut re_exports = file.map_or_else(Vec::new, |f| collect_exports(f, &self.index));
+        re_exports.retain(|e| e.from_path.is_some());
         FileView {
             file_path: path.to_string(),
             role: s.roles.get(path).copied(),
@@ -703,6 +717,9 @@ impl Analysis {
             outgoing: outgoing.into_values().cloned().collect(),
             incoming: incoming.into_values().cloned().collect(),
             edges,
+            is_barrel: file.is_some_and(|f| f.file_shape == FileShape::Barrel),
+            re_exports,
+            wiring_values: file.map_or_else(Vec::new, |f| f.wiring_values.clone()),
         }
     }
 

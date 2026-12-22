@@ -87,12 +87,21 @@ export interface FileView {
   role?: Role;
   /** Defined in the file. */
   nodes: CodeNode[];
-  /** Functions of other files this file calls or renders. */
+  /** Symbols of other files this file uses. */
   outgoing: CodeNode[];
-  /** Functions of other files that use this file. */
+  /** Symbols of other files that use this file. */
   incoming: CodeNode[];
   edges: CallEdge[];
+  /** The file is nothing but re-exports, whatever its role: a root `index.ts` is an entry. */
+  isBarrel: boolean;
+  /** What the file re-exports from other modules, import-then-export included. */
+  reExports: ReExportEntry[];
+  /** Ids of the wiring values: `value` nodes holding a server, a router or a wrapped symbol, not data. */
+  wiringValues: string[];
 }
+
+/** An export that comes from another module. */
+export type ReExportEntry = ExportEntry & { fromPath: string };
 
 export interface ExportEntry {
   nodeId?: string;

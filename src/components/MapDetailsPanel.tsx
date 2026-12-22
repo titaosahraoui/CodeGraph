@@ -1,8 +1,9 @@
 import { useEffect, useState } from "react";
 import { getFileDetails, getFolderDetails } from "../api";
+import { exportRow } from "../details/exportRow";
 import { isDeclarationFile } from "../details/pathSuffix";
 import { roleColorVar, roleName } from "../map/roleColors";
-import type { ExportEntry, FileDetails, FolderDetails } from "../types/structure";
+import type { FileDetails, FolderDetails } from "../types/structure";
 import { MiniSymbolRow } from "./MiniSymbolRow";
 
 export type MapSelection = { kind: "file"; path: string } | { kind: "folder"; path: string };
@@ -13,24 +14,6 @@ interface Props {
   onOpenView: (selection: MapSelection, focusNodeId?: string) => void;
   onOpenInEditor: (path: string) => void;
   onReveal: (path: string) => void;
-}
-
-function formatExportRow(entry: ExportEntry) {
-  const label =
-    entry.fromPath && entry.originalName && entry.originalName !== entry.label
-      ? `${entry.label} (from ${entry.originalName})`
-      : entry.label;
-  const detail = entry.fromPath
-    ? `← ${entry.fromPath}`
-    : entry.line !== undefined
-      ? `:${entry.line}`
-      : undefined;
-  const chips = [
-    entry.isDefault && "default",
-    entry.isTypeOnly && "type",
-    entry.isAmbient && "ambient",
-  ].filter((c): c is string => Boolean(c));
-  return { label, detail, chips };
 }
 
 /** Details of a file or folder node: path, role, exports and counts, with the ways onward. */
@@ -110,7 +93,7 @@ export function MapDetailsPanel({ selection, onClose, onOpenView, onOpenInEditor
           ) : (
             <ul className="entry-list">
               {current.file.exports.map((e) => {
-                const row = formatExportRow(e);
+                const row = exportRow(e);
                 return (
                   <li key={`${e.label}:${e.line ?? e.fromPath ?? ""}`}>
                     <MiniSymbolRow

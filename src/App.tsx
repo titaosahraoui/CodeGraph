@@ -22,20 +22,26 @@ import {
   searchNodes,
   setProjectTrust,
 } from "./api";
+import { BarrelView } from "./components/BarrelView";
 import { DetailsPanel } from "./components/DetailsPanel";
 import type { RevealRequest } from "./components/Explorer";
 import { MapDetailsPanel, type MapSelection } from "./components/MapDetailsPanel";
 import { GraphCanvas, type CanvasExporter, type CenterRequest, type CycleFocus } from "./components/GraphCanvas";
 import { Sidebar } from "./components/Sidebar";
+import { StaticDeclarationsRail } from "./components/StaticDeclarationsRail";
 import { nodeDetails } from "./details/nodeDetails";
 import { exportFileName, graphJson, type ExportFormat } from "./export/exportGraph";
 import { IDLE, jobReducer, type JobKind } from "./jobs/analysisJob";
 import { resolutionReducer } from "./jobs/serverResolution";
+import { INITIAL_DISCLOSURE, disclosureReducer, fileDisclosure, railMode } from "./layout/disclosure";
 import { layoutLeftToRight } from "./layout/elkLayout";
+import { fileFolds, fileGraph, fileViewModel, type FileViewModel } from "./layout/fileView";
+import { layoutFileView } from "./layout/fileViewLayout";
 import { fullGraphGrouping, groupElements, groupIdOf, type GroupedNode, type GroupMode } from "./layout/grouping";
+import { useElementWidth } from "./layout/useElementWidth";
 import { toFlowElements } from "./layout/viewModel";
-import { MapActionsContext } from "./map/MapActions";
-import { fileViewElements, structuralElements } from "./map/mapElements";
+import { MapActionsContext, type MapActions } from "./map/MapActions";
+import { structuralElements } from "./map/mapElements";
 import {
   breadcrumbs,
   canBack,
@@ -64,17 +70,14 @@ interface WorkflowState {
   nodes: GroupedNode[];
   edges: Edge[];
   cycles: string[][];
+  /** Set for a file view: what is shown beside its canvas, or instead of one for a barrel. */
+  file?: { view: FileView; model: FileViewModel };
 }
 
 const EMPTY_FLOW: WorkflowState = { nodes: [], edges: [], cycles: [] };
 
 /** The overview, folder view or file view on the canvas (instead of a workflow). */
 type Structural = { kind: "overview" | "folder"; view: MapView } | { kind: "file"; view: FileView };
-
-/** A file view as graph data, for the function details panel. */
-function fileGraph(view: FileView): GraphData {
-  return { nodes: [...view.nodes, ...view.incoming, ...view.outgoing], edges: view.edges, cycles: [] };
-}
 
 export default function App() {
   const [project, setProject] = useState<ProjectSummary | null>(null);
@@ -89,6 +92,10 @@ export default function App() {
   const [tree, setTree] = useState<TreeEntry[]>([]);
   const [mapPanel, setMapPanel] = useState<MapSelection | null>(null);
   const [reveal, setReveal] = useState<RevealRequest | null>(null);
+  // What is folded in file views, for this session.
+  const [disclosure, dispatchDisclosure] = useReducer(disclosureReducer, INITIAL_DISCLOSURE);
+  const viewPaneRef = useRef<HTMLDivElement>(null);
+  const paneWidth = useElementWidth(viewPaneRef);
   // Bumped when the open project's analysis changed under the view.
   const [reloadTick, setReloadTick] = useState(0);
   const [groupMode, setGroupMode] = useState<GroupMode>("none");
@@ -129,31 +136,41 @@ export default function App() {
 
   const effectiveDepth = unlimited ? undefined : depthLimit;
   const fullGraphShown = view !== null && view.rootId === undefined;
+  const filePath = structural?.kind === "file" ? structural.view.filePath : null;
+  const { showTypes } = disclosure;
+  const { internalOpen, hooksOpen, showAll } = fileDisclosure(disclosure, filePath ?? "");
 
-  // Group and lay out whenever the graph, grouping or collapsed set changes.
+  // Group and lay out whenever the graph, grouping or what is folded changes.
   useEffect(() => {
     if (!view && !structural) {
       setFlow(EMPTY_FLOW);
       return;
     }
     let cancelled = false;
-    let elements: { nodes: GroupedNode[]; edges: Edge[] };
-    let cycles: string[][] = [];
-    if (structural) {
-      elements =
-        structural.kind === "file"
-          ? (fileViewElements(structural.view) as typeof elements)
-          : (structuralElements(structural.view) as typeof elements);
-    } else if (view) {
-      elements = groupElements(toFlowElements(view.graph, view.rootId), view.graph, groupMode, collapsed);
-      cycles = view.graph.cycles;
+    let laidOut: Promise<WorkflowState>;
+    if (structural?.kind === "file") {
+      const model = fileViewModel(structural.view, { showTypes, internalOpen, hooksOpen });
+      const file = { view: structural.view, model };
+      laidOut = model.barrel
+        ? Promise.resolve({ ...EMPTY_FLOW, file })
+        : layoutFileView(model.nodes, model.edges).then((placed) => ({ ...placed, cycles: [], file }));
     } else {
-      return;
+      let elements: { nodes: GroupedNode[]; edges: Edge[] };
+      let cycles: string[][] = [];
+      if (structural) {
+        elements = structuralElements(structural.view) as typeof elements;
+      } else if (view) {
+        elements = groupElements(toFlowElements(view.graph, view.rootId), view.graph, groupMode, collapsed);
+        cycles = view.graph.cycles;
+      } else {
+        return;
+      }
+      const { nodes, edges } = elements;
+      laidOut = layoutLeftToRight(nodes, edges).then((placed) => ({ nodes: placed, edges, cycles }));
     }
-    const { nodes, edges } = elements;
-    layoutLeftToRight(nodes, edges).then(
-      (laidOut) => {
-        if (!cancelled) setFlow({ nodes: laidOut, edges, cycles });
+    laidOut.then(
+      (next) => {
+        if (!cancelled) setFlow(next);
       },
       (e) => {
         if (!cancelled) setError(String(e));
@@ -162,7 +179,7 @@ export default function App() {
     return () => {
       cancelled = true;
     };
-  }, [view, structural, groupMode, collapsed]);
+  }, [view, structural, groupMode, collapsed, showTypes, internalOpen, hooksOpen]);
 
   useEffect(
     () =>
@@ -245,6 +262,7 @@ export default function App() {
     setView(null);
     setStructural(null);
     setCollapsed(new Set());
+    dispatchDisclosure({ type: "newProject" });
     setPanelNodeId(null);
     setMapPanel(null);
     setCenterRequest(null);
@@ -391,6 +409,9 @@ export default function App() {
       pendingFocusNodeId.current = null;
       // Expanding a node keeps the details of the node open.
       if (target.kind !== "overview") setMapPanel(null);
+      if (next.kind === "file") {
+        dispatchDisclosure({ type: "openFile", path: next.view.filePath, ...fileFolds(next.view) });
+      }
       setStructural(next);
     } catch (e) {
       if (request === latestRequest.current) setError(String(e));
@@ -508,10 +529,10 @@ export default function App() {
   // Shown only while the node is in the graph on the canvas.
   const panelDetails = useMemo(
     () => {
-      const graph = view?.graph ?? (structural?.kind === "file" ? fileGraph(structural.view) : null);
+      const graph = view?.graph ?? (structural?.kind === "file" ? fileGraph(structural.view, showTypes) : null);
       return graph && panelNodeId ? nodeDetails(graph, panelNodeId) : undefined;
     },
-    [view, structural, panelNodeId],
+    [view, structural, panelNodeId, showTypes],
   );
 
   /** From the details panel: show `nodeId`, expanding its collapsed group first. */
@@ -523,11 +544,40 @@ export default function App() {
     setCenterRequest((prev) => ({ id: nodeId, trigger: (prev?.trigger ?? 0) + 1 }));
   }
 
+  /** A symbol was clicked, on the canvas or in the rail: show its details. */
+  function selectNode(nodeId: string) {
+    setMapPanel(null);
+    setPanelNodeId(nodeId);
+    // Ids are `path::Qualified.Name`: show the file in the Explorer.
+    const file = nodeId.split("::")[0];
+    if (isProjectFile(file)) revealInExplorer(file);
+  }
+
+  function isProjectFile(path: string): boolean {
+    return tree.some((e) => e.path === path);
+  }
+
+  const openFileView = (path: string) => navigate({ kind: "file", path });
+
+  const mapActions = useMemo<MapActions>(
+    () => ({
+      toggleExpand: (nodeId) => dispatchNav({ type: "toggle", nodeId }),
+      toggleHooks: (nodeId) => filePath && dispatchDisclosure({ type: "toggleHooks", path: filePath, nodeId }),
+      toggleInternal: () => filePath && dispatchDisclosure({ type: "toggleInternal", path: filePath }),
+    }),
+    [filePath],
+  );
+
   const clearCenterRequest = useCallback(() => setCenterRequest(null), []);
 
   function focusCycle(cycle: string[]) {
     setFocusedCycle((prev) => ({ ids: cycle, trigger: (prev?.trigger ?? 0) + 1 }));
   }
+
+  const shownFile = flow.file;
+  const barrelShown = shownFile?.model.barrel ?? false;
+  const hiddenTypeRefs = shownFile?.model.hiddenTypeRefs ?? 0;
+  const selectedNodeId = panelDetails ? panelNodeId : null;
 
   return (
     <div className="app">
@@ -554,7 +604,7 @@ export default function App() {
         highlightPath={mapPanel?.path ?? (current.kind === "folder" || current.kind === "file" ? current.path : null)}
         reveal={reveal}
         onOpenFolderView={(path) => navigate({ kind: "folder", path })}
-        onOpenFile={(path) => navigate({ kind: "file", path })}
+        onOpenFile={openFileView}
         onOpenInEditor={(path) => void openInEditor(path, 1).catch((e) => setError(String(e)))}
         theme={theme}
         onToggleTheme={toggleTheme}
@@ -628,20 +678,35 @@ export default function App() {
           >
             <span className="codicon codicon-type-hierarchy" /> Full graph
           </button>
+          <button
+            type="button"
+            className={["toolbar-button", showTypes && "active"].filter(Boolean).join(" ")}
+            aria-pressed={showTypes}
+            disabled={!shownFile}
+            onClick={() => dispatchDisclosure({ type: "toggleTypes" })}
+            title={shownFile ? "Show or hide type references" : "Type references are shown in file views"}
+          >
+            <span className="codicon codicon-symbol-interface" /> Types
+            {hiddenTypeRefs > 0 && <span className="toolbar-hint">{hiddenTypeRefs} hidden</span>}
+          </button>
           <span className="toolbar-spacer" />
           <select
             className="toolbar-select"
             aria-label="Export"
             value=""
-            disabled={flow.nodes.length === 0 || exporting}
+            disabled={(flow.nodes.length === 0 && !barrelShown) || exporting}
             onChange={(e) => void exportGraph(e.target.value as ExportFormat)}
             title="Save the graph on the canvas"
           >
             <option value="" disabled>
               {exporting ? "Exporting…" : "Export…"}
             </option>
-            <option value="svg">Image (SVG)</option>
-            <option value="png">Image (PNG)</option>
+            <option value="svg" disabled={barrelShown}>
+              Image (SVG)
+            </option>
+            <option value="png" disabled={barrelShown}>
+              Image (PNG)
+            </option>
             <option value="json">Graph data (JSON)</option>
           </select>
         </header>
@@ -736,35 +801,54 @@ export default function App() {
               </div>
             )}
           </div>
-          {flow.nodes.length > 0 ? (
-            <MapActionsContext.Provider value={{ toggleExpand: (nodeId) => dispatchNav({ type: "toggle", nodeId }) }}>
-            <GraphCanvas
-              theme={theme}
-              exporterRef={exporterRef}
-              nodes={flow.nodes}
-              edges={flow.edges}
-              focusedCycle={focusedCycle}
-              onClearFocus={() => setFocusedCycle(null)}
-              onStubClick={handleStubClick}
-              onToggleGroup={toggleGroup}
-              selectedNodeId={panelDetails ? panelNodeId : null}
-              onSelectNode={(id) => {
-                setMapPanel(null);
-                setPanelNodeId(id);
-                // Ids are `path::Qualified.Name`: show the file in the Explorer.
-                const file = id.split("::")[0];
-                if (tree.some((e) => e.path === file)) revealInExplorer(file);
-              }}
-              onSelectMap={selectMapNode}
-              onOpenMap={openMapNode}
-              onOpenFile={(path) => navigate({ kind: "file", path })}
-              centerRequest={centerRequest}
-              onCentered={clearCenterRequest}
-            />
-            </MapActionsContext.Provider>
-          ) : (
-            <div className="empty-state">{project ? "Nothing to show yet." : "Open a project folder to begin."}</div>
-          )}
+          <div className="view-pane" ref={viewPaneRef}>
+            <div className="view-canvas">
+              {shownFile && barrelShown ? (
+                <BarrelView view={shownFile.view} isProjectFile={isProjectFile} onOpenFile={openFileView} />
+              ) : flow.nodes.length > 0 ? (
+                <MapActionsContext.Provider value={mapActions}>
+                  <GraphCanvas
+                    theme={theme}
+                    exporterRef={exporterRef}
+                    viewId={shownFile && `file:${shownFile.view.filePath}`}
+                    nodes={flow.nodes}
+                    edges={flow.edges}
+                    focusedCycle={focusedCycle}
+                    onClearFocus={() => setFocusedCycle(null)}
+                    onStubClick={handleStubClick}
+                    onToggleGroup={toggleGroup}
+                    selectedNodeId={selectedNodeId}
+                    onSelectNode={selectNode}
+                    onSelectMap={selectMapNode}
+                    onOpenMap={openMapNode}
+                    onOpenFile={openFileView}
+                    centerRequest={centerRequest}
+                    onCentered={clearCenterRequest}
+                  />
+                </MapActionsContext.Provider>
+              ) : (
+                <div className="empty-state">{project ? "Nothing to show yet." : "Open a project folder to begin."}</div>
+              )}
+            </div>
+            {shownFile && (
+              <StaticDeclarationsRail
+                // A drawer left open belongs to the file it was opened for.
+                key={shownFile.view.filePath}
+                filePath={shownFile.view.filePath}
+                sections={shownFile.model.rail}
+                mode={railMode(paneWidth, disclosure.railOpen)}
+                showAll={showAll}
+                onShowAll={(compartment) =>
+                  dispatchDisclosure({ type: "showAllRows", path: shownFile.view.filePath, compartment })
+                }
+                onToggle={() => dispatchDisclosure({ type: "toggleRail" })}
+                selectedNodeId={selectedNodeId}
+                onSelectNode={selectNode}
+                isProjectFile={isProjectFile}
+                onOpenFile={openFileView}
+              />
+            )}
+          </div>
         </div>
       </main>
       {mapPanel && (

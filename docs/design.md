@@ -23,9 +23,12 @@ code-graph/
 └── src/                            # React + TypeScript UI
     ├── types/graph.ts              # mirrors the IR
     ├── layout/elkLayout.ts         # ELK layered, direction RIGHT, compound groups
+    ├── layout/fileView.ts          # file view: compartments, promotion, Static declarations rail
+    ├── layout/fileViewLayout.ts    # file view: stacked compartments, side columns, edge routes
+    ├── layout/disclosure.ts        # what is folded in file views, for the session
     ├── details/                    # details panel: callers/callees, signature
     ├── sidebar/entryGroups.ts      # entry points filtered + grouped language → kind
-    ├── components/{Sidebar,FlowNode,GraphCanvas,DetailsPanel}.tsx
+    ├── components/{Sidebar,FlowNode,GraphCanvas,StaticDeclarationsRail,DetailsPanel}.tsx
     └── App.tsx
 ```
 
@@ -168,7 +171,7 @@ TypeScript notes (revised by ADR 0003/0004/0005/0008): Express registrations **c
 | `get_full_graph() -> GraphData` | Full graph (UI collapses by file above ~1,500 nodes) |
 | `get_overview(expanded) -> MapView` | Overview entry files + one hop; `expanded` = node ids (`dir:…`, `file:…`) opened by the user. Nodes `{ id, kind: file\|folder\|more, label, path, role, fileCount, expandable, expanded, parentId?, outside }`, edges `{ id, source, target, names, mode: static\|lazy\|mixed, isTypeOnly }` merged by `(source, target, isTypeOnly)` (ADR 0005/0008) |
 | `get_folder_view(path) -> MapView` | One folder: direct files (incl. `types` and `barrel`), imports among them, one hop outside grouped by folder |
-| `get_file_view(path) -> FileView` | `{ filePath, role?, nodes, outgoing, incoming, edges }`: definitions (incl. nested `effect`, declarations, re-exports, `hasOutgoingTraversableEdge`), neighbours in other files (plus one-hop `typeRef` neighbours when `"Types"` is on), and all 6 edge kinds |
+| `get_file_view(path) -> FileView` | `{ filePath, role?, nodes, outgoing, incoming, edges, isBarrel, reExports, wiringValues }`: definitions (incl. nested `effect`, declarations, `hasOutgoingTraversableEdge`), re-exports as `ExportEntry[]`, whether the file is nothing but those (`isBarrel`, true for a root `index.ts` whose role is `entry`), ids of its **wiring values**, neighbours in other files (plus one-hop `typeRef` neighbours when `"Types"` is on), and all 6 edge kinds |
 | `get_hover_signatures(nodeIds) -> { revision, signatures }` | Cached on-demand `textDocument/hover` enrichment for unannotated callable/`value` symbols lacking TSDoc `summary` (strictly `→ ReturnType`; `{}` silently in fallback modes; invalidated on `reanalyze` / trust change; ADR 0006) |
 | `get_project_tree() -> TreeEntry[]` | Explorer: `{ path, isDir, isSource, role?, reached }` for every listed file and folder (ambient `.d.ts` stays `reached: false` factually and renders tagged `ambient`) |
 | `get_file_details(path)` / `get_folder_details(path)` | Role, `exports: ExportEntry[]`, split `valueImportCount`/`typeImportCount`/`valueImporterCount`/`typeImporterCount`, optional `literalImporterCount` (barrels); folder `fileCount`, roles, and `unreachedCount` (excl. ambient `.d.ts` and tests) (ADR 0008) |

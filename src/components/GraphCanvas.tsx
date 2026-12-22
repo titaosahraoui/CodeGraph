@@ -14,7 +14,8 @@ import { shortestUniqueSuffixes } from "../details/pathSuffix";
 import { renderImage, type ExportContents, type ImageFormat } from "../export/exportGraph";
 import type { GroupedNode } from "../layout/grouping";
 import type { Theme } from "../theme/theme";
-import { BackEdge, SemanticEdge } from "./BackEdge";
+import { BackEdge, GutterEdge, NestEdge, SemanticEdge } from "./BackEdge";
+import { CompartmentNode, ContainerNode, HeadingNode } from "./FileViewNodes";
 import { FlowNode } from "./FlowNode";
 import { GroupNode } from "./GroupNode";
 import { ImportEdge } from "./ImportEdge";
@@ -32,8 +33,11 @@ const nodeTypes = {
   file: FileNode,
   folder: FolderNode,
   more: MoreNode,
+  compartment: CompartmentNode,
+  container: ContainerNode,
+  heading: HeadingNode,
 };
-const edgeTypes = { default: SemanticEdge, back: BackEdge, import: ImportEdge };
+const edgeTypes = { default: SemanticEdge, back: BackEdge, gutter: GutterEdge, nest: NestEdge, import: ImportEdge };
 
 const MARKER_COLORS = [
   { key: "call", color: "var(--edge-call)" },
@@ -146,6 +150,8 @@ interface Props {
   theme: Theme;
   /** Set while the canvas is mounted. */
   exporterRef: RefObject<CanvasExporter | null>;
+  /** Names what is shown when its nodes can change in place, so the viewport stays where it is. */
+  viewId?: string;
   nodes: GroupedNode[];
   edges: Edge[];
   focusedCycle: CycleFocus | null;
@@ -226,6 +232,7 @@ function ExportBridge({ exporterRef }: { exporterRef: RefObject<CanvasExporter |
 export function GraphCanvas({
   theme,
   exporterRef,
+  viewId,
   nodes,
   edges,
   focusedCycle,
@@ -280,14 +287,16 @@ export function GraphCanvas({
 
   return (
     <ReactFlow
-      // Remount per workflow so fitView applies to each new graph.
-      key={nodes.map((n) => n.id).join("|")}
+      // Remount per workflow or file so fitView applies to each new graph.
+      key={viewId ?? nodes.map((n) => n.id).join("|")}
       nodes={displayNodes}
       edges={edges}
       nodeTypes={nodeTypes}
       edgeTypes={edgeTypes}
       forceColorMode={theme}
       fitView
+      // A file with next to nothing to draw is not blown up to fill the canvas.
+      fitViewOptions={viewId ? { maxZoom: 1 } : undefined}
       nodesConnectable={false}
       minZoom={0.05}
       // Double-click toggles groups; it does not zoom.
@@ -295,7 +304,7 @@ export function GraphCanvas({
       onPaneClick={onClearFocus}
       onNodeClick={(_event, node) => {
         if (node.type === "stub") onStubClick();
-        else if (node.type === "code") onSelectNode(node.id);
+        else if (node.type === "code" || node.type === "container") onSelectNode(node.id);
         else if (node.type === "file" || node.type === "folder") onSelectMap((node.data as { map: MapNode }).map);
       }}
       onNodeDoubleClick={(_event, node) => {

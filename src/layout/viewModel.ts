@@ -18,8 +18,12 @@ export interface CodeFlowNodeData extends Record<string, unknown> {
   pathSuffixes?: ReadonlyMap<string, string>;
   /** Hide file path in Band 2 when the enclosing group already names the file. */
   inFileGroup?: boolean;
-  /** Unqualified member label when nested inside a visual parent container. */
-  unqualified?: boolean;
+  /** Shown instead of the node's own display label. */
+  label?: string;
+  /** Connectable on both sides, for layouts where an edge can leave leftwards or loop back. */
+  sideHandles?: boolean;
+  /** The edge that brought a declaration out of the side rail. */
+  promotedBy?: string;
   /** Render as a 10px container frame (e.g., object-literal value or nested component/hook). */
   isContainer?: boolean;
 }

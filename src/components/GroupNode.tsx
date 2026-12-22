@@ -9,6 +9,7 @@ export function GroupNode({ data }: NodeProps<GroupFlowNode>) {
   const { toggleExpand } = useMapActions();
   const side = typeof data.side === "string" ? data.side : undefined;
   const role = typeof data.role === "string" ? (data.role as Role) : undefined;
+  const note = typeof data.note === "string" ? data.note : undefined;
   const title =
     data.collapsible || side === undefined
       ? `${data.label}: double-click to collapse`
@@ -43,6 +44,7 @@ export function GroupNode({ data }: NodeProps<GroupFlowNode>) {
           </button>
         )}
       </div>
+      {note && <p className="group-note">{note}</p>}
     </div>
   );
 }

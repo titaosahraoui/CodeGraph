@@ -4,7 +4,7 @@ import type { Edge, Node } from "@xyflow/react";
 import ELK, { type ElkNode } from "elkjs/lib/elk.bundled.js";
 import type { CallFlowData } from "./viewModel";
 
-const elk = new ELK();
+export const elk = new ELK();
 
 /** Node size used for layout; FlowNode / StubNode render at these exact sizes. */
 export const NODE_WIDTH = 224;
@@ -20,7 +20,7 @@ export const FILE_HEIGHT = 72;
 /** Room above a group's members for its header. */
 export const GROUP_HEADER = 32;
 
-const NODE_DIMENSIONS: Record<string, { width: number; height: number }> = {
+export const NODE_DIMENSIONS: Record<string, { width: number; height: number }> = {
   code: { width: NODE_WIDTH, height: NODE_HEIGHT },
   stub: { width: STUB_WIDTH, height: STUB_HEIGHT },
   summary: { width: SUMMARY_WIDTH, height: SUMMARY_HEIGHT },
@@ -55,7 +55,7 @@ export async function layoutLeftToRight<N extends Node>(nodes: N[], edges: Edge[
     if (siblings) siblings.push(n);
     else childrenOf.set(n.parentId, [n]);
   }
-  // A role (or file-view side) puts a top-level node in a fixed left-to-right column: ELK partitions.
+  // A role puts a top-level node in a fixed left-to-right column: ELK partitions.
   const columnOf = (n: N): number | undefined => {
     const column = (n.data as { column?: unknown } | undefined)?.column;
     return n.parentId === undefined && typeof column === "number" ? column : undefined;

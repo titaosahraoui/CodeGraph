@@ -30,7 +30,7 @@ It reads your source without running it, and the analysis happens on your machin
 - **Get your bearings in an unfamiliar project.** The overview starts at the entry files and shows what they depend on. Expand only the files and folders you want.
 - **Follow a workflow.** Pick a `main`, a route, a command or any function and see its calls numbered in order, with loops, conditions and awaited calls marked.
 - **Find recursion.** Cycles are listed and highlighted on the graph.
-- **See who uses a file.** The file view puts its callers on the left and what it calls on the right.
+- **See who uses a file.** The file view puts its callers on the left and what it calls on the right. TypeScript files are split into compartments (public API, internal, module init, types, config), with unconnected declarations in the Static declarations rail and a **Types** toggle for type references.
 - **Check the source.** Select a node for its signature, code, callers and calls, or open it in VS Code.
 - **Share what you found.** Export the graph as SVG, PNG or JSON.
 
