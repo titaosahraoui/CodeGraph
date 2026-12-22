@@ -37,7 +37,7 @@ It reads your source without running it, and the analysis happens on your machin
 <table>
   <tr>
     <td width="50%"><img src="docs/images/overview.png" alt="Overview of the CodeGraph repository with App.tsx and lib.rs expanded"><br><b>Overview.</b> Entry files and what they depend on.</td>
-    <td width="50%"><img src="docs/images/file-view.png" alt="File view of trust.rs showing its functions and the functions that call them"><br><b>File view.</b> One file, its callers and its internal calls.</td>
+    <td width="50%"><img src="docs/images/file-view.png" alt="File view of LegendPopover.tsx: its symbols in compartments, its caller on the left, what it calls on the right, and unconnected declarations in the Static declarations rail"><br><b>File view.</b> One file sorted into compartments, its callers and what it calls.</td>
   </tr>
   <tr>
     <td width="50%"><img src="docs/images/cycles.png" alt="Cycles tab with the recursive function retry highlighted and other nodes dimmed"><br><b>Cycles.</b> Select one to bring it forward.</td>
