@@ -52,6 +52,8 @@ pub(super) struct Definitions<'t> {
     pub imports: ImportInfo,
     /// Top-level `Router()` variable names mapped to their `CodeNode.id`.
     pub router_nodes: HashMap<String, String>,
+    /// See `FileAnalysis::wiring_values`.
+    pub wiring_values: Vec<String>,
     /// Syntactic `wire` / `typeRef` sites emitted during definition collection.
     pub extra_sites: Vec<PendingSite>,
 }
@@ -72,6 +74,7 @@ pub(super) fn collect<'t>(rel_path: &str, source: &str, root: Node<'t>) -> Defin
         default_exports: HashSet::new(),
         express_receivers: HashSet::new(),
         router_nodes: HashMap::new(),
+        wiring_values: Vec::new(),
         extra_sites: Vec::new(),
         next_route: is_next_route_file(rel_path),
         file_directive: prologue_directive(source, root),
@@ -86,6 +89,7 @@ pub(super) fn collect<'t>(rel_path: &str, source: &str, root: Node<'t>) -> Defin
         default_export: collector.default_export,
         imports: collector.imports,
         router_nodes: collector.router_nodes,
+        wiring_values: collector.wiring_values,
         extra_sites: collector.extra_sites,
     };
     apply_export_clauses(&mut defs, &named_exports, &default_exports);
@@ -283,6 +287,7 @@ struct Collector<'s, 't> {
     express_receivers: HashSet<String>,
     /// Top-level `Router()` identifiers mapped to their `CodeNode.id` for `router -> route/use` wiring.
     router_nodes: HashMap<String, String>,
+    wiring_values: Vec<String>,
     extra_sites: Vec<PendingSite>,
     next_route: bool,
     file_directive: Option<Directive>,
@@ -606,9 +611,9 @@ impl<'s, 't> Collector<'s, 't> {
                 }
             } else if emit_value && name_node.kind() == "identifier" {
                 let name = self.text(name_node);
-                if let Some(v) = raw_value
-                    && self.imports.is_express_factory(self.source, v)
-                {
+                let is_express =
+                    raw_value.is_some_and(|v| self.imports.is_express_factory(self.source, v));
+                if is_express {
                     self.express_receivers.insert(name.to_string());
                 }
                 let doc = docs::extract_doc(self.source, node);
@@ -631,14 +636,16 @@ impl<'s, 't> Collector<'s, 't> {
                     scope,
                     Body::None,
                 );
-                if scope.top_level()
-                    && let Some(v) = raw_value
-                    && self.imports.is_router_factory(self.source, v)
-                {
+                let is_router =
+                    raw_value.is_some_and(|v| self.imports.is_router_factory(self.source, v));
+                if scope.top_level() && is_router {
                     self.router_nodes.insert(name.to_string(), id.clone());
                 }
                 if let Some(v) = raw_value {
-                    self.push_hoc_wire(id.clone(), v);
+                    let wraps = self.push_hoc_wire(id.clone(), v);
+                    if archetype.is_none() && (is_express || is_router || wraps) {
+                        self.wiring_values.push(id.clone());
+                    }
                     self.type_ref_ctx(id.clone(), &scope.tparams, false)
                         .value_decl(decl_type, Some(v));
                     let unwrapped = unwrap_expr(v);

@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
+import { displayLabel } from "../details/displayLabel";
 import { jobProgress, type ActiveJob } from "../jobs/analysisJob";
 import { resolutionProgress, type ServerResolution } from "../jobs/serverResolution";
 import { serverRow } from "../servers/serverRows";
@@ -182,7 +183,7 @@ export function Sidebar({
     return (
       <li key={node.id}>
         <MiniSymbolRow
-          label={node.displayLabel || node.label}
+          label={displayLabel(node)}
           kind={node.kind}
           archetype={node.archetype}
           archetypeConfidence={node.archetypeConfidence}

@@ -56,6 +56,10 @@ _Avoid_: virtual call, trait edge
 "Symbol A passes or registers project symbol B to run, wrap, or supply context later without directly invoking it" (such as event handlers, nested effects, contexts, middleware, routers, HOCs, or lazy components).
 _Avoid_: reference edge, callback edge, uses edge
 
+**Wiring value**
+A constant that connects code instead of holding data: a server or router instance (`express()`, `Router()`) or a wrapped symbol (`withAuth(Card)`). A file view puts it with the code, not among schemas, contexts and config, whether or not a wire edge touches it.
+_Avoid_: config, constant
+
 **Type reference**
 "Declaration A depends on project type, interface, or enum B at compile time" (in signatures, contracts, or heritage clauses, excluding body casts and libraries).
 _Avoid_: type edge, type usage

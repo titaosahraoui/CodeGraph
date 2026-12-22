@@ -1,12 +1,8 @@
-// Structural views → React Flow elements: files and folders by role column,
-// and the file view as left (used by) / centre (this file) / right (calls) groups.
+// Structural views → React Flow elements: files and folders by role column.
 
 import type { Edge, Node } from "@xyflow/react";
-import { formatScopedPath, shortestUniqueSuffixes } from "../details/pathSuffix";
-import { mergeParallelEdges, type CodeFlowNodeData } from "../layout/viewModel";
 import { IMPORT_EDGE_TOKENS } from "../theme/tokens";
-import type { CodeNode, GraphData } from "../types/graph";
-import type { FileView, ImportMode, MapEdge, MapNode, MapView, Role } from "../types/structure";
+import type { ImportMode, MapEdge, MapNode, MapView, Role } from "../types/structure";
 
 export interface MapNodeData extends Record<string, unknown> {
   map: MapNode;
@@ -28,6 +24,10 @@ export interface MapGroupData extends Record<string, unknown> {
   column?: number;
   /** An expanded folder of the overview: double-click collapses it. */
   collapsible?: boolean;
+  /** File view: height of the title, above which the layout puts nothing. */
+  headerHeight?: number;
+  /** File view: shown in a group with nothing on the canvas. */
+  note?: string;
 }
 export type MapGroupNode = Node<MapGroupData, "group">;
 
@@ -111,89 +111,4 @@ export function structuralElements(view: MapView): {
     };
   });
   return { nodes: [...groups, ...nodes], edges };
-}
-
-type FileViewNode = Node<CodeFlowNodeData, "code">;
-
-/** The file view: the focused file's definitions in the centre group, files that use it left, files it calls right. */
-export function fileViewElements(view: FileView): {
-  nodes: (FileViewNode | MapGroupNode)[];
-  edges: Edge[];
-} {
-  const own = new Set(view.nodes.map((n) => n.id));
-  const right = view.outgoing.filter((n) => !own.has(n.id));
-  const rightIds = new Set(right.map((n) => n.id));
-  const left = view.incoming.filter((n) => !own.has(n.id) && !rightIds.has(n.id));
-  const allPaths = [
-    view.filePath,
-    ...view.nodes.map((n) => n.filePath),
-    ...left.map((n) => n.filePath),
-    ...right.map((n) => n.filePath),
-  ];
-  const suffixes = shortestUniqueSuffixes(allPaths);
-
-  const groups: MapGroupNode[] = [];
-  const code: FileViewNode[] = [];
-  const addSide = (members: CodeNode[], side: "left" | "centre" | "right") => {
-    const byFile = new Map<string, CodeNode[]>();
-    for (const n of members) byFile.set(n.filePath, [...(byFile.get(n.filePath) ?? []), n]);
-    for (const [filePath, nodes] of byFile) {
-      const id = `${side}:${filePath}`;
-      const shortPath = formatScopedPath(filePath, suffixes);
-      groups.push({
-        id,
-        type: "group",
-        position: { x: 0, y: 0 },
-        data: {
-          groupId: id,
-          label: side === "centre" ? `${shortPath} (this file)` : shortPath,
-          memberCount: nodes.length,
-          path: filePath,
-          ...(side === "centre" && view.role && { role: view.role }),
-          side,
-          column: side === "left" ? 0 : side === "centre" ? 1 : 2,
-        },
-      });
-      for (const node of nodes) {
-        code.push({
-          id: node.id,
-          type: "code",
-          position: { x: 0, y: 0 },
-          parentId: id,
-          data: { node, pathSuffixes: suffixes, inFileGroup: true },
-        });
-      }
-    }
-  };
-  addSide(left, "left");
-  // The focused file's group exists even when it defines nothing the graph knows.
-  if (view.nodes.length === 0) {
-    const shortPath = formatScopedPath(view.filePath, suffixes);
-    groups.push({
-      id: `centre:${view.filePath}`,
-      type: "group",
-      position: { x: 0, y: 0 },
-      data: {
-        groupId: `centre:${view.filePath}`,
-        label: `${shortPath} (this file)`,
-        memberCount: 0,
-        path: view.filePath,
-        ...(view.role && { role: view.role }),
-        side: "centre",
-        column: 1,
-      },
-    });
-  }
-  addSide(view.nodes, "centre");
-  addSide(right, "right");
-
-  const graph: GraphData = {
-    nodes: [...view.nodes, ...left, ...right],
-    edges: view.edges,
-    cycles: [],
-  };
-  return {
-    nodes: [...groups, ...code],
-    edges: mergeParallelEdges(graph.edges, { mode: "file" }),
-  };
 }

@@ -309,6 +309,93 @@ fn file_view_has_internal_flow_and_neighbours_both_ways() {
 }
 
 #[test]
+fn file_view_lists_reexports_but_not_local_export_clauses() {
+    let (_d, a) = temp_project(&[
+        ("src/foo.ts", "export function foo() {}\nexport interface Shape { id: string }\n"),
+        (
+            "src/mixed.ts",
+            "import { foo } from './foo';\n\
+             export { foo };\n\
+             export type { Shape } from './foo';\n\
+             function localFn() {}\n\
+             export { localFn };\n",
+        ),
+        ("src/lib/index.ts", "export * from '../foo';\nexport { foo as bar } from '../foo';\n"),
+        ("src/main.ts", "import { bar } from './lib';\nbar();\n"),
+    ]);
+    let rows = |path: &str| -> Vec<(String, Option<String>, bool)> {
+        a.file_view(path)
+            .re_exports
+            .into_iter()
+            .map(|e| (e.label, e.from_path, e.is_type_only))
+            .collect()
+    };
+    let foo = || Some("src/foo.ts".to_string());
+    // Import-then-export is a re-export; `export { localFn }` stays a local symbol.
+    assert_eq!(
+        rows("src/mixed.ts"),
+        vec![("foo".into(), foo(), false), ("Shape".into(), foo(), true)]
+    );
+    let local = a.file_view("src/mixed.ts");
+    let local = local.nodes.iter().find(|n| n.label == "localFn").unwrap();
+    assert_eq!(local.is_exported, Some(true));
+
+    let barrel = a.file_view("src/lib/index.ts");
+    assert_eq!(barrel.role, Some(Role::Barrel));
+    assert!(barrel.nodes.is_empty() && barrel.edges.is_empty());
+    assert_eq!(
+        rows("src/lib/index.ts"),
+        vec![("*".into(), foo(), false), ("bar".into(), foo(), false)]
+    );
+}
+
+#[test]
+fn file_view_tells_barrels_by_their_contents_not_their_role() {
+    let (_d, a) = temp_project(&[
+        ("src/foo.ts", "export function foo() {}\n"),
+        ("src/setup.ts", "globalThis.ready = true;\n"),
+        // The project's entry, and nothing but re-exports.
+        ("src/index.ts", "export * from './foo';\nexport * from './effects';\n"),
+        // Running `./setup` is more than passing symbols on.
+        ("src/effects.ts", "import './setup';\nexport * from './foo';\n"),
+    ]);
+    let root = a.file_view("src/index.ts");
+    assert_eq!(root.role, Some(Role::Entry));
+    assert!(root.is_barrel);
+    let effects = a.file_view("src/effects.ts");
+    assert!(!effects.is_barrel);
+    assert_eq!(effects.re_exports.len(), 1);
+    assert!(!a.file_view("src/foo.ts").is_barrel);
+}
+
+#[test]
+fn file_view_tells_wiring_values_from_plain_constants() {
+    let (_d, a) = temp_project(&[
+        ("src/Card.tsx", "export function Card() { return null; }\n"),
+        (
+            "src/server.tsx",
+            "import express, { Router } from 'express';\n\
+             import { Card } from './Card';\n\
+             const LIMIT = 5;\n\
+             export const CONFIG = { port: 3000 };\n\
+             const app = express();\n\
+             export const usersRouter = Router();\n\
+             export const Protected = withAuth(Card);\n\
+             app.use(express.json());\n",
+        ),
+    ]);
+    assert_eq!(
+        a.file_view("src/server.tsx").wiring_values,
+        vec![
+            "src/server.tsx::app",
+            "src/server.tsx::usersRouter",
+            "src/server.tsx::Protected",
+        ]
+    );
+    assert!(a.file_view("src/Card.tsx").wiring_values.is_empty());
+}
+
+#[test]
 fn project_tree_lists_files_with_roles_and_unreached_flags() {
     let (_d, a) = fixture();
     let tree = a.project_tree();

@@ -194,6 +194,11 @@ pub struct FileAnalysis {
     /// direct re-exports (empty for Rust/Python).
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub export_specs: Vec<ExportSpec>,
+    /// TS/JS: ids of the plain `value` symbols that hold a server or router
+    /// instance (`express()`, `Router()`) or a wrapped symbol
+    /// (`withAuth(Card)`), rather than data (ADR 0004).
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub wiring_values: Vec<String>,
 }
 
 /// Call site `site_idx` (into `call_sites`) makes its target an entry point.

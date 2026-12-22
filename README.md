@@ -30,14 +30,14 @@ It reads your source without running it, and the analysis happens on your machin
 - **Get your bearings in an unfamiliar project.** The overview starts at the entry files and shows what they depend on. Expand only the files and folders you want.
 - **Follow a workflow.** Pick a `main`, a route, a command or any function and see its calls numbered in order, with loops, conditions and awaited calls marked.
 - **Find recursion.** Cycles are listed and highlighted on the graph.
-- **See who uses a file.** The file view puts its callers on the left and what it calls on the right.
+- **See who uses a file.** The file view puts its callers on the left and what it calls on the right. TypeScript files are split into compartments (public API, internal, module init, types, config), with unconnected declarations in the Static declarations rail and a **Types** toggle for type references.
 - **Check the source.** Select a node for its signature, code, callers and calls, or open it in VS Code.
 - **Share what you found.** Export the graph as SVG, PNG or JSON.
 
 <table>
   <tr>
     <td width="50%"><img src="docs/images/overview.png" alt="Overview of the CodeGraph repository with App.tsx and lib.rs expanded"><br><b>Overview.</b> Entry files and what they depend on.</td>
-    <td width="50%"><img src="docs/images/file-view.png" alt="File view of trust.rs showing its functions and the functions that call them"><br><b>File view.</b> One file, its callers and its internal calls.</td>
+    <td width="50%"><img src="docs/images/file-view.png" alt="File view of LegendPopover.tsx: its symbols in compartments, its caller on the left, what it calls on the right, and unconnected declarations in the Static declarations rail"><br><b>File view.</b> One file sorted into compartments, its callers and what it calls.</td>
   </tr>
   <tr>
     <td width="50%"><img src="docs/images/cycles.png" alt="Cycles tab with the recursive function retry highlighted and other nodes dimmed"><br><b>Cycles.</b> Select one to bring it forward.</td>

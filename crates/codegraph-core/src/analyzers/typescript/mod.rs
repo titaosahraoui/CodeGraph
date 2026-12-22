@@ -50,6 +50,7 @@ impl LanguageAnalyzer for TypeScriptAnalyzer {
                 FileShape::Normal
             },
             export_specs: Vec::new(),
+            wiring_values: Vec::new(),
         };
         let Some(tree) = parser.parse(source, None) else {
             return analysis;
@@ -77,6 +78,7 @@ impl LanguageAnalyzer for TypeScriptAnalyzer {
         analysis.call_sites = call_sites;
         analysis.entry_targets = entry_targets;
         analysis.default_export = found.default_export;
+        analysis.wiring_values = found.wiring_values;
         analysis.imports = imports::collect(source, root);
         analysis.module_imports = imports::module_imports(source, root);
         analysis.file_shape = imports::file_shape(rel_path, source, root);

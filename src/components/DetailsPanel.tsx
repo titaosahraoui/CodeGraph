@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
+import { displayLabel } from "../details/displayLabel";
 import type { NeighbourCall, NodeDetails } from "../details/nodeDetails";
 import { formatScopedPath, shortestUniqueSuffixes } from "../details/pathSuffix";
 import { signatureOf } from "../details/signature";
@@ -61,7 +62,7 @@ export function DetailsPanel({
     openInEditor(node.filePath, startLine).catch((e) => setEditorFailure({ nodeId, value: String(e) }));
   }
 
-  const label = node.displayLabel || node.label;
+  const label = displayLabel(node);
   const suffixMap = useMemo(
     () =>
       shortestUniqueSuffixes([
@@ -169,7 +170,7 @@ function CallList({
           {calls.map(({ node, orders }) => (
             <li key={node.id}>
               <MiniSymbolRow
-                label={node.displayLabel || node.label}
+                label={displayLabel(node)}
                 kind={node.kind}
                 archetype={node.archetype}
                 archetypeConfidence={node.archetypeConfidence}

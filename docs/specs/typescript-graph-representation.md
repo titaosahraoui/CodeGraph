@@ -166,7 +166,7 @@ Baseline contract in [design.md §5](../design.md#5-ipc-q8-q18). TypeScript-spec
 | `search_nodes(query, limit?)` | Uses `isTraceableRoot`, matches `displayLabel` and `ownerLabel.label` |
 | `get_workflow(rootId, maxDepth?)` | Grouping-independent; follows `wire` to `isTraceableRoot` targets (no `typeRef`/`context`/`schema`); uniform 1-hop; `hasOutgoingTraversableEdge` |
 | `get_overview(expanded)` / `get_folder_view(path)` | `MapEdge` uses `mode` + `isTypeOnly`, merged by `(source, target, isTypeOnly)`; `reachability_roots` vs `overview_roots` |
-| `get_file_view(path)` | Returns 6-compartment symbols (incl. `effect`, declarations, re-exports), `hasOutgoingTraversableEdge`, all 6 edge kinds + `detail` |
+| `get_file_view(path)` | Returns 6-compartment symbols (incl. `effect`, declarations), `isBarrel` (nothing but re-exports, whatever the `Role`), `reExports: ExportEntry[]`, `wiringValues` (ids of **wiring values**), `hasOutgoingTraversableEdge`, all 6 edge kinds + `detail` |
 | `get_file_details(path)` / `get_folder_details(path)` | `ExportEntry[]`, split value/type import & importer counts, `literalImporterCount`, `FolderDetails.unreachedCount` |
 
 ---

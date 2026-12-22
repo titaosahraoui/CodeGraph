@@ -1,7 +1,6 @@
 import { describe, expect, it } from "vitest";
-import type { CallEdge, CodeNode } from "../types/graph";
-import type { FileView, MapNode, MapView } from "../types/structure";
-import { fileViewElements, importTooltip, structuralElements } from "./mapElements";
+import type { MapNode, MapView } from "../types/structure";
+import { importTooltip, structuralElements } from "./mapElements";
 
 const mapNode = (over: Partial<MapNode> & Pick<MapNode, "id" | "kind" | "role">): MapNode => ({
   label: over.id,
@@ -98,81 +97,5 @@ describe("structuralElements", () => {
     expect(importTooltip({ names: [], mode: "lazy", isTypeOnly: false })).toBe("(dynamic module) (lazy)");
     expect(importTooltip({ names: [], mode: "mixed", isTypeOnly: false })).toBe("(side effect + dynamic) (mixed)");
     expect(importTooltip({ names: ["Props"], mode: "mixed", isTypeOnly: true })).toBe("Props (type, mixed)");
-  });
-});
-
-describe("fileViewElements", () => {
-  const fn = (id: string, filePath: string): CodeNode => ({
-    id,
-    label: id.split("::")[1],
-    kind: "function",
-    language: "typescript",
-    filePath,
-    lineRange: [1, 2],
-    isEntryPoint: false,
-  });
-  const call = (source: string, target: string): CallEdge => ({
-    id: `${source}->${target}#1`,
-    source,
-    target,
-    order: 1,
-    edgeKind: "call",
-    contexts: [],
-    isAwaited: false,
-    resolution: "heuristic",
-    isBackEdge: false,
-  });
-  const view: FileView = {
-    filePath: "ctl.ts",
-    nodes: [fn("ctl.ts::list", "ctl.ts"), fn("ctl.ts::helper", "ctl.ts")],
-    outgoing: [fn("svc.ts::getAdmins", "svc.ts")],
-    incoming: [fn("router.ts::wire", "router.ts")],
-    edges: [
-      call("ctl.ts::list", "ctl.ts::helper"),
-      call("ctl.ts::list", "svc.ts::getAdmins"),
-      call("router.ts::wire", "ctl.ts::list"),
-    ],
-  };
-
-  it("groups used-by files on the left, the focused file in the centre and called files on the right", () => {
-    const { nodes } = fileViewElements(view);
-    const group = (id: string) => nodes.find((n) => n.id === id)!;
-    expect(group("left:router.ts").data).toMatchObject({ side: "left", column: 0, memberCount: 1 });
-    expect(group("centre:ctl.ts").data).toMatchObject({ side: "centre", column: 1, memberCount: 2 });
-    expect(group("right:svc.ts").data).toMatchObject({ side: "right", column: 2, path: "svc.ts" });
-    expect(nodes.find((n) => n.id === "svc.ts::getAdmins")).toMatchObject({ parentId: "right:svc.ts" });
-  });
-
-  it("draws every call, internal and crossing, keyed by edgeKind and without step numbers", () => {
-    const { edges } = fileViewElements(view);
-    expect(edges.map((e) => e.id).sort()).toEqual([
-      "ctl.ts::list->ctl.ts::helper#call",
-      "ctl.ts::list->svc.ts::getAdmins#call",
-      "router.ts::wire->ctl.ts::list#call",
-    ]);
-    expect(edges.every((e) => e.label === "")).toBe(true);
-  });
-
-  it("uses shortest unique trailing path suffixes on file-view group headers", () => {
-    const collided: FileView = {
-      filePath: "src/a/index.ts",
-      nodes: [fn("src/a/index.ts::list", "src/a/index.ts")],
-      outgoing: [fn("src/b/index.ts::get", "src/b/index.ts")],
-      incoming: [],
-      edges: [],
-    };
-    const { nodes } = fileViewElements(collided);
-    expect(nodes.find((n) => n.id === "centre:src/a/index.ts")?.data).toMatchObject({
-      label: "a/index.ts (this file)",
-    });
-    expect(nodes.find((n) => n.id === "right:src/b/index.ts")?.data).toMatchObject({
-      label: "b/index.ts",
-    });
-  });
-
-  it("keeps a function both used by and called on the right only once", () => {
-    const both = fn("b.ts::f", "b.ts");
-    const { nodes } = fileViewElements({ ...view, incoming: [both], outgoing: [both] });
-    expect(nodes.filter((n) => n.id === "b.ts::f")).toHaveLength(1);
   });
 });

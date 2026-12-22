@@ -483,6 +483,19 @@ body,
   min-height: 0;
 }
 
+/* The canvas and, in a file view, the Static declarations rail beside it. */
+.view-pane {
+  position: relative;
+  display: flex;
+  height: 100%;
+}
+
+.view-canvas {
+  position: relative;
+  flex: 1;
+  min-width: 0;
+}
+
 .empty-state {
   display: grid;
   place-items: center;
@@ -580,6 +593,102 @@ body,
 .flow-node.kind-container .node-band-2,
 .flow-node.kind-container .node-band-3 {
   padding: 1px 10px 0;
+}
+
+/* A frame around nested symbols: its size comes from ELK, its header's from layout/elkLayout.ts. */
+.flow-node.container-frame {
+  width: 100%;
+  height: 100%;
+  gap: 0;
+  background: color-mix(in srgb, var(--node-accent) 5%, var(--panel));
+}
+
+.container-header {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  flex-shrink: 0;
+  overflow: hidden;
+}
+
+.hooks-strip {
+  flex-shrink: 0;
+  border-top: 1px solid var(--border);
+  font-size: 11px;
+}
+
+.hooks-toggle {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  width: 100%;
+  padding: 0 10px;
+  border: 0;
+  background: transparent;
+  color: var(--text);
+  font: inherit;
+  text-align: left;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.hooks-toggle:hover {
+  background: var(--hover);
+}
+
+.hooks-toggle .codicon {
+  font-size: 12px;
+}
+
+.hooks-counts {
+  min-width: 0;
+  margin-left: auto;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--muted);
+}
+
+.hook-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 0 10px 0 26px;
+  white-space: nowrap;
+}
+
+.hook-label {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.hook-name,
+.container-returns-label {
+  flex-shrink: 0;
+  color: var(--muted);
+}
+
+.container-returns {
+  flex-shrink: 0;
+  padding: 3px 10px 0;
+  overflow: hidden;
+  border-top: 1px solid var(--border);
+  font-size: 11px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* The start of edges to nested symbols, on the frame's left margin: no dot, as most frames have none. */
+.react-flow__handle.inner-handle {
+  left: 16px;
+  opacity: 0;
+}
+
+/* Brought onto the canvas by an edge: a ring, explained by the tooltip. */
+.flow-node.promoted {
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--node-accent) 40%, transparent);
 }
 
 .flow-node.is-ambient {
@@ -1041,6 +1150,11 @@ body,
 .toolbar-button.active {
   border-color: var(--accent);
   color: var(--text-strong);
+}
+
+.toolbar-hint {
+  color: var(--muted);
+  font-size: 11px;
 }
 
 .history-buttons .toolbar-button {
@@ -1560,6 +1674,185 @@ body,
 .group-node.group-centre {
   border: 2px solid var(--accent);
   background: color-mix(in srgb, var(--accent) 7%, transparent);
+}
+
+.group-note {
+  margin: 0;
+  padding: 0 10px;
+  color: var(--muted);
+  font-size: 12px;
+  text-align: left;
+}
+
+/* File view: compartments of the centre group, and the headings of the columns beside it. */
+.compartment {
+  width: 100%;
+  height: 100%;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: color-mix(in srgb, var(--bg) 70%, transparent);
+}
+
+.compartment-header {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 0 10px;
+}
+
+.compartment-title,
+.rail-section-title {
+  margin: 0;
+  color: var(--text);
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.03em;
+  text-transform: uppercase;
+  white-space: nowrap;
+}
+
+.compartment-count {
+  color: var(--muted);
+  font-size: 11px;
+  font-weight: 400;
+  font-variant-numeric: tabular-nums;
+}
+
+.compartment-toggle,
+.rail-more {
+  padding: 1px 6px;
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  background: transparent;
+  color: var(--link);
+  font: inherit;
+  font-size: 11px;
+  cursor: pointer;
+}
+
+.compartment-toggle {
+  margin-left: auto;
+}
+
+.compartment-toggle:hover,
+.rail-more:hover {
+  background: var(--hover);
+}
+
+.column-heading {
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: 600;
+}
+
+/* Static declarations rail (ADR 0007). */
+.declarations-rail {
+  display: flex;
+  flex-direction: column;
+  width: 272px;
+  flex-shrink: 0;
+  border-left: 1px solid var(--border);
+  background: var(--panel);
+}
+
+.rail-drawer {
+  position: absolute;
+  z-index: 20;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  width: min(272px, 85%);
+  box-shadow: -8px 0 24px rgba(0, 0, 0, 0.3);
+}
+
+.rail-header {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: 35px;
+  flex-shrink: 0;
+  padding: 0 8px 0 12px;
+}
+
+.rail-header h2 {
+  margin: 0;
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.rail-header .icon-button {
+  margin-left: auto;
+}
+
+.rail-body {
+  flex: 1;
+  min-height: 0;
+  padding: 0 8px 12px;
+  overflow-y: auto;
+}
+
+.rail-section-title {
+  padding: 8px 4px 4px;
+}
+
+.rail-more {
+  margin: 4px 0 0 4px;
+}
+
+.rail-chip {
+  position: absolute;
+  z-index: 15;
+  top: 50%;
+  right: 0;
+  padding: 10px 4px;
+  border: 1px solid var(--border);
+  border-right: 0;
+  border-radius: 6px 0 0 6px;
+  background: var(--panel);
+  color: var(--text);
+  font: inherit;
+  font-size: 11px;
+  writing-mode: vertical-rl;
+  transform: translateY(-50%);
+  cursor: pointer;
+}
+
+.rail-chip:hover {
+  background: var(--hover);
+}
+
+/* On the drawer's edge while it is open. */
+.rail-drawer + .rail-chip {
+  z-index: 20;
+  right: min(272px, 85%);
+}
+
+/* A pure barrel's file view. */
+.barrel-view {
+  height: 100%;
+  padding: 16px 20px;
+  overflow-y: auto;
+}
+
+.barrel-header {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 16px;
+  color: var(--text-strong);
+  font-weight: 600;
+}
+
+.barrel-note {
+  margin: 4px 0 12px;
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.barrel-rows {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
+  gap: 4px 12px;
 }
 
 /* Breadcrumbs and history */
