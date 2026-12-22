@@ -30,8 +30,9 @@ export default defineConfig(() => ({
         }
       : undefined,
     watch: {
-      // 3. tell Vite to ignore watching `src-tauri`
-      ignored: ["**/src-tauri/**"],
+      // 3. tell Vite to ignore watching `src-tauri` and the workspace's build
+      //    output (tens of thousands of files, which stall the dev server)
+      ignored: ["**/src-tauri/**", "**/target/**"],
     },
   },
 }));

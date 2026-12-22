@@ -1,0 +1,57 @@
+name: Bug report
+description: Something is broken, or the graph is wrong
+labels: [bug, needs-triage]
+body:
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened?
+      description: Include what you expected instead. Screenshots help.
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      placeholder: |
+        1. Open a folder containing…
+        2. Select…
+        3. See…
+    validations:
+      required: true
+  - type: textarea
+    id: sample
+    attributes:
+      label: Code sample
+      description: If the graph is wrong, paste the smallest code that shows it. Please don't share private code.
+  - type: dropdown
+    id: language
+    attributes:
+      label: Project language
+      multiple: true
+      options:
+        - Rust
+        - TypeScript or JavaScript
+        - Python
+        - Not related to a language
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: Version
+      description: The commit you built, from `git rev-parse --short HEAD`.
+    validations:
+      required: true
+  - type: input
+    id: os
+    attributes:
+      label: Operating system
+      placeholder: Windows 11
+    validations:
+      required: true
+  - type: textarea
+    id: extra
+    attributes:
+      label: Anything else?
+      description: Error messages, which language servers are installed, or whether the project is trusted.
