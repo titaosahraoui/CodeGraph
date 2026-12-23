@@ -30,14 +30,15 @@ export interface ServerResolution {
 
 export type ResolutionState = ServerResolution | null;
 
-export function fallbackMessage({ fallback, answered }: LanguageStatus): string {
+export function fallbackMessage({ fallback, answered, total }: LanguageStatus): string {
   if (!fallback) return "";
   if (fallback.reason === "untrusted") {
     return "This project is untrusted. Static analysis is available. " + fallback.message;
   }
-  return fallback.message + (answered
-    ? " Server answers are retained. Remaining calls use name matching."
-    : " Calls use name matching.");
+  if (fallback.reason === "crashed" || fallback.reason === "timedOut") {
+    return `${fallback.message} (${answered}/${total} calls answered). Verified answers are retained. Remaining calls use name matching.`;
+  }
+  return `${fallback.message}. Calls use name matching.`;
 }
 
 export type ResolutionAction =

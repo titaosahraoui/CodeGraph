@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from "react";
 import { qualifiedLabel } from "../details/displayLabel";
 import { jobProgress, type ActiveJob } from "../jobs/analysisJob";
 import { fallbackMessage, resolutionProgress, type ServerResolution } from "../jobs/serverResolution";
+import { enrich } from "../jobs/hover";
 import { serverRow } from "../servers/serverRows";
 import type { CycleRow } from "../sidebar/cycleRows";
 import {
@@ -158,7 +159,7 @@ export function Sidebar({
   }, [project, query, searchNodes, resolution?.metadata]);
 
   function nodeButton(original: CodeNode) {
-    const node = resolution?.metadata.get(original.id) ?? original;
+    const node = enrich(original, resolution?.metadata);
     const chips = [
       node.isDefaultExport && "default",
       node.isAsync && "async",

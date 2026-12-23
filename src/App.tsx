@@ -233,13 +233,15 @@ export default function App() {
     if (edgeCount !== null && heuristicEdgeCount !== null) {
       setProject((p) => p && { ...p, edgeCount, heuristicEdgeCount });
     }
-    void refreshView({ keepFocus: true });
+    if (current.kind === "file" || current.kind === "workflow" || current.kind === "full") {
+      void refreshView({ keepFocus: true });
+    }
     // Runs once per batch; the handlers read the latest state then.
   }, [resolutionRevision]);
 
   useEffect(() => {
     if (importRevision && (current.kind === "overview" || current.kind === "folder")) {
-      void loadStructural(current);
+      void loadStructural(current, true);
     }
   }, [importRevision]);
 
@@ -426,7 +428,7 @@ export default function App() {
   }
 
   /** Shows the overview, a folder view or a file view in place of whatever is on the canvas. */
-  async function loadStructural(target: View) {
+  async function loadStructural(target: View, refreshingMap = false) {
     const request = ++latestRequest.current;
     setError(null);
     try {
@@ -450,7 +452,7 @@ export default function App() {
         else setCenterRequest(null);
       }
       // Expanding a node keeps the details of the node open.
-      if (target.kind !== "overview") setMapPanel(null);
+      if (!refreshingMap && target.kind !== "overview") setMapPanel(null);
       if (next.kind === "file") {
         dispatchDisclosure({ type: "openFile", path: next.view.filePath, ...fileFolds(next.view) });
       }

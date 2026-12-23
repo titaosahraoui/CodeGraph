@@ -45,7 +45,7 @@ describe("resolutionReducer", () => {
       expect(state?.heuristicEdgeCount).toBe(partial ? 2 : 4);
       const message = fallbackMessage(state!.fallbacks[0]);
       expect(message).toContain("Server unavailable");
-      if (partial) expect(message).toContain("retained");
+      if (partial) expect(message).toContain("2/9 calls answered");
       if (reason === "untrusted") expect(message).toContain("untrusted");
     },
   );
