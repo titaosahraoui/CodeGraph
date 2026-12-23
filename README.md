@@ -3,7 +3,7 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/titaosahraoui/CodeGraph/actions/workflows/ci.yml"><img src="https://github.com/titaosahraoui/CodeGraph/actions/workflows/ci.yml/badge.svg?branch=main" alt="CI status"></a>
+  <a href="https://github.com/titaosahraoui/Maintrail/actions/workflows/ci.yml"><img src="https://github.com/titaosahraoui/Maintrail/actions/workflows/ci.yml/badge.svg?branch=main" alt="CI status"></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-34d399" alt="MIT license"></a>
   <img src="https://img.shields.io/badge/platform-Windows-58a6ff" alt="Platform: Windows">
   <img src="https://img.shields.io/badge/status-early%20development-f59e0b" alt="Status: early development">
@@ -64,8 +64,8 @@ Tauri's [Windows setup guide](https://v2.tauri.app/start/prerequisites/) covers 
 ### Build and install the app
 
 ```powershell
-git clone https://github.com/titaosahraoui/CodeGraph.git maintrail
-cd maintrail
+git clone https://github.com/titaosahraoui/Maintrail.git
+cd Maintrail
 pnpm install
 pnpm tauri build
 ```
@@ -183,7 +183,7 @@ The engine is written in Rust and does all the analysis. [Tauri](https://tauri.a
 - Calls into libraries are left out, so you see only your own project.
 - Maintrail is designed for projects of up to about 5,000 source files. Files over 2 MB are skipped.
 
-Planned work is in the [open issues](https://github.com/titaosahraoui/CodeGraph/issues).
+Planned work is in the [open issues](https://github.com/titaosahraoui/Maintrail/issues).
 
 ## Contributing
 

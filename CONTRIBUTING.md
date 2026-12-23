@@ -8,21 +8,21 @@ By taking part you agree to follow the [Code of Conduct](CODE_OF_CONDUCT.md).
 
 | You want to… | Do this |
 | --- | --- |
-| Report a bug | Open a [bug report](https://github.com/titaosahraoui/CodeGraph/issues/new?template=bug_report.yml). A small code sample that produces the wrong graph is the most useful thing you can attach. |
-| Suggest a feature | Open a [feature request](https://github.com/titaosahraoui/CodeGraph/issues/new?template=feature_request.yml) and describe the problem before the solution. |
+| Report a bug | Open a [bug report](https://github.com/titaosahraoui/Maintrail/issues/new?template=bug_report.yml). A small code sample that produces the wrong graph is the most useful thing you can attach. |
+| Suggest a feature | Open a [feature request](https://github.com/titaosahraoui/Maintrail/issues/new?template=feature_request.yml) and describe the problem before the solution. |
 | Fix something small | Open a pull request directly. |
 | Build something larger | Comment on the issue, or open one, and agree on the approach first. This saves you from writing code that can't be merged. |
 | Report a security problem | Don't open a public issue. Follow [SECURITY.md](SECURITY.md). |
 
-Issues labelled [`good first issue`](https://github.com/titaosahraoui/CodeGraph/labels/good%20first%20issue) and [`help wanted`](https://github.com/titaosahraoui/CodeGraph/labels/help%20wanted) are good places to start.
+Issues labelled [`good first issue`](https://github.com/titaosahraoui/Maintrail/labels/good%20first%20issue) and [`help wanted`](https://github.com/titaosahraoui/Maintrail/labels/help%20wanted) are good places to start.
 
 ## Set up
 
 Install the [prerequisites](README.md#prerequisites), fork the repository, then:
 
 ```powershell
-git clone https://github.com/<your-username>/CodeGraph.git maintrail
-cd maintrail
+git clone https://github.com/<your-username>/Maintrail.git
+cd Maintrail
 pnpm install
 pnpm tauri dev
 ```
