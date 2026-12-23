@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { LanguageStatus, ProjectSummary } from "../types/graph";
 import type { JobEvent, Phase } from "./analysisJob";
-import { resolutionProgress, resolutionReducer, type ResolutionAction, type ResolutionState } from "./serverResolution";
+import { fallbackMessage, resolutionProgress, resolutionReducer, type ResolutionAction, type ResolutionState } from "./serverResolution";
 
 const project: ProjectSummary = {
   rootPath: "/p",
@@ -35,6 +35,37 @@ function apply(actions: ResolutionAction[], from: ResolutionState = null): Resol
 }
 
 describe("resolutionReducer", () => {
+  it.each(["missing", "failed", "timedOut", "crashed", "untrusted"] as const)(
+    "keeps the open graph and explains %s fallback", (reason) => {
+      const partial = reason === "timedOut" || reason === "crashed";
+      const status: LanguageStatus = { ...missing, language: "typescript", answered: partial ? 2 : 0,
+        fallback: { reason, message: "Server unavailable" } };
+      const state = apply([snapshot(1), edges(1, partial ? 2 : 4),
+        ev({ type: "resolverStatus", jobId: 1, revision: 3, languages: [status] })]);
+      expect(state?.heuristicEdgeCount).toBe(partial ? 2 : 4);
+      const message = fallbackMessage(state!.fallbacks[0]);
+      expect(message).toContain("Server unavailable");
+      if (partial) expect(message).toContain("retained");
+      if (reason === "untrusted") expect(message).toContain("untrusted");
+    },
+  );
+  it("ignores late hover answers across revisions and jobs", () => {
+    const state = apply([snapshot(2), edges(2, 1)]);
+    const hover = { type: "hover" as const, jobId: 2, revision: 2, signatures: { f: "→ number" } };
+    expect(apply([{ ...hover, revision: 1 }, { ...hover, jobId: 1 }], state)).toBe(state);
+    expect(apply([hover], state)?.signatures).toEqual(hover.signatures);
+  });
+  it("keeps a partial metadata pass through fallback and rejects older snapshots", () => {
+    const node = { id: "a::f", label: "f", kind: "function", language: "typescript", filePath: "a",
+      lineRange: [1, 2], isEntryPoint: false, archetypeConfidence: "lsp" } as const;
+    const importEdge = { source: "a", target: "b", names: ["T"], mode: "static" as const, isTypeOnly: true };
+    const state = apply([snapshot(2), ev({ type: "metadataUpgraded", jobId: 2, revision: 2,
+      nodes: [{ ...node, lineRange: [1, 2] }], importEdges: [importEdge] }),
+      ev({ type: "resolverStatus", jobId: 2, revision: 3, languages: [missing] })]);
+    expect(state?.metadata.get(node.id)).toEqual(node);
+    expect(state?.importRevision).toBe(2);
+    expect(apply([snapshot(1), metadata(2, 2)], state)).toBe(state);
+  });
   it("starts following a job at its snapshot, not before", () => {
     expect(apply([progress(2, "resolving", 0, 1)])).toBeNull();
     expect(apply([progress(2, "parsing", 1, 1), snapshot(2)])).toMatchObject({ jobId: 2, phase: null, finished: false });

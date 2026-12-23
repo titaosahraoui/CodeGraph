@@ -3,7 +3,7 @@
 // calls, and edges upgrade as their answers arrive (src-tauri/src/commands.rs,
 // `Job::resolve_with_servers`).
 
-import type { LanguageStatus } from "../types/graph";
+import type { CodeNode, LanguageStatus } from "../types/graph";
 import type { JobEvent } from "./analysisJob";
 
 export interface ServerResolution {
@@ -16,6 +16,10 @@ export interface ServerResolution {
   revision: number;
   /** Highest backend monotonic `revision` observed for this job (drops stale deltas). */
   serverRevision: number;
+  metadata: ReadonlyMap<string, CodeNode>;
+  signatures: Record<string, string>;
+  importRevision: number;
+  edgeRevision: number;
   /** The project's edge counts after the latest batch, if any. */
   edgeCount: number | null;
   heuristicEdgeCount: number | null;
@@ -26,14 +30,36 @@ export interface ServerResolution {
 
 export type ResolutionState = ServerResolution | null;
 
-export type ResolutionAction = { type: "event"; event: JobEvent } | { type: "reset" };
+export function fallbackMessage({ fallback, answered }: LanguageStatus): string {
+  if (!fallback) return "";
+  if (fallback.reason === "untrusted") {
+    return "This project is untrusted. Static analysis is available. " + fallback.message;
+  }
+  return fallback.message + (answered
+    ? " Server answers are retained. Remaining calls use name matching."
+    : " Calls use name matching.");
+}
+
+export type ResolutionAction =
+  | { type: "event"; event: JobEvent }
+  | { type: "reset" }
+  | { type: "hover"; jobId: number; revision: number; signatures: Record<string, string> };
 
 export function resolutionReducer(state: ResolutionState, action: ResolutionAction): ResolutionState {
   if (action.type === "reset") return null;
+  if (action.type === "hover") {
+    if (!state || action.jobId !== state.jobId || action.revision !== state.serverRevision) return state;
+    return { ...state, signatures: { ...state.signatures, ...action.signatures } };
+  }
   const event = action.event;
   // Only one job runs at a time and only a successful one sends a snapshot.
   if (event.type === "snapshot") {
+    if (state && event.revision <= state.serverRevision) return state;
     return {
+      metadata: new Map(),
+      signatures: {},
+      importRevision: 0,
+      edgeRevision: 0,
       jobId: event.jobId,
       phase: null,
       done: 0,
@@ -59,15 +85,22 @@ export function resolutionReducer(state: ResolutionState, action: ResolutionActi
         revision: state.revision + 1,
         serverRevision: event.revision,
         edgeCount: event.edgeCount,
+        edgeRevision: event.revision,
         heuristicEdgeCount: event.heuristicEdgeCount,
       };
-    case "metadataUpgraded":
+    case "metadataUpgraded": {
       if (event.revision <= state.serverRevision) return state;
+      const metadata = new Map(state.metadata);
+      for (const node of event.nodes) metadata.set(node.id, node);
       return {
         ...state,
+        metadata,
+        // Map edges aggregate imports across files. Recompute those maps in the engine.
+        importRevision: event.importEdges.length ? event.revision : state.importRevision,
         revision: state.revision + 1,
         serverRevision: event.revision,
       };
+    }
     case "resolverStatus":
       if (event.revision <= state.serverRevision) return state;
       return {
