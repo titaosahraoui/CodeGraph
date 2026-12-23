@@ -1,0 +1,94 @@
+name: Release
+
+# Pushing a version tag builds the Windows installer into a draft release.
+# Nothing is public until a maintainer tests the draft and publishes it.
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: read
+
+jobs:
+  version:
+    name: Tag matches the version
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v7
+      - run: node scripts/check-release-version.mjs "$GITHUB_REF_NAME"
+
+  tests:
+    name: Tests
+    needs: version
+    uses: ./.github/workflows/ci.yml
+
+  installer:
+    name: Windows installer
+    needs: tests
+    runs-on: windows-latest
+    timeout-minutes: 60
+    steps:
+      # No build caches here: what ships is compiled from the tagged source alone.
+      - uses: actions/checkout@v7
+      - uses: pnpm/action-setup@v6
+        with:
+          version: 11
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+      - run: rustup toolchain install stable --profile minimal && rustup default stable
+        shell: bash
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm tauri build -- --locked
+      # The website links to this name, so it stays the same in every version.
+      - name: Name the installer
+        shell: bash
+        run: |
+          mkdir release
+          cp target/release/bundle/nsis/Maintrail_*_x64-setup.exe release/Maintrail-setup.exe
+          cd release
+          sha256sum --text Maintrail-setup.exe | tee Maintrail-setup.exe.sha256
+      - uses: actions/upload-artifact@v7
+        with:
+          name: installer
+          path: release/
+          if-no-files-found: error
+
+  draft:
+    name: Draft release
+    needs: installer
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    # The only job that can write to the repository, and it runs no project code.
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v8
+        with:
+          name: installer
+          path: release
+      - name: Verify the checksum
+        working-directory: release
+        run: sha256sum --check Maintrail-setup.exe.sha256
+      - name: Create the draft
+        run: |
+          tag="$GITHUB_REF_NAME"
+          read -r checksum _ < release/Maintrail-setup.exe.sha256
+          sed "s/{{SHA256}}/$checksum/" .github/release-notes.md > notes.md
+
+          # A re-run replaces its own draft, never a published release.
+          draft=$(gh release view "$tag" --json isDraft --jq .isDraft 2>/dev/null || echo none)
+          if [ "$draft" = false ]; then
+            echo "::error::$tag is already published. Release a new version instead of replacing it."
+            exit 1
+          elif [ "$draft" = true ]; then
+            gh release delete "$tag" --yes
+          fi
+          gh release create "$tag" release/* --verify-tag --draft \
+            --title "Maintrail ${tag#v}" --notes-file notes.md --generate-notes

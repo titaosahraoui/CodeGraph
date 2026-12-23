@@ -83,6 +83,25 @@ Pull requests run the same three commands in CI, and all of them must pass.
 - **Opening a project must not run its code.** Anything that can execute project code, such as build scripts, procedural macros or compiler plugins, stays off until the user trusts the project.
 - **Say when a link is a guess.** An edge that a language server hasn't confirmed must stay marked as heuristic.
 
+## Release a new version
+
+For maintainers. The version is written in `package.json`, `src-tauri/tauri.conf.json`, `src-tauri/Cargo.toml` and each `crates/*/Cargo.toml`.
+
+1. In a pull request, set the new version in all of those files, run `cargo check` to update `Cargo.lock`, and merge it.
+2. From an up-to-date `main`, check the version, then tag it and push the tag:
+
+   ```powershell
+   node scripts/check-release-version.mjs v0.2.0
+   git tag v0.2.0
+   git push origin v0.2.0
+   ```
+
+3. The [Release workflow](.github/workflows/release.yml) runs the tests, builds the installer and creates a draft on the [Releases page](https://github.com/titaosahraoui/Maintrail/releases).
+4. Download the installer from the draft, install it and open a project.
+5. Edit the notes if needed, leave **Set as a pre-release** off, and publish. The website's download button always points to the latest full release, so it skips pre-releases.
+
+If the draft doesn't work, delete it and its tag, fix the problem on `main`, and tag again. Once a version is published, don't replace it: release a new one.
+
 ## Review
 
 A maintainer reviews each pull request and may ask for changes. Push follow-up commits to the same branch. If your pull request goes quiet, a polite comment is welcome.
