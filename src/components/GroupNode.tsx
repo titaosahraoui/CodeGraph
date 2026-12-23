@@ -1,42 +1,39 @@
-import type { NodeProps } from "@xyflow/react";
+import type { Node, NodeProps } from "@xyflow/react";
+import { directiveLabel } from "../details/displayLabel";
+import { groupDoubleClick, type GroupData } from "../layout/grouping";
+import type { MapGroupData } from "../map/mapElements";
 import { useMapActions } from "../map/MapActions";
-import { roleColorVar, roleName } from "../map/roleColors";
-import type { GroupFlowNode } from "../layout/grouping";
-import type { Role } from "../types/structure";
+import { RoleDot } from "./RoleDot";
 
-/** An expanded file, folder, or class group: a box around its members. Double-click collapses it. */
-export function GroupNode({ data }: NodeProps<GroupFlowNode>) {
+/** Says what double-clicking a group does, on its header or elsewhere in its box. */
+function hint(name: string, data: Record<string, unknown>, onHeader: boolean): string {
+  const action = groupDoubleClick(data, onHeader);
+  if (!action) return name;
+  return `${name}: double-click to ${action === "toggle" ? "collapse" : "open its file view"}`;
+}
+
+/** An expanded file, folder, or container group: a box around its members. */
+export function GroupNode({ data }: NodeProps<Node<GroupData, "group"> | Node<MapGroupData, "group">>) {
   const { toggleExpand } = useMapActions();
-  const side = typeof data.side === "string" ? data.side : undefined;
-  const role = typeof data.role === "string" ? (data.role as Role) : undefined;
-  const fileCount = typeof data.fileCount === "number" ? data.fileCount : undefined;
-  const note = typeof data.note === "string" ? data.note : undefined;
-  const title =
-    data.collapsible || side === undefined
-      ? `${data.label}: double-click to collapse`
-      : side === "centre"
-        ? data.label
-        : `${data.label}: double-click to open its file view`;
+  const { groupId, label, path, memberCount, role, directive, side, fileCount, note, memberIds, collapsible, dimmed } =
+    data as Partial<GroupData & MapGroupData> & Pick<GroupData, "groupId" | "label" | "memberCount">;
+  // A workflow's file group shows a short path.
+  const name = (memberIds && path) || label;
+  const className = ["group-node", side && `group-${side}`, dimmed && "cycle-dimmed"].filter(Boolean).join(" ");
   return (
-    <div className={["group-node", side && `group-${side}`].filter(Boolean).join(" ")} title={title}>
-      <div className="group-node-header">
-        {role && (
-          <span
-            className="role-dot"
-            style={{ background: roleColorVar(role) }}
-            title={roleName(role)}
-            aria-label={roleName(role)}
-          />
-        )}
-        <span className="group-node-label">{data.label}</span>
+    <div className={className} title={hint(name, data, false)}>
+      <div className="group-node-header" title={hint(name, data, true)}>
+        {role && <RoleDot role={role} />}
+        <span className="group-node-label">{label}</span>
+        {directive && <span className="node-chip">{directiveLabel(directive)}</span>}
         {fileCount === undefined ? (
-          <span className="count-badge">{data.memberCount}</span>
+          <span className="count-badge">{memberCount}</span>
         ) : (
           <span className="group-node-count">
             · {fileCount} {fileCount === 1 ? "file" : "files"}
           </span>
         )}
-        {data.collapsible === true && (
+        {(collapsible || memberIds) && (
           <button
             type="button"
             className="map-chevron nodrag group-collapse"
@@ -44,8 +41,9 @@ export function GroupNode({ data }: NodeProps<GroupFlowNode>) {
             aria-label="Collapse"
             onClick={(e) => {
               e.stopPropagation();
-              toggleExpand(data.groupId);
+              toggleExpand(groupId);
             }}
+            onDoubleClick={(e) => e.stopPropagation()}
           >
             ▾
           </button>

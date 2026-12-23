@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { CallEdge, CodeNode, GraphData } from "../types/graph";
-import { nodeDetails } from "./nodeDetails";
+import { nodeDetails, panelNodeIn } from "./nodeDetails";
 
 function codeNode(id: string, line = 1): CodeNode {
   return {
@@ -66,7 +66,43 @@ describe("nodeDetails", () => {
     expect(details.node.id).toBe("src/main.rs::greet");
   });
 
+  it("lists a neighbour once per edge kind, with its call sites and what they are for", () => {
+    const [MAIN, GREET] = ["src/main.rs::main", "src/main.rs::greet"];
+    const wired: GraphData = {
+      ...graph,
+      edges: [
+        edge(MAIN, GREET, 2),
+        { ...edge(MAIN, GREET, 1), edgeKind: "wire", detail: "onClick" },
+        { ...edge(MAIN, GREET, 4), edgeKind: "wire", detail: "onBlur" },
+        { ...edge(MAIN, GREET, 5), edgeKind: "wire", detail: "onClick" },
+      ],
+    };
+    const rows = [
+      { edgeKind: "wire", orders: [1, 4, 5], details: ["onBlur", "onClick"] },
+      { edgeKind: "call", orders: [2], details: [] },
+    ];
+    expect(nodeDetails(wired, MAIN)!.outgoing).toMatchObject(rows);
+    expect(nodeDetails(wired, GREET)!.incoming).toHaveLength(2);
+  });
+
   it("is undefined for a node that is not in the graph", () => {
     expect(nodeDetails(graph, "src/main.rs::nope")).toBeUndefined();
+  });
+});
+
+describe("panelNodeIn", () => {
+  const view = { nodes: [codeNode("src/main.rs::main"), codeNode("src/main.rs::greet")] };
+
+  it("keeps the symbol in the panel when it lives in the file opened", () => {
+    expect(panelNodeIn(view, "src/main.rs::greet", null)).toBe("src/main.rs::greet");
+  });
+
+  it("lets go of a symbol of another file", () => {
+    expect(panelNodeIn(view, "src/lib.rs::test_greet", null)).toBeNull();
+    expect(panelNodeIn(view, null, null)).toBeNull();
+  });
+
+  it("prefers the symbol the file was opened for", () => {
+    expect(panelNodeIn(view, "src/main.rs::greet", "src/main.rs::main")).toBe("src/main.rs::main");
   });
 });

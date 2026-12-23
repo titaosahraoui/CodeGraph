@@ -901,6 +901,7 @@ impl Analysis {
                 TreeEntry {
                     role: is_source.then(|| s.role(&path)),
                     reached: is_source && reached.contains(path.as_str()),
+                    directive: s.analyses.get(path.as_str()).and_then(|f| f.directive),
                     is_dir,
                     is_source,
                     path,

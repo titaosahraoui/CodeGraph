@@ -14,7 +14,7 @@ import { DetailsPanel } from "../../../src/components/DetailsPanel";
 import { EdgeMarkerDefs } from "../../../src/components/EdgeMarkerDefs";
 import { FlowNode } from "../../../src/components/FlowNode";
 import { LegendPopover } from "../../../src/components/LegendPopover";
-import { displayLabel } from "../../../src/details/displayLabel";
+import { qualifiedLabel } from "../../../src/details/displayLabel";
 import { nodeDetails } from "../../../src/details/nodeDetails";
 import type { DemoData } from "./workflows";
 import type { WorkflowNode } from "../../../src/layout/viewModel";
@@ -100,7 +100,7 @@ export default function Demo({ workflows, snippets }: DemoData) {
           </button>
           <span className="demo-crumb" aria-live="polite">
             rust_project <span aria-hidden="true">›</span> {root?.filePath} <span aria-hidden="true">›</span>{" "}
-            <strong>trace: {root && displayLabel(root)}</strong>
+            <strong>trace: {root && qualifiedLabel(root)}</strong>
           </span>
         </div>
         <div className="demo-canvas">

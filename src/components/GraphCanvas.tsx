@@ -4,15 +4,15 @@ import {
   MiniMap,
   Panel,
   ReactFlow,
-  useNodesInitialized,
+  useInternalNode,
   useReactFlow,
   useReactFlowStoreApi,
   type Edge,
 } from "@xyflow/react";
 import { useEffect, useMemo, type RefObject } from "react";
-import { shortestUniqueSuffixes } from "../details/pathSuffix";
 import { renderImage, type ExportContents, type ImageFormat } from "../export/exportGraph";
-import type { GroupedNode } from "../layout/grouping";
+import { dimOutsideCycle } from "../layout/cycleFocus";
+import { groupDoubleClick, type GroupedNode } from "../layout/grouping";
 import type { Theme } from "../theme/theme";
 import { BackEdge, GutterEdge, NestEdge, SemanticEdge } from "./BackEdge";
 import { CompartmentNode, ContainerNode, HeadingNode } from "./FileViewNodes";
@@ -43,6 +43,8 @@ const edgeTypes = { default: SemanticEdge, back: BackEdge, gutter: GutterEdge, n
 /** A node to centre the viewport on; `trigger` increments per request. */
 export interface CenterRequest {
   id: string;
+  /** The `viewId` of the canvas to centre it on, which may not be laid out yet. */
+  viewId?: string;
   trigger: number;
 }
 
@@ -75,7 +77,7 @@ interface Props {
   onSelectMap: (node: MapNode) => void;
   /** A file or folder node was double-clicked: open its view. */
   onOpenMap: (node: MapNode) => void;
-  /** A neighbouring file's group was double-clicked in the file view. */
+  /** The header of a workflow's file group was double-clicked, or a neighbouring file's group in the file view. */
   onOpenFile: (path: string) => void;
   centerRequest: CenterRequest | null;
   /** The centre request was carried out, so it does not replay on the next remount. */
@@ -84,37 +86,38 @@ interface Props {
   legendVariant?: LegendVariant;
 }
 
-function CycleViewportFocus({ focusedCycle }: { focusedCycle: CycleFocus | null }) {
+/** Fits the viewport to the cycle in focus: `focusIds` are the nodes that show it. */
+function CycleViewportFocus({ focusedCycle, focusIds }: { focusedCycle: CycleFocus | null; focusIds: string[] }) {
   const { fitView, viewportInitialized } = useReactFlow();
   useEffect(() => {
-    if (!focusedCycle || !viewportInitialized) return;
+    if (!focusedCycle || focusIds.length === 0 || !viewportInitialized) return;
     void fitView({
-      nodes: focusedCycle.ids.map((id) => ({ id })),
+      nodes: focusIds.map((id) => ({ id })),
       padding: 0.35,
       duration: 250,
     });
+    // Once per click on a cycle, not whenever the nodes that show it are drawn again.
   }, [focusedCycle, viewportInitialized, fitView]);
   return null;
 }
 
 /**
- * Centres the viewport on a node at the current zoom once nodes are measured.
+ * Centres the viewport on a node at the current zoom once it is measured.
  * A node not on the canvas yet (its group is being expanded) keeps the request
  * pending until a re-laid-out canvas shows it.
  */
-function NodeCenter({ request, onCentered }: { request: CenterRequest | null; onCentered: () => void }) {
-  const { getInternalNode, getZoom, setCenter, viewportInitialized } = useReactFlow();
-  const nodesInitialized = useNodesInitialized();
+function NodeCenter({ request, viewId, onCentered }: Pick<Props, "viewId" | "onCentered"> & { request: CenterRequest | null }) {
+  const { getZoom, setCenter, viewportInitialized } = useReactFlow();
+  // Not `useNodesInitialized`: it stays false, as the nodes passed in do not carry their measured sizes.
+  const node = useInternalNode(request?.id ?? "");
+  const { width, height } = node?.measured ?? {};
   useEffect(() => {
-    if (!request || !viewportInitialized || !nodesInitialized) return;
-    const node = getInternalNode(request.id);
-    if (!node) return;
+    if (!request || request.viewId !== viewId || !viewportInitialized) return;
+    if (!node || width === undefined || height === undefined) return;
     const { x, y } = node.internals.positionAbsolute;
-    const width = node.measured.width ?? 0;
-    const height = node.measured.height ?? 0;
     void setCenter(x + width / 2, y + height / 2, { zoom: Math.max(getZoom(), 0.8), duration: 250 });
     onCentered();
-  }, [request, viewportInitialized, nodesInitialized, getInternalNode, getZoom, setCenter, onCentered]);
+  }, [request, viewId, viewportInitialized, node, width, height, getZoom, setCenter, onCentered]);
   return null;
 }
 
@@ -164,42 +167,18 @@ export function GraphCanvas({
       : "behavioural";
   }, [legendVariant, nodes]);
 
-  const workflowPathSuffixes = useMemo(() => {
-    const codePaths: string[] = [];
-    for (const n of nodes) {
-      if (n.type === "code" && !n.data.pathSuffixes) {
-        codePaths.push(n.data.node.filePath);
-      }
-    }
-    return codePaths.length > 0 ? shortestUniqueSuffixes(codePaths) : undefined;
-  }, [nodes]);
-
-  const displayNodes = useMemo(() => {
-    const focused = focusedCycle ? new Set(focusedCycle.ids) : null;
-    const applyFocus = focused !== null && nodes.some((n) => focused.has(n.id));
-    return nodes.map((n): GroupedNode => {
-      let next: GroupedNode = n.id === selectedNodeId ? { ...n, selected: true } : n;
-      if (next.type === "code" && !next.data.pathSuffixes && workflowPathSuffixes) {
-        next = { ...next, data: { ...next.data, pathSuffixes: workflowPathSuffixes } };
-      }
-      if (!applyFocus || !focused) return next;
-      if (next.type === "stub") {
-        return { ...next, data: { ...next.data, dimmed: true } };
-      }
-      if (next.type !== "code") return next;
-      return {
-        ...next,
-        data: { ...next.data, focused: focused.has(next.id), dimmed: !focused.has(next.id) },
-      };
-    });
-  }, [nodes, focusedCycle, selectedNodeId, workflowPathSuffixes]);
+  const shown = useMemo(() => dimOutsideCycle(nodes, edges, focusedCycle?.ids ?? []), [nodes, edges, focusedCycle]);
+  const displayNodes = useMemo(
+    () => shown.nodes.map((n): GroupedNode => (n.id === selectedNodeId ? { ...n, selected: true } : n)),
+    [shown, selectedNodeId],
+  );
 
   return (
     <ReactFlow
       // Remount per workflow or file so fitView applies to each new graph.
       key={viewId ?? nodes.map((n) => n.id).join("|")}
       nodes={displayNodes}
-      edges={edges}
+      edges={shown.edges}
       nodeTypes={nodeTypes}
       edgeTypes={edgeTypes}
       forceColorMode={theme}
@@ -216,18 +195,19 @@ export function GraphCanvas({
         else if (node.type === "code" || node.type === "container") onSelectNode(node.id);
         else if (node.type === "file" || node.type === "folder") onSelectMap((node.data as { map: MapNode }).map);
       }}
-      onNodeDoubleClick={(_event, node) => {
+      onNodeDoubleClick={(event, node) => {
         if (node.type === "file" || node.type === "folder") onOpenMap((node.data as { map: MapNode }).map);
         else if (node.type === "group") {
-          const { side, path } = node.data as { side?: string; path?: string };
-          if (side && path && side !== "centre") onOpenFile(path);
-          else if (!side) onToggleGroup(node.id);
+          const onHeader = event.target instanceof Element && event.target.closest(".group-node-header") !== null;
+          const action = groupDoubleClick(node.data, onHeader);
+          if (action === "toggle") onToggleGroup(node.id);
+          else if (action) onOpenFile(action.openFile);
         } else if (node.type === "summary") onToggleGroup(node.id);
       }}
     >
       <EdgeMarkerDefs />
-      <CycleViewportFocus focusedCycle={focusedCycle} />
-      <NodeCenter request={centerRequest} onCentered={onCentered} />
+      <CycleViewportFocus focusedCycle={focusedCycle} focusIds={shown.focusIds} />
+      <NodeCenter request={centerRequest} viewId={viewId} onCentered={onCentered} />
       <ExportBridge exporterRef={exporterRef} />
       <Background />
       <Controls showInteractive={false} />

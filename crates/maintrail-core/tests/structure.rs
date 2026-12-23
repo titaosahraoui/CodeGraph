@@ -1429,6 +1429,10 @@ fn cards_carry_the_file_directive_and_a_summary_line() {
     let ui = a.folder_view("src/ui");
     assert_eq!(map_node(&ui, "file:src/ui/Card.tsx").directive, Some(Directive::Client));
     assert_eq!(map_node(&ui, "file:src/ui/Row.tsx").directive, None);
+    let tree = a.project_tree();
+    let in_tree = |p: &str| tree.iter().find(|e| e.path == p).unwrap().directive;
+    assert_eq!(in_tree("src/ui/Card.tsx"), Some(Directive::Client));
+    assert_eq!(in_tree("src/ui/Row.tsx"), None);
     let summary = |view: &MapView, id: &str| map_node(view, id).summary.clone().unwrap_or_default();
     // Type-only imports are no dependency to count while "Types" is off.
     assert_eq!(summary(&ui, "file:src/ui/Card.tsx"), "2 exports · 1 dep");

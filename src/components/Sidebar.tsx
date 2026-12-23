@@ -1,11 +1,12 @@
 import { useEffect, useMemo, useState } from "react";
-import { displayLabel } from "../details/displayLabel";
+import { qualifiedLabel } from "../details/displayLabel";
 import { jobProgress, type ActiveJob } from "../jobs/analysisJob";
 import { resolutionProgress, type ServerResolution } from "../jobs/serverResolution";
 import { serverRow } from "../servers/serverRows";
+import type { CycleRow } from "../sidebar/cycleRows";
 import {
   DEFAULT_ENTRY_FILTER,
-  filterFunctionHits,
+  filterSymbolHits,
   groupEntryPoints,
   hiddenTestCount,
   type EntryFilter,
@@ -49,12 +50,12 @@ interface Props {
   recentProjects: string[];
   onOpenRecent: (rootPath: string) => void;
   selectedId: string | null;
-  cycles: string[][];
+  cycles: CycleRow[];
   focusedCycleIds: string[] | null;
   onOpenFolder: () => void;
   onSelect: (node: CodeNode) => void;
   onSelectCycle: (cycle: string[]) => void;
-  /** Every function and method matching the query, to use as a root. */
+  /** Every symbol matching the query that a workflow can start from. */
   searchNodes: (query: string) => Promise<CodeNode[]>;
   /** Every language server and whether it is installed. */
   servers: ServerInfo[];
@@ -82,27 +83,8 @@ function folderName(rootPath: string): string {
   return rootPath.split(/[\\/]/).filter(Boolean).pop() ?? rootPath;
 }
 
-function splitNodeId(id: string): [string, string] {
-  const sep = id.indexOf("::");
-  return sep === -1 ? [id, id] : [id.slice(0, sep), id.slice(sep + 2)];
-}
-
 function sameCycle(a: string[] | null, b: string[]): boolean {
   return a !== null && a.length === b.length && a.every((id, i) => id === b[i]);
-}
-
-function formatCycleLabel(cycle: string[]): string {
-  const names = cycle.map((id) => splitNodeId(id)[1]);
-  return names.length === 1 ? `${names[0]} (self)` : names.join(" ↔ ");
-}
-
-function formatCycleMeta(cycle: string[]): string {
-  const files = new Set(cycle.map((id) => splitNodeId(id)[0]));
-  if (files.size === 1) {
-    const [file] = files;
-    return `${file} · ${cycle.length} ${cycle.length === 1 ? "node" : "nodes"}`;
-  }
-  return `${cycle.length} nodes · ${files.size} files`;
 }
 
 export function Sidebar({
@@ -137,13 +119,13 @@ export function Sidebar({
   const [tab, setTab] = useState<SidebarTab>("explorer");
   const [filter, setFilter] = useState<EntryFilter>(DEFAULT_ENTRY_FILTER);
   // null while a search is pending.
-  const [functionHits, setFunctionHits] = useState<CodeNode[] | null>(null);
+  const [symbolHits, setSymbolHits] = useState<CodeNode[] | null>(null);
   const entryPoints = useMemo(() => project?.entryPoints ?? [], [project]);
 
   const groups = useMemo(() => groupEntryPoints(entryPoints, filter), [entryPoints, filter]);
   const languages = useMemo(() => [...new Set(entryPoints.map((e) => e.language))], [entryPoints]);
   const hiddenTests = hiddenTestCount(entryPoints, filter);
-  const visibleHits = functionHits && filterFunctionHits(functionHits, filter);
+  const visibleHits = symbolHits && filterSymbolHits(symbolHits, filter);
 
   function updateFilter(change: Partial<EntryFilter>) {
     setFilter((prev) => ({ ...prev, ...change }));
@@ -154,19 +136,19 @@ export function Sidebar({
     setFilter((prev) => ({ ...prev, language: "all" }));
   }, [project]);
 
-  // Global function search, debounced; a newer query or project drops stale results.
+  // Global symbol search, debounced; a newer query or project drops stale results.
   const query = filter.query.trim();
   useEffect(() => {
-    setFunctionHits(null);
+    setSymbolHits(null);
     if (!project || query === "") return;
     let stale = false;
     const timer = setTimeout(() => {
       searchNodes(query)
         .then((hits) => {
-          if (!stale) setFunctionHits(hits);
+          if (!stale) setSymbolHits(hits);
         })
         .catch(() => {
-          if (!stale) setFunctionHits([]);
+          if (!stale) setSymbolHits([]);
         });
     }, SEARCH_DEBOUNCE_MS);
     return () => {
@@ -183,7 +165,7 @@ export function Sidebar({
     return (
       <li key={node.id}>
         <MiniSymbolRow
-          label={displayLabel(node)}
+          label={qualifiedLabel(node)}
           kind={node.kind}
           archetype={node.archetype}
           archetypeConfidence={node.archetypeConfidence}
@@ -298,7 +280,7 @@ export function Sidebar({
           <input
             className="search-box"
             type="search"
-            placeholder="Search entry points and functions…"
+            placeholder="Search entry points and symbols…"
             value={filter.query}
             onChange={(e) => updateFilter({ query: e.target.value })}
           />
@@ -347,11 +329,11 @@ export function Sidebar({
 
           {query !== "" && (
             <>
-              <h2>Functions</h2>
+              <h2>Symbols</h2>
               {visibleHits === null ? (
                 <p className="muted">Searching…</p>
               ) : visibleHits.length === 0 ? (
-                <p className="muted">No other functions match.</p>
+                <p className="muted">No other symbols match.</p>
               ) : (
                 <ul className="entry-list">{visibleHits.map((node) => nodeButton(node))}</ul>
               )}
@@ -363,22 +345,23 @@ export function Sidebar({
           {tab === "cycles" && (
             <>
           <h2>Cycles</h2>
+          <p className="muted">Execution cycles only; wire callbacks and types excluded</p>
           {!selectedId ? (
             <p className="muted">Select an entry point to inspect cycles.</p>
           ) : cycles.length === 0 ? (
             <p className="muted">No cycles in this workflow.</p>
           ) : (
             <ul className="cycle-list">
-              {cycles.map((cycle) => (
-                <li key={cycle.join("\0")}>
+              {cycles.map(({ ids, label, meta, title }) => (
+                <li key={title}>
                   <button
-                    className={sameCycle(focusedCycleIds, cycle) ? "cycle selected" : "cycle"}
-                    onClick={() => onSelectCycle(cycle)}
-                    title={cycle.join("\n")}
+                    className={sameCycle(focusedCycleIds, ids) ? "cycle selected" : "cycle"}
+                    onClick={() => onSelectCycle(ids)}
+                    title={title}
                   >
                     <span className="cycle-badge">↺</span>
-                    <span className="cycle-label">{formatCycleLabel(cycle)}</span>
-                    <span className="cycle-meta">{formatCycleMeta(cycle)}</span>
+                    <span className="cycle-label">{label}</span>
+                    <span className="cycle-meta">{meta}</span>
                   </button>
                 </li>
               ))}

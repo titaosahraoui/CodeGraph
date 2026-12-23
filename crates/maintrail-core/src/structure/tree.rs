@@ -1,5 +1,6 @@
 //! The project's folders and files as the Explorer lists them.
 
+use crate::model::Directive;
 use crate::walk::ALWAYS_SKIP;
 use serde::{Deserialize, Serialize};
 use std::path::Path;
@@ -17,6 +18,9 @@ pub struct TreeEntry {
     pub role: Option<Role>,
     /// Some entry reaches this source file through imports.
     pub reached: bool,
+    /// The `"use client"` / `"use server"` a source file opens with.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub directive: Option<Directive>,
 }
 
 /// Every file and folder under `root`, sorted by path, honouring ignore

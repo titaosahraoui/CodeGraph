@@ -6,6 +6,7 @@ import {
   edgeTooltip,
   mergeParallelEdges,
   toFlowElements,
+  traceGraph,
   type CallFlowEdge,
 } from "./viewModel";
 import { FILE_HEIGHT, FILE_WIDTH, NODE_HEIGHT, NODE_WIDTH, layoutLeftToRight } from "./elkLayout";
@@ -122,6 +123,56 @@ describe("toFlowElements", () => {
     expect(toFlowElements(containerRoot, "src/main.rs::Repo").nodes.map((n) => n.id)).toEqual([
       "src/main.rs::Repo",
     ]);
+  });
+
+  it("leaves out every ancestor the trace does not reach, whatever its kind", () => {
+    const APP = "src/App.tsx";
+    const trace: GraphData = {
+      nodes: [
+        codeNode(`${APP}::App.save`, { parentId: `${APP}::App` }),
+        codeNode(`${APP}::api.post`, { kind: "method", parentId: `${APP}::api` }),
+        // Only here because the two above are nested in them.
+        codeNode(`${APP}::App`, { archetype: "component" }),
+        codeNode(`${APP}::api`, { kind: "value" }),
+      ],
+      edges: [edge(`${APP}::App.save`, `${APP}::api.post`, 1)],
+      cycles: [],
+    };
+    expect(toFlowElements(trace, `${APP}::App.save`).nodes.map((n) => n.id)).toEqual([
+      `${APP}::App.save`,
+      `${APP}::api.post`,
+    ]);
+    // Once the trace reaches the component, it is a card like any other.
+    const reached = { ...trace, edges: [...trace.edges, edge(`${APP}::api.post`, `${APP}::App`, 1)] };
+    expect(toFlowElements(reached, `${APP}::App.save`).nodes.map((n) => n.id)).toContain(`${APP}::App`);
+  });
+
+  it("names cards by their qualified display label, since no container is drawn around them", () => {
+    const trace: GraphData = {
+      nodes: [
+        codeNode("src/App.tsx::App", { archetype: "component" }),
+        codeNode("src/App.tsx::App.save", { label: "save", parentId: "src/App.tsx::App", ownerLabel: { label: "App" } }),
+      ],
+      edges: [edge("src/App.tsx::App", "src/App.tsx::App.save", 1, { edgeKind: "wire" })],
+      cycles: [],
+    };
+    expect(toFlowElements(trace, "src/App.tsx::App").nodes.map((n) => n.data.label)).toEqual(["App", "App.save"]);
+  });
+});
+
+describe("traceGraph", () => {
+  it("is the workflow without unreached ancestors, for exports that do not group by container", () => {
+    const graph: GraphData = {
+      nodes: [codeNode("a.ts::Comp.save", { parentId: "a.ts::Comp" }), codeNode("a.ts::Comp", { archetype: "component" })],
+      edges: [],
+      cycles: [],
+      truncated: [{ nodeId: "a.ts::Comp.save", hiddenCount: 1 }],
+    };
+    expect(traceGraph(graph, "a.ts::Comp.save")).toEqual({ ...graph, nodes: [graph.nodes[0]] });
+  });
+
+  it("keeps every node of the full graph", () => {
+    expect(traceGraph(graph, undefined)).toBe(graph);
   });
 });
 

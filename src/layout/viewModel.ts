@@ -1,6 +1,7 @@
 // View-model transform: engine graph data → React Flow nodes and edges.
 
 import type { Edge, Node } from "@xyflow/react";
+import { qualifiedLabel } from "../details/displayLabel";
 import {
   CONDITIONAL_DASH,
   CONDITIONAL_DISPATCH_DASH,
@@ -8,18 +9,20 @@ import {
   FULL_HEURISTIC_OPACITY,
   edgeKindColorVar,
 } from "../theme/tokens";
-import type { CallEdge, CodeNode, EdgeKind, GraphData, NodeKind } from "../types/graph";
+import type { CallEdge, CodeNode, Directive, EdgeKind, GraphData, NodeKind } from "../types/graph";
 
 export interface CodeFlowNodeData extends Record<string, unknown> {
   node: CodeNode;
   focused?: boolean;
   dimmed?: boolean;
-  /** Shortest unique trailing path suffix map across nodes in the current view. */
+  /** Shortest unique trailing path of each file. */
   pathSuffixes?: ReadonlyMap<string, string>;
   /** Hide file path in Band 2 when the enclosing group already names the file. */
   inFileGroup?: boolean;
   /** Shown instead of the node's own display label. */
   label?: string;
+  /** The runtime boundary to mark on the card (ADR 0009). */
+  directive?: Directive;
   /** Connectable on both sides, for layouts where an edge can leave leftwards or loop back. */
   sideHandles?: boolean;
   /** The edge that brought a declaration out of the side rail. */
@@ -70,7 +73,7 @@ const FAINT = { opacity: FULL_HEURISTIC_OPACITY };
 export const BACK_EDGE_COLOR = "var(--back-edge)";
 /** CSS variable referencing theme-paired render edge color (ADR 0007). */
 export const RENDER_EDGE_COLOR = "var(--edge-render)";
-/** Node kinds that hold methods: the classes of class grouping. */
+/** Node kinds that hold methods. */
 export const CONTAINER_KINDS = new Set<NodeKind>(["struct", "trait", "class", "interface"]);
 
 export interface MergeParallelEdgesOptions {
@@ -116,34 +119,51 @@ export function edgeTooltip(source: string, target: string, data: CallFlowData):
   return lines.join("\n");
 }
 
+/** The nodes an edge or a "+N more" stub touches. */
+function connectedIds(graph: GraphData): ReadonlySet<string> {
+  const ids = new Set<string>();
+  for (const call of graph.edges) {
+    ids.add(call.source);
+    ids.add(call.target);
+  }
+  for (const t of graph.truncated ?? []) {
+    if (t.hiddenCount > 0) ids.add(t.nodeId);
+  }
+  return ids;
+}
+
+/**
+ * The workflow from `rootId` without the ancestors the engine adds to group by: those the trace itself
+ * does not reach. The full graph (no root) stays whole.
+ */
+export function traceGraph(graph: GraphData, rootId: string | undefined): GraphData {
+  if (rootId === undefined) return graph;
+  const connected = connectedIds(graph);
+  return { ...graph, nodes: graph.nodes.filter((n) => n.id === rootId || connected.has(n.id)) };
+}
+
 /**
  * Unpositioned flow elements; `layoutLeftToRight` assigns positions.
  * Parallel sites sharing `(source, target, edgeKind)` merge into one edge.
  * Truncated callers get "+N more" stub nodes.
- * Unconnected container nodes (struct/trait/class/interface) are hidden unless
- * they are the workflow root; under class grouping their group box stands for them.
+ * Ancestors a workflow does not reach are hidden, as are the full graph's unconnected container nodes
+ * (struct/trait/class/interface); under container grouping their group box stands for them.
  */
 export function toFlowElements(
   graph: GraphData,
   rootId?: string,
 ): { nodes: WorkflowNode[]; edges: WorkflowEdge[] } {
-  const connectedIds = new Set<string>();
-  for (const call of graph.edges) {
-    connectedIds.add(call.source);
-    connectedIds.add(call.target);
+  let shown = traceGraph(graph, rootId).nodes;
+  if (rootId === undefined && shown.length > 1) {
+    const connected = connectedIds(graph);
+    shown = shown.filter((n) => !CONTAINER_KINDS.has(n.kind) || connected.has(n.id));
   }
-  for (const t of graph.truncated ?? []) {
-    if (t.hiddenCount > 0) connectedIds.add(t.nodeId);
-  }
-  const soleNode = graph.nodes.length === 1;
-  const codeNodes: CodeFlowNode[] = graph.nodes
-    .filter((node) => !CONTAINER_KINDS.has(node.kind) || node.id === rootId || soleNode || connectedIds.has(node.id))
-    .map((node) => ({
-      id: node.id,
-      type: "code",
-      position: { x: 0, y: 0 },
-      data: { node },
-    }));
+  const codeNodes: CodeFlowNode[] = shown.map((node) => ({
+    id: node.id,
+    type: "code",
+    position: { x: 0, y: 0 },
+    data: { node, label: qualifiedLabel(node) },
+  }));
   const visibleIds = new Set(codeNodes.map((n) => n.id));
   const { stubNodes, stubEdges } = buildTruncatedStubs(graph.truncated ?? [], visibleIds);
   return {

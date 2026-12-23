@@ -432,7 +432,7 @@ body,
 .toolbar {
   display: flex;
   align-items: center;
-  gap: 14px;
+  gap: 10px;
   height: 35px;
   flex-shrink: 0;
   padding: 0 10px;
@@ -456,7 +456,7 @@ body,
 }
 
 .depth-control input[type="range"] {
-  width: 110px;
+  width: 100px;
   accent-color: var(--accent);
 }
 
@@ -709,8 +709,14 @@ body,
 }
 
 .flow-node.cycle-dimmed,
-.stub-node.cycle-dimmed {
+.stub-node.cycle-dimmed,
+.group-node.cycle-dimmed,
+.summary-node.cycle-dimmed {
   opacity: 0.45;
+}
+
+.react-flow__edge.cycle-dimmed {
+  opacity: 0.2;
 }
 
 .entry-marker {
@@ -768,6 +774,13 @@ body,
   gap: 3px;
   margin-left: auto;
   flex-shrink: 0;
+}
+
+.mini-symbol-chips .node-chip {
+  display: block;
+  max-width: 110px;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .node-chip {
@@ -858,6 +871,13 @@ body,
   color: var(--accent);
   font-variant-numeric: tabular-nums;
   flex-shrink: 0;
+}
+
+/* The edge's own colour, as on the canvas. */
+.edge-kind-tag {
+  flex-shrink: 0;
+  font-size: 10px;
+  font-weight: 600;
 }
 
 .mini-symbol-label {
@@ -1134,6 +1154,8 @@ body,
 }
 
 .toolbar-button {
+  flex-shrink: 0;
+  white-space: nowrap;
   cursor: pointer;
 }
 
@@ -1200,6 +1222,10 @@ body,
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+.summary-node-label {
+  flex: 1;
 }
 
 .group-node-count {

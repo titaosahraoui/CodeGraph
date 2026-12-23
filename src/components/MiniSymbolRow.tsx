@@ -1,6 +1,6 @@
 import type { ReactNode } from "react";
-import { familyColorVar, symbolFamily, type SemanticFamily } from "../theme/tokens";
-import type { Archetype, ArchetypeConfidence, NodeKind } from "../types/graph";
+import { edgeKindColorVar, familyColorVar, symbolFamily, type SemanticFamily } from "../theme/tokens";
+import type { Archetype, ArchetypeConfidence, EdgeKind, NodeKind } from "../types/graph";
 import type { Role } from "../types/structure";
 
 const ARCHETYPE_ICON: Record<Archetype, string> = {
@@ -94,6 +94,8 @@ export interface MiniSymbolRowProps {
   family?: SemanticFamily;
   /** Optional leading indicator (e.g., call order numbers). */
   leading?: ReactNode;
+  /** How the symbol is linked to the one whose neighbours are listed. */
+  edgeKind?: EdgeKind;
   /** Optional secondary line (e.g., scoped path:line, re-export target). */
   detail?: string;
   /** Optional bounded modifier chips (e.g., `default`, `type`, `async`). */
@@ -119,6 +121,7 @@ export function MiniSymbolRow({
   archetypeConfidence,
   family,
   leading,
+  edgeKind,
   detail,
   chips,
   isEntry,
@@ -144,6 +147,11 @@ export function MiniSymbolRow({
     <>
       <span className="mini-symbol-main">
         {leading && <span className="mini-symbol-leading">{leading}</span>}
+        {edgeKind && (
+          <span className="edge-kind-tag" style={{ color: edgeKindColorVar(edgeKind) }}>
+            {edgeKind}
+          </span>
+        )}
         {isEntry && (
           <span className="entry-marker codicon codicon-play" aria-label="Entry point" title="Entry point" />
         )}

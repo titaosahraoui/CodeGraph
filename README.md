@@ -40,8 +40,8 @@ It reads your source without running it, and the analysis happens on your machin
     <td width="50%"><img src="docs/images/file-view.png" alt="File view of LegendPopover.tsx: its symbols in compartments, its caller on the left, what it calls on the right, and unconnected declarations in the Static declarations rail"><br><b>File view.</b> One file sorted into compartments, its callers and what it calls.</td>
   </tr>
   <tr>
-    <td width="50%"><img src="docs/images/cycles.png" alt="Cycles tab with the recursive function retry highlighted and other nodes dimmed"><br><b>Cycles.</b> Select one to bring it forward.</td>
-    <td width="50%"><img src="docs/images/light.png" alt="A workflow in the light theme"><br><b>Light theme.</b> Switch from the activity bar or status bar.</td>
+    <td width="50%"><img src="docs/images/cycles.png" alt="Cycles tab with the recursive function retry highlighted and everything outside its cycle dimmed"><br><b>Cycles.</b> Select one to bring it forward.</td>
+    <td width="50%"><img src="docs/images/light.png" alt="A workflow in the light theme, grouped by container: the methods of Session share a box"><br><b>Light theme.</b> Switch from the activity bar or status bar.</td>
   </tr>
 </table>
 
@@ -99,7 +99,8 @@ You should see the graph from the screenshot at the top of this page.
 | Show type-only imports and type references | Turn on **Types** in the toolbar |
 | Trace a function | Select it in **Entry points & search**, or select its node and choose **Trace from here** |
 | Show more or fewer levels of calls | Move the **Depth** slider, or turn on **Unlimited** |
-| Tidy a large workflow | Set **Group** to **File** or **Class**, then double-click a group to collapse it |
+| Tidy a large workflow | Set **Group** to **File** or **Container** (a class, component, hook or object), then double-click a group to collapse it |
+| Go from a workflow to one of its files | Double-click the header of a **File** group, or click **Open file view** in the details panel |
 | Find recursion | Trace a workflow, then open the **Cycles** tab |
 | See the whole project at once | Choose **Full graph** |
 | Go back and forward | <kbd>Alt</kbd>+<kbd>←</kbd> and <kbd>Alt</kbd>+<kbd>→</kbd>, or your mouse's side buttons |

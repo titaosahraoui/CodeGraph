@@ -14,6 +14,14 @@ describe("exportFileName", () => {
 
   it("replaces characters a file name cannot hold", () => {
     expect(exportFileName("/p/my app", "Db::query<T>", "svg")).toBe("my-app-Db-query-T.svg");
+    expect(exportFileName("/p/shop", "GET /users/[id]", "json")).toBe("shop-GET-users-[id].json");
+    expect(exportFileName("/p/shop", "Comp › effect (on id)", "png")).toBe("shop-Comp-effect-(on-id).png");
+    expect(exportFileName("/p/shop", "a\u0007b", "png")).toBe("shop-a-b.png");
+  });
+
+  it("still names a root with nothing usable in its label, or far too much", () => {
+    expect(exportFileName("/p/shop", "/*", "svg")).toBe("shop-workflow.svg");
+    expect(exportFileName("/p/shop", "x".repeat(400), "svg")).toBe(`shop-${"x".repeat(80)}.svg`);
   });
 });
 
