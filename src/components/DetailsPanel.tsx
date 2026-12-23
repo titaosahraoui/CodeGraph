@@ -3,10 +3,12 @@ import { qualifiedLabel } from "../details/displayLabel";
 import type { NeighbourCall, NodeDetails } from "../details/nodeDetails";
 import { formatScopedPath, shortestUniqueSuffixes } from "../details/pathSuffix";
 import { signatureOf } from "../details/signature";
+import { inferredReturn } from "../jobs/hover";
 import { isTraceableRoot } from "../types/graph";
 import { MiniSymbolRow } from "./MiniSymbolRow";
 
 interface Props {
+  inferred?: string;
   details: NodeDetails;
   onSelect: (nodeId: string) => void;
   onClose: () => void;
@@ -42,6 +44,7 @@ export function DetailsPanel({
   onOpenFile,
   showOrder = false,
   pathSuffixes,
+  inferred,
 }: Props) {
   const { node, incoming, outgoing } = details;
   const [loaded, setLoaded] = useState<ForNode<Snippet> | null>(null);
@@ -71,6 +74,7 @@ export function DetailsPanel({
   }
 
   const label = qualifiedLabel(node);
+  const suffix = inferredReturn(node, inferred);
   const suffixMap = useMemo(
     () =>
       pathSuffixes ??
@@ -98,7 +102,9 @@ export function DetailsPanel({
 
       <code className="details-signature">
         {snippet.status === "ready" ? signatureOf(snippet.text) : label}
+        {suffix && ` ${suffix}`}
       </code>
+      {node.summary && <p>{node.summary}</p>}
       <div className="details-location">
         <span title={node.id}>
           {node.filePath}:{startLine}

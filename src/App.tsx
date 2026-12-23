@@ -7,6 +7,7 @@ import {
   getFileView,
   getFolderView,
   getFullGraph,
+  getHoverSignatures,
   getOverview,
   getProjectTree,
   getWorkflow,
@@ -33,7 +34,8 @@ import { qualifiedLabel } from "./details/displayLabel";
 import { nodeDetails, panelNodeIn } from "./details/nodeDetails";
 import { exportFileName, graphJson, type ExportFormat } from "./export/exportGraph";
 import { IDLE, jobReducer, type JobKind } from "./jobs/analysisJob";
-import { resolutionReducer } from "./jobs/serverResolution";
+import { fallbackMessage, resolutionReducer } from "./jobs/serverResolution";
+import { enrich, enrichCards, hoverTargets } from "./jobs/hover";
 import { INITIAL_DISCLOSURE, disclosureReducer, fileDisclosure, railMode } from "./layout/disclosure";
 import { layoutLeftToRight } from "./layout/elkLayout";
 import { fileFolds, fileGraph, fileViewModel, type FileViewModel } from "./layout/fileView";
@@ -221,16 +223,27 @@ export default function App() {
   useEffect(() => onInstallProgress(setInstalling), []);
 
   // Language servers changed edges: show the open graph again, and the new counts.
-  const resolutionRevision = resolution?.revision ?? 0;
+  const resolutionRevision = resolution?.edgeRevision ?? 0;
+  const importRevision = resolution?.importRevision ?? 0;
+  const metadata = resolution?.metadata;
+  const signatures = resolution?.signatures;
   useEffect(() => {
     if (resolutionRevision === 0 || !resolution) return;
     const { edgeCount, heuristicEdgeCount } = resolution;
     if (edgeCount !== null && heuristicEdgeCount !== null) {
       setProject((p) => p && { ...p, edgeCount, heuristicEdgeCount });
     }
-    void refreshView({ keepFocus: true });
+    if (current.kind === "file" || current.kind === "workflow" || current.kind === "full") {
+      void refreshView({ keepFocus: true });
+    }
     // Runs once per batch; the handlers read the latest state then.
   }, [resolutionRevision]);
+
+  useEffect(() => {
+    if (importRevision && (current.kind === "overview" || current.kind === "folder")) {
+      void loadStructural(current, true);
+    }
+  }, [importRevision]);
 
   // Which servers are installed, and which can be installed from here.
   const refreshServers = useCallback(() => {
@@ -415,7 +428,7 @@ export default function App() {
   }
 
   /** Shows the overview, a folder view or a file view in place of whatever is on the canvas. */
-  async function loadStructural(target: View) {
+  async function loadStructural(target: View, refreshingMap = false) {
     const request = ++latestRequest.current;
     setError(null);
     try {
@@ -439,7 +452,7 @@ export default function App() {
         else setCenterRequest(null);
       }
       // Expanding a node keeps the details of the node open.
-      if (target.kind !== "overview") setMapPanel(null);
+      if (!refreshingMap && target.kind !== "overview") setMapPanel(null);
       if (next.kind === "file") {
         dispatchDisclosure({ type: "openFile", path: next.view.filePath, ...fileFolds(next.view) });
       }
@@ -478,7 +491,7 @@ export default function App() {
     return () => {
       stale = true;
     };
-  }, [project?.rootPath, reloadTick]);
+  }, [project?.rootPath, reloadTick, importRevision]);
 
   // Back/Forward: toolbar, mouse side buttons, Alt+←/→.
   useEffect(() => {
@@ -562,19 +575,21 @@ export default function App() {
   }
 
   const files = useMemo(() => projectFiles(tree), [tree]);
-  const canvasNodes = useMemo(
-    () => (flow.trace ? locateNodes(flow.nodes, flow.trace, files) : flow.nodes),
-    [flow, files],
-  );
+  const decorate = useCallback((node: CodeNode) => enrich(node, metadata, signatures), [metadata, signatures]);
+  const canvasNodes = useMemo(() => {
+    const nodes = flow.trace ? locateNodes(flow.nodes, flow.trace, files) : flow.nodes;
+    return enrichCards(nodes, decorate);
+  }, [flow, files, decorate]);
   const cycles = useMemo(() => cycleRows(flow.cycles, flow.trace?.nodes ?? [], files.suffixes), [flow, files]);
 
   // Shown only while the node is in the graph on the canvas.
   const panelDetails = useMemo(
     () => {
       const graph = trace ?? (structural?.kind === "file" ? fileGraph(structural.view, showTypes) : null);
-      return graph && panelNodeId ? nodeDetails(graph, panelNodeId) : undefined;
+      if (!graph || !panelNodeId) return undefined;
+      return nodeDetails({ ...graph, nodes: graph.nodes.map(node => enrich(node, metadata)) }, panelNodeId);
     },
-    [trace, structural, panelNodeId, showTypes],
+    [trace, structural, panelNodeId, showTypes, metadata],
   );
 
   /** From the details panel: show `nodeId`, expanding its collapsed group first. */
@@ -622,6 +637,25 @@ export default function App() {
   }
 
   const shownFile = flow.file;
+  const fileNodes = structural?.kind === "file" ? structural.view.nodes : undefined;
+  const jobId = resolution?.jobId;
+  const revision = resolution?.serverRevision;
+  const unavailable = resolution?.fallbacks.some(s => s.language === "typescript");
+  // Retry unanswered requests after a pass, including a file opened during indexing.
+  const requested = useMemo(() => new Set<string>(), [jobId, revision]);
+  useEffect(() => {
+    if (jobId === undefined || unavailable || job) return;
+    const ids = hoverTargets(fileNodes ?? [], panelDetails?.node)
+      .filter(id => !signatures?.[id] && !requested.has(id));
+    if (!ids.length) return;
+    ids.forEach(id => requested.add(id));
+    void getHoverSignatures(ids).then(
+      answer => {
+        if (Object.keys(answer.signatures).length) dispatchResolution({ type: "hover", jobId, ...answer });
+      },
+      () => ids.forEach(id => requested.delete(id)),
+    );
+  }, [fileNodes, panelDetails, jobId, job, unavailable, requested, signatures]);
   const barrelShown = shownFile?.model.barrel ?? false;
   const selectedNodeId = panelDetails ? panelNodeId : null;
   // The root as the graph shown names it: an effect's name follows its dependencies.
@@ -804,7 +838,7 @@ export default function App() {
                     return (
                       <li key={status.language}>
                         <span>
-                          {languageName(status.language)} calls are matched by name: {status.fallback?.message}.
+                          {languageName(status.language)} · {fallbackMessage(status)}
                         </span>
                         {installable &&
                           (server.installBlocker ? (
@@ -884,7 +918,8 @@ export default function App() {
                 // A drawer left open belongs to the file it was opened for.
                 key={shownFile.view.filePath}
                 filePath={shownFile.view.filePath}
-                sections={shownFile.model.rail}
+                sections={shownFile.model.rail.map(section => section.compartment === "reExports"
+                  ? section : { ...section, rows: section.rows.map(decorate) })}
                 mode={railMode(paneWidth, disclosure.railOpen)}
                 showAll={showAll}
                 onShowAll={(compartment) =>
@@ -902,6 +937,7 @@ export default function App() {
       </main>
       {mapPanel && (
         <MapDetailsPanel
+          revision={resolution?.revision}
           selection={mapPanel}
           onClose={() => setMapPanel(null)}
           onOpenView={openMapSelection}
@@ -917,6 +953,7 @@ export default function App() {
           pathSuffixes={files.suffixes}
           showOrder={current.kind === "workflow"}
           details={panelDetails}
+          inferred={signatures?.[panelDetails.node.id]}
           onSelect={selectAndCenter}
           onClose={() => setPanelNodeId(null)}
           readSnippet={readSnippet}

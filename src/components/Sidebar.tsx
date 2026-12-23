@@ -1,7 +1,8 @@
 import { useEffect, useMemo, useState } from "react";
 import { qualifiedLabel } from "../details/displayLabel";
 import { jobProgress, type ActiveJob } from "../jobs/analysisJob";
-import { resolutionProgress, type ServerResolution } from "../jobs/serverResolution";
+import { fallbackMessage, resolutionProgress, type ServerResolution } from "../jobs/serverResolution";
+import { enrich } from "../jobs/hover";
 import { serverRow } from "../servers/serverRows";
 import type { CycleRow } from "../sidebar/cycleRows";
 import {
@@ -155,9 +156,10 @@ export function Sidebar({
       stale = true;
       clearTimeout(timer);
     };
-  }, [project, query, searchNodes]);
+  }, [project, query, searchNodes, resolution?.metadata]);
 
-  function nodeButton(node: CodeNode) {
+  function nodeButton(original: CodeNode) {
+    const node = enrich(original, resolution?.metadata);
     const chips = [
       node.isDefaultExport && "default",
       node.isAsync && "async",
@@ -251,7 +253,7 @@ export function Sidebar({
       />
 
       {tab === "servers" && (
-        <LanguageServers servers={servers} installing={installing} canInstall={canInstall} onInstall={onInstallServer} />
+        <LanguageServers resolution={resolution} servers={servers} installing={installing} canInstall={canInstall} onInstall={onInstallServer} />
       )}
 
       {project && (
@@ -429,11 +431,13 @@ function ResolutionProgress({ resolution, onCancel }: { resolution: ServerResolu
 
 /** Each language server: installed (where), installing, or a one-click install. */
 function LanguageServers({
+  resolution,
   servers,
   installing,
   canInstall,
   onInstall,
 }: {
+  resolution: ServerResolution | null;
   servers: ServerInfo[];
   installing: InstallProgress | null;
   canInstall: boolean;
@@ -449,6 +453,7 @@ function LanguageServers({
       <ul className="server-list">
         {servers.map((server) => {
           const row = serverRow(server, installing);
+          const fallback = resolution?.fallbacks.find(s => s.language === server.language);
           return (
             <li key={server.language} className="server-row">
               <div className="server-head">
@@ -457,6 +462,7 @@ function LanguageServers({
                   {row.status}
                 </span>
               </div>
+              {fallback && <div className="server-detail">{fallbackMessage(fallback)}</div>}
               {row.detail && (
                 <div className="server-detail" title={row.detail}>
                   {row.detail}

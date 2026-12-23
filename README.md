@@ -154,7 +154,9 @@ The **Language servers** tab shows which servers you have and installs missing o
 
 ### Restricted Mode
 
-Projects open in **Restricted Mode**, where language servers don't run the project's own code. Trusting a project, from the status bar, lets them run its build scripts, procedural macros and TypeScript plugins, which can improve results. Trust only code you would be willing to run.
+For TypeScript, opening a file or a symbol's details requests inferred return types on demand. Maintrail adds them after `→` and keeps documented summaries intact. If a server stops responding, **Language Servers** shows how many calls it answered. Verified results stay visible and the remaining calls use name matching.
+
+Projects open in **Restricted Mode**, where language servers don't run the project's own code. Without a bundled TypeScript 6 installation, untrusted projects keep all views available using static analysis. Trusting a project, from the status bar, lets servers run its build scripts, procedural macros and TypeScript plugins, which can improve results. Trust only code you would be willing to run.
 
 ## How it works
 
