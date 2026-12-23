@@ -1,0 +1,80 @@
+---
+// The two main links. Visitors who can't run the installer get GitHub first (see the script in index.astro).
+import DownloadIcon from "@vscode/codicons/src/icons/desktop-download.svg";
+import GitHubIcon from "@vscode/codicons/src/icons/github.svg";
+import { INSTALLER, LINUX_VOTE, MACOS_VOTE, RELEASE_NOTES, REPO } from "../links";
+---
+
+<div class="for-windows">
+  <p class="actions">
+    <a class="button primary" href={INSTALLER}>
+      <DownloadIcon width={20} height={20} aria-hidden="true" />Download for Windows
+    </a>
+    <a class="button" href={REPO}><GitHubIcon width={20} height={20} aria-hidden="true" />View on GitHub</a>
+  </p>
+  <p class="fine">
+    Early release for 64-bit Windows. Free and MIT licensed. <a href={RELEASE_NOTES}>Release notes</a>
+  </p>
+</div>
+<div class="for-others">
+  <p class="actions">
+    <a class="button primary" href={REPO}><GitHubIcon width={20} height={20} aria-hidden="true" />View on GitHub</a>
+    <a class="button" href={INSTALLER}>
+      <DownloadIcon width={20} height={20} aria-hidden="true" />Windows installer
+    </a>
+  </p>
+  <p class="fine">
+    Maintrail is Windows only for now. Want it on your system? Vote for <a href={MACOS_VOTE}>macOS</a> or
+    <a href={LINUX_VOTE}>Linux</a>.
+  </p>
+</div>
+
+<style>
+  .for-others,
+  :global([data-os="other"]) .for-windows {
+    display: none;
+  }
+
+  :global([data-os="other"]) .for-others {
+    display: block;
+  }
+
+  .actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.75rem;
+    margin: 0;
+  }
+
+  .button {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.6rem;
+    padding: 0.75rem 1.2rem;
+    border: 1px solid var(--input-border);
+    border-radius: 6px;
+    color: var(--text-strong);
+    font-weight: 600;
+    text-decoration: none;
+  }
+
+  .button:hover {
+    background: var(--hover);
+  }
+
+  .button.primary {
+    background: var(--button-bg);
+    border-color: var(--button-bg);
+    color: var(--button-text);
+  }
+
+  .button.primary:hover {
+    background: var(--button-hover);
+  }
+
+  .fine {
+    margin: 0.9rem 0 0;
+    color: var(--muted);
+    font-size: 0.9375rem;
+  }
+</style>

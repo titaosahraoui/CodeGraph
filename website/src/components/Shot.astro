@@ -1,0 +1,44 @@
+---
+// A screenshot of the app in the visitor's light or dark theme.
+import type { ImageMetadata } from "astro";
+import { getImage } from "astro:assets";
+
+interface Props {
+  dark: ImageMetadata;
+  light: ImageMetadata;
+  alt: string;
+  sizes?: string;
+  eager?: boolean;
+}
+
+const { dark, light, alt, sizes = "(min-width: 1200px) 900px, 100vw", eager } = Astro.props;
+const options = { format: "webp", quality: 85, widths: [640, 960, 1400, 1800] };
+const [darkImage, lightImage] = await Promise.all([
+  getImage({ src: dark, ...options }),
+  getImage({ src: light, ...options }),
+]);
+---
+
+<picture>
+  <source media="(prefers-color-scheme: light)" srcset={lightImage.srcSet.attribute} sizes={sizes} />
+  <img
+    src={darkImage.src}
+    srcset={darkImage.srcSet.attribute}
+    sizes={sizes}
+    width={dark.width}
+    height={dark.height}
+    alt={alt}
+    loading={eager ? "eager" : "lazy"}
+    decoding="async"
+  />
+</picture>
+
+<style>
+  img {
+    display: block;
+    width: 100%;
+    height: auto;
+    border: 1px solid var(--border);
+    border-radius: 8px;
+  }
+</style>

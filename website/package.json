@@ -1,0 +1,35 @@
+{
+  "name": "maintrail-website",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "astro dev",
+    "build": "astro check && astro build",
+    "preview": "astro preview",
+    "record-demo": "cargo test -p maintrail-lsp --test demo_recording -- --ignored"
+  },
+  "devEngines": {
+    "runtime": {
+      "name": "node",
+      "version": "^24.0.0",
+      "onFail": "download"
+    }
+  },
+  "dependencies": {
+    "@astrojs/react": "^7.1.11",
+    "@fontsource-variable/cascadia-code": "^5.3.1",
+    "@fontsource-variable/figtree": "^5.3.1",
+    "@vscode/codicons": "0.0.46-24",
+    "@xyflow/react": "13.0.3",
+    "astro": "^7.5.3",
+    "elkjs": "0.12.2",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1"
+  },
+  "devDependencies": {
+    "@astrojs/check": "^0.9.12",
+    "@types/react": "^19.1.8",
+    "@types/react-dom": "^19.1.6",
+    "typescript": "~6.0.3"
+  }
+}

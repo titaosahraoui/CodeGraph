@@ -2,23 +2,22 @@
 
 import type { Edge, Node } from "@xyflow/react";
 import ELK, { type ElkNode } from "elkjs/lib/elk.bundled.js";
+import {
+  FILE_HEIGHT,
+  FILE_WIDTH,
+  GROUP_HEADER,
+  NODE_HEIGHT,
+  NODE_WIDTH,
+  STUB_HEIGHT,
+  STUB_WIDTH,
+  SUMMARY_HEIGHT,
+  SUMMARY_WIDTH,
+} from "./nodeGeometry";
 import type { CallFlowData } from "./viewModel";
 
+export * from "./nodeGeometry";
+
 export const elk = new ELK();
-
-/** Node size used for layout; FlowNode / StubNode render at these exact sizes. */
-export const NODE_WIDTH = 224;
-export const NODE_HEIGHT = 72;
-export const STUB_WIDTH = 108;
-export const STUB_HEIGHT = 34;
-
-export const SUMMARY_WIDTH = 220;
-export const SUMMARY_HEIGHT = 56;
-/** File and folder nodes of the structural views. */
-export const FILE_WIDTH = 224;
-export const FILE_HEIGHT = 72;
-/** Room above a group's members for its header. */
-export const GROUP_HEADER = 32;
 
 export const NODE_DIMENSIONS: Record<string, { width: number; height: number }> = {
   code: { width: NODE_WIDTH, height: NODE_HEIGHT },

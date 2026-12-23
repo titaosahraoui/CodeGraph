@@ -1,0 +1,474 @@
+---
+import "@fontsource-variable/figtree";
+import "@fontsource-variable/cascadia-code";
+import "../styles/site.css";
+import icon from "../../../src-tauri/icons/icon.png";
+import { Image } from "astro:assets";
+import Actions from "../components/Actions.astro";
+import Edge from "../components/Edge.astro";
+import Shot from "../components/Shot.astro";
+import Step from "../components/Step.astro";
+import cyclesDark from "../images/cycles-dark.png";
+import cyclesLight from "../images/cycles-light.png";
+import demoDark from "../images/demo-dark.png";
+import demoLight from "../images/demo-light.png";
+import fileViewDark from "../images/file-view-dark.png";
+import fileViewLight from "../images/file-view-light.png";
+import overviewDark from "../images/overview-dark.png";
+import overviewLight from "../images/overview-light.png";
+import { LINUX_VOTE, MACOS_VOTE, RELEASE_NOTES, REPO } from "../links";
+import { appTokens } from "../styles/app-tokens";
+
+const title = "Maintrail: see what calls what in a codebase";
+const description =
+  "A free desktop app that turns a Rust, TypeScript, JavaScript or Python project into an interactive map. Trace any function to see what it calls, in what order, and under which conditions.";
+const preview = new URL("/og.png", Astro.site);
+---
+
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>{title}</title>
+    <meta name="description" content={description} />
+    <link rel="canonical" href={Astro.site} />
+    <link rel="icon" href="/favicon.png" type="image/png" />
+    <meta property="og:type" content="website" />
+    <meta property="og:url" content={Astro.site} />
+    <meta property="og:title" content={title} />
+    <meta property="og:description" content={description} />
+    <meta property="og:image" content={preview} />
+    <meta property="og:image:width" content="1200" />
+    <meta property="og:image:height" content="630" />
+    <meta property="og:image:alt" content="A Workflow in Maintrail: numbered calls between functions, starting at main" />
+    <meta name="twitter:card" content="summary_large_image" />
+    <style is:inline set:html={appTokens} />
+    <script is:inline>
+      // Before the first paint: the installer is for Windows, so other visitors get GitHub first.
+      var platform = (navigator.userAgentData && navigator.userAgentData.platform) || navigator.userAgent;
+      if (!/^win|windows nt/i.test(platform)) document.documentElement.dataset.os = "other";
+    </script>
+  </head>
+  <body>
+    <a class="skip" href="#overview">Skip to what it does</a>
+
+    <header class="wrap top">
+      <span class="brand"><Image src={icon} alt="" width={40} height={40} />Maintrail</span>
+      <a href={REPO}>GitHub</a>
+    </header>
+
+    <main>
+      <div class="wrap hero">
+        <h1>Open a codebase. See what calls what, in what order, and under which conditions.</h1>
+        <div class="intro">
+          <p>
+            Maintrail is a desktop app that turns a Rust, TypeScript, JavaScript or Python project into an interactive
+            map. Start from the files your program begins in, then trace any function to see everything it sets in
+            motion.
+          </p>
+          <Actions />
+        </div>
+      </div>
+
+      <figure class="demo-figure" id="demo">
+        <div class="demo-frame">
+          <Shot
+            dark={demoDark}
+            light={demoLight}
+            sizes="(min-width: 1400px) 1360px, (min-width: 900px) 100vw, 832px"
+            alt="A Workflow from main: numbered calls, one of them in a loop and awaited, and a function that calls itself"
+            eager
+          />
+        </div>
+        <figcaption>
+          <span class="demo-live">
+            Try it. This is a small Rust project, traced from <code>main</code>. Select a function to see its source,
+            then choose <strong>Trace from here</strong>.
+          </span>
+          <span class="demo-still">
+            A small Rust project, traced from <code>main</code>. Scroll sideways to see all of it.
+            On a computer, you can explore it.
+          </span>
+        </figcaption>
+      </figure>
+
+      <div class="wrap trail">
+        <div class="first-edge">
+          <Edge label="1">The number is the order of the call. This page is a Workflow too.</Edge>
+        </div>
+
+        <Step
+          id="overview"
+          symbol="overview"
+          kind="method"
+          file="crates/maintrail-core/src/structure/mod.rs"
+          title="Find where to start"
+        >
+          <p>
+            The <strong>Overview</strong> opens on your entry files and what they depend on. Folders stand in for the files
+            inside them, so you expand only the parts you care about.
+          </p>
+          <Shot
+            dark={overviewDark}
+            light={overviewLight}
+            alt="The Overview of Maintrail's own code, with entry files on the left and the folders they depend on to the right"
+          />
+          <Edge slot="next" label="2 ⟳"><b>⟳</b> Runs in a loop. You'll open more than one file.</Edge>
+        </Step>
+
+        <Step
+          id="file-view"
+          symbol="file_view"
+          kind="method"
+          file="crates/maintrail-core/src/structure/mod.rs"
+          title="See who uses a file, and what it uses"
+        >
+          <p>
+            The <strong>File view</strong> puts callers on the left and calls on the right. TypeScript files are sorted into
+            compartments: public API, internal code, module init, types and config.
+          </p>
+          <Shot
+            dark={fileViewDark}
+            light={fileViewLight}
+            alt="The File view of LegendPopover.tsx, with its one caller on the left and the functions it calls on the right"
+          />
+          <Edge slot="next" label="3" raised><b>↺</b> Goes back to a function already on the path.</Edge>
+        </Step>
+
+        <Step
+          id="cycles"
+          symbol="find_cycles"
+          kind="function"
+          file="crates/maintrail-core/src/graph/cycles.rs"
+          recursive
+          title="Spot functions that call themselves"
+        >
+          <p>
+            The <strong>Cycles</strong> tab lists every place where calls lead back to where they started. Select one and it
+            stands out on the graph.
+          </p>
+          <Shot
+            dark={cyclesDark}
+            light={cyclesLight}
+            alt="The Cycles tab, with the recursive function retry highlighted and the other functions dimmed"
+          />
+          <Edge slot="next" label="4 ⏱"><b>⏱</b> Awaited. Language servers answer in the background.</Edge>
+        </Step>
+
+        <Step
+          id="languages"
+          symbol="resolve_answers"
+          kind="method"
+          file="crates/maintrail-lsp/src/resolve.rs"
+          title="Get a graph at once, then a better one"
+        >
+          <p>
+            Maintrail first matches calls by name, so you have a graph right away. If a language server is installed, it
+            then confirms, corrects or adds links.
+          </p>
+          <div class="table-scroll" tabindex="0" role="region" aria-label="Supported languages">
+            <table>
+              <thead>
+                <tr><th scope="col">Language</th><th scope="col">Where it starts</th><th scope="col">Language server</th></tr>
+              </thead>
+              <tbody>
+                <tr>
+                  <th scope="row">Rust</th>
+                  <td><code>main</code>, route attributes, Tauri commands, tests</td>
+                  <td>rust-analyzer</td>
+                </tr>
+                <tr>
+                  <th scope="row">TypeScript and JavaScript</th>
+                  <td><code>index</code> and <code>main</code> modules, Express and Next.js routes, React roots, tests</td>
+                  <td>typescript-language-server</td>
+                </tr>
+                <tr>
+                  <th scope="row">Python</th>
+                  <td><code>__main__</code> blocks, FastAPI and Flask routes, tests</td>
+                  <td>pyright</td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+          <p>The app can install these for you. The Python and TypeScript ones need Node.js.</p>
+          <Edge slot="next" label="5" conditional>A dashed line runs only under a condition. Here, if you trust the project.</Edge>
+        </Step>
+
+        <Step
+          id="privacy"
+          symbol="is_trusted"
+          kind="function"
+          file="src-tauri/src/trust.rs"
+          title="Your code is read, not run"
+        >
+          <p>
+            The analysis happens on your machine. Projects open in <strong>Restricted Mode</strong>, where language servers
+            don't run the project's own code.
+          </p>
+          <p>
+            Trusting a project lets them run its build scripts, procedural macros and TypeScript plugins, which can improve
+            results. Trust only code you would be willing to run.
+          </p>
+          <p>If you install a language server from the app, it is downloaded from GitHub or npm.</p>
+          <Edge slot="next" label="6" heuristic>A faded line was matched by name, not confirmed.</Edge>
+        </Step>
+
+        <Step
+          id="limits"
+          symbol="HeuristicResolver"
+          kind="struct"
+          file="crates/maintrail-core/src/resolve/heuristic.rs"
+          title="What it won't tell you"
+        >
+          <ul>
+            <li>It shows what the code can do, not what happened in a real run.</li>
+            <li>Some links may be missing or wrong, especially the faded ones.</li>
+            <li>It doesn't analyze code generated by macros, or show calls into libraries.</li>
+            <li>It's designed for projects of up to about 5,000 source files, and skips files over 2 MB.</li>
+          </ul>
+          <Edge slot="next" label="7">Your turn.</Edge>
+        </Step>
+
+        <Step id="download" symbol="main" kind="function" file="src-tauri/src/main.rs" entry title="Open your own project">
+          <Actions />
+          <h3>Installing on Windows</h3>
+          <p>
+            The installer isn't code-signed yet, so Windows may show "Windows protected your PC". Choose <strong
+              >More info</strong
+            >, then <strong>Run anyway</strong>. To check that your download is intact, compare it with the checksum in the
+            <a href={RELEASE_NOTES}>release notes</a>.
+          </p>
+          <p>You can also <a href={`${REPO}#install`}>build it from source</a>.</p>
+        </Step>
+      </div>
+    </main>
+
+    <footer class="wrap bottom">
+      <p>
+        Maintrail is open source under the <a href={`${REPO}/blob/main/LICENSE`}>MIT license</a>. This site doesn't track
+        you.
+      </p>
+      <ul>
+        <li><a href={`${REPO}/issues`}>Report a bug</a></li>
+        <li><a href={`${REPO}/blob/main/CONTRIBUTING.md`}>Contribute</a></li>
+        <li><a href={MACOS_VOTE}>Vote for macOS</a></li>
+        <li><a href={LINUX_VOTE}>Vote for Linux</a></li>
+      </ul>
+    </footer>
+
+    <script>
+      // The Demo needs room and a mouse. Phones and tablets keep the screenshot and load none of its code.
+      const roomy = window.matchMedia("(min-width: 900px) and (hover: hover) and (pointer: fine)");
+      const figure = document.getElementById("demo")!;
+
+      function showDemo() {
+        if (!roomy.matches || figure.dataset.live) return;
+        const demo = document.createElement("iframe");
+        demo.src = "/demo/";
+        demo.title = "Maintrail Demo: a Workflow you can explore";
+        figure.querySelector(".demo-frame")!.replaceChildren(demo);
+        figure.dataset.live = "true";
+      }
+
+      showDemo();
+      roomy.addEventListener("change", showDemo);
+    </script>
+  </body>
+</html>
+
+<style>
+  .top {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding-block: 1.25rem;
+  }
+
+  .brand {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.7rem;
+    color: var(--text-strong);
+    font-size: 1.25rem;
+    font-weight: 700;
+  }
+
+  .brand img {
+    border-radius: 9px;
+  }
+
+  .hero {
+    padding-block: clamp(1.75rem, 3vw, 2.75rem) clamp(2rem, 3vw, 2.75rem);
+  }
+
+  .hero h1 {
+    max-width: 21ch;
+  }
+
+  .intro > p {
+    margin: 1.5rem 0 2rem;
+    font-size: 1.1875rem;
+  }
+
+  @media (min-width: 900px) {
+    .hero h1 {
+      max-width: none;
+    }
+
+    .intro {
+      display: grid;
+      grid-template-columns: minmax(0, 1fr) auto;
+      gap: 4rem;
+      align-items: start;
+      margin-top: 2rem;
+    }
+
+    .intro > p {
+      margin: 0;
+    }
+  }
+
+  .demo-figure {
+    margin: 0;
+  }
+
+  .demo-frame {
+    max-width: 90rem;
+    margin-inline: auto;
+    padding-inline: clamp(0rem, 2vw, 2.5rem);
+  }
+
+  /* Too small to read at a phone's width: keep it larger and let it scroll sideways. */
+  @media (max-width: 899px) {
+    .demo-frame {
+      overflow-x: auto;
+    }
+
+    .demo-frame :global(img) {
+      width: 52rem;
+      max-width: none;
+    }
+  }
+
+  .demo-frame :global(iframe) {
+    display: block;
+    width: 100%;
+    height: 38rem;
+    border: 1px solid var(--border);
+    border-radius: 8px;
+  }
+
+  figcaption {
+    max-width: var(--page);
+    margin: 0.9rem auto 0;
+    padding-inline: clamp(1.25rem, 4vw, 2.5rem);
+    color: var(--muted);
+    font-size: 0.9375rem;
+  }
+
+  figcaption strong {
+    color: var(--text);
+  }
+
+  .demo-live,
+  [data-live] .demo-still {
+    display: none;
+  }
+
+  [data-live] .demo-live {
+    display: inline;
+  }
+
+  code {
+    font-family: var(--mono);
+    font-size: 0.9em;
+  }
+
+  .first-edge {
+    max-width: 24rem;
+    height: 9rem;
+  }
+
+  .trail :global(.body > p:first-of-type) {
+    margin-top: 1rem;
+  }
+
+  .trail :global(picture) {
+    display: block;
+    margin-top: 2rem;
+  }
+
+  .trail h3 {
+    margin-top: 2.5rem;
+  }
+
+  .trail :global(#download .for-windows),
+  .trail :global(#download .for-others) {
+    margin-top: 1.5rem;
+  }
+
+  .trail li {
+    margin-block: 0.5rem;
+  }
+
+  .trail ul {
+    margin: 1rem 0 0;
+    padding-left: 1.2rem;
+  }
+
+  .table-scroll {
+    margin-block: 1.75rem;
+    overflow-x: auto;
+  }
+
+  table {
+    width: 100%;
+    min-width: 36rem;
+    border-collapse: collapse;
+    font-size: 0.9875rem;
+    line-height: 1.5;
+    text-align: left;
+  }
+
+  th,
+  td {
+    padding: 0.75rem 1.5rem 0.75rem 0;
+    border-bottom: 1px solid var(--border);
+    vertical-align: top;
+  }
+
+  thead th {
+    color: var(--muted);
+    font-weight: 500;
+  }
+
+  tbody th {
+    color: var(--text-strong);
+    font-weight: 600;
+  }
+
+  .bottom {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: space-between;
+    gap: 1rem 3rem;
+    margin-top: 2rem;
+    padding-block: 2rem 3rem;
+    border-top: 1px solid var(--border);
+    font-size: 0.9375rem;
+  }
+
+  .bottom p,
+  .bottom ul {
+    margin: 0;
+  }
+
+  .bottom ul {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.5rem 1.5rem;
+    padding: 0;
+    list-style: none;
+  }
+</style>

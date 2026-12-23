@@ -1,8 +1,7 @@
 import { Handle, Position, type NodeProps } from "@xyflow/react";
 import { displayLabel } from "../details/displayLabel";
 import { formatScopedPath } from "../details/pathSuffix";
-import { NODE_HEIGHT, NODE_WIDTH } from "../layout/elkLayout";
-import { IN_RIGHT, OUT_LEFT } from "../layout/fileViewLayout";
+import { IN_RIGHT, NODE_HEIGHT, NODE_WIDTH, OUT_LEFT } from "../layout/nodeGeometry";
 import { CONTAINER_KINDS, type CodeFlowNode, type CodeFlowNodeData } from "../layout/viewModel";
 import { familyColorVar, symbolFamily } from "../theme/tokens";
 import type { CodeNode } from "../types/graph";
