@@ -3,6 +3,7 @@
 import type { Edge, Node } from "@xyflow/react";
 import type { ElkNode } from "elkjs/lib/elk.bundled.js";
 import { NODE_DIMENSIONS, NODE_WIDTH, elk } from "./elkLayout";
+import { IN_RIGHT, OUT_LEFT } from "./nodeGeometry";
 import type { CallFlowData } from "./viewModel";
 
 /** Room above a file-view compartment's symbols for its title. */
@@ -15,9 +16,7 @@ export const HOOKS_HEADER = 24;
 export const HOOK_ROW = 20;
 export const RETURNS_ROW = 22;
 
-/** Extra handles of nodes with `sideHandles`, for edges that do not run left to right. */
-export const IN_RIGHT = "in-right";
-export const OUT_LEFT = "out-left";
+/** Handle at the inner edge of a frame, for the edges to what it holds. */
 export const OUT_INNER = "out-inner";
 
 const HEADING_HEIGHT = 24;

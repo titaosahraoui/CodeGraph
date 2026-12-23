@@ -10,7 +10,8 @@ interface Props {
   onSelect: (nodeId: string) => void;
   onClose: () => void;
   readSnippet: (filePath: string, lineRange: [number, number]) => Promise<string>;
-  openInEditor: (filePath: string, line: number) => Promise<void>;
+  /** Left out where there is no editor to open. */
+  openInEditor?: (filePath: string, line: number) => Promise<void>;
   /** Open this function's workflow ("Trace from here"). */
   onTrace?: (nodeId: string) => void;
   /** Show call step order numbers (Workflow view only per ADR 0005). */
@@ -59,7 +60,7 @@ export function DetailsPanel({
   function openEditor() {
     const nodeId = node.id;
     setEditorFailure(null);
-    openInEditor(node.filePath, startLine).catch((e) => setEditorFailure({ nodeId, value: String(e) }));
+    openInEditor?.(node.filePath, startLine).catch((e) => setEditorFailure({ nodeId, value: String(e) }));
   }
 
   const label = displayLabel(node);
@@ -92,9 +93,11 @@ export function DetailsPanel({
         <span title={node.id}>
           {node.filePath}:{startLine}
         </span>
-        <button type="button" className="toolbar-button" onClick={openEditor}>
-          Open in VS Code
-        </button>
+        {openInEditor && (
+          <button type="button" className="toolbar-button" onClick={openEditor}>
+            Open in VS Code
+          </button>
+        )}
       </div>
       {editorError && <div className="details-error">{editorError}</div>}
       {onTrace && (node.kind === "function" || node.kind === "method") && (
