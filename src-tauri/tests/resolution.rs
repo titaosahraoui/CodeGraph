@@ -2,16 +2,16 @@
 //! the servers (here a scripted in-process resolver) and streams edge
 //! upgrades, then reports how each language went.
 
-use codegraph_app_lib::commands::{self, AppState, JobEvent, JobRequest};
-use codegraph_app_lib::servers::ServerResolver;
-use codegraph_core::structure::AmbiguousImport;
-use codegraph_core::walk::ProjectAnalysis;
-use codegraph_core::{
+use maintrail_app_lib::commands::{self, AppState, JobEvent, JobRequest};
+use maintrail_app_lib::servers::ServerResolver;
+use maintrail_core::structure::AmbiguousImport;
+use maintrail_core::walk::ProjectAnalysis;
+use maintrail_core::{
     Analysis, Archetype, ArchetypeConfidence, CallResolver, HeuristicResolver, ImportTypeUpgrade,
     JobControl, Language, MetadataUpgrades, NodeKind, NodeMetadataUpgrade, SiteAnswer, SiteRef,
     SymbolIndex,
 };
-use codegraph_lsp::{Fallback, FallbackReason, LanguageStatus};
+use maintrail_lsp::{Fallback, FallbackReason, LanguageStatus};
 use serde_json::Value;
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
@@ -300,7 +300,7 @@ fn server_answers_upgrade_edges_after_the_heuristic_snapshot() {
         graph
             .edges
             .iter()
-            .all(|e| e.resolution == codegraph_core::Resolution::Lsp)
+            .all(|e| e.resolution == maintrail_core::Resolution::Lsp)
     );
 }
 
@@ -326,7 +326,7 @@ fn a_language_without_a_server_reports_why_and_keeps_heuristic_edges() {
         graph
             .edges
             .iter()
-            .all(|e| e.resolution == codegraph_core::Resolution::Heuristic)
+            .all(|e| e.resolution == maintrail_core::Resolution::Heuristic)
     );
 }
 
@@ -541,7 +541,7 @@ fn metadata_upgraded_emits_before_resolver_status_with_monotonic_revision_and_ho
     let fake = graph.nodes.iter().find(|n| n.id == "src/main.ts::useFake").unwrap();
     assert_eq!(fake.archetype, None);
     assert_eq!(fake.archetype_confidence, Some(ArchetypeConfidence::Lsp));
-    assert!(graph.edges.iter().all(|e| e.resolution == codegraph_core::Resolution::Lsp));
+    assert!(graph.edges.iter().all(|e| e.resolution == maintrail_core::Resolution::Lsp));
     assert_ne!(fake.archetype, Some(Archetype::Hook));
 
     // In fallback mode (crash), hover returns {} silently with monotonic revision.

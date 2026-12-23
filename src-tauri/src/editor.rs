@@ -44,7 +44,7 @@ fn find_code(path_var: &OsStr) -> Result<PathBuf, String> {
         .ok_or_else(|| {
             "VS Code's `code` command is not on PATH. In VS Code, run \"Shell Command: Install \
              'code' command in PATH\" (macOS/Linux) or reinstall with \"Add to PATH\" (Windows), \
-             then restart CodeGraph."
+             then restart Maintrail."
                 .to_string()
         })
 }

@@ -5,15 +5,15 @@
 pub use crate::export::{ExportContents, export_filter, write_export};
 use crate::servers::{ResolverFactory, ServerResolver, detecting_resolvers};
 use crate::{editor, recent, trust};
-use codegraph_core::structure::{
+use maintrail_core::structure::{
     FileDetails, FileView, FolderDetails, ImportEdge, MapView, TreeEntry,
 };
-use codegraph_core::walk::{ProjectAnalysis, SkippedFile};
-use codegraph_core::{
+use maintrail_core::walk::{ProjectAnalysis, SkippedFile};
+use maintrail_core::{
     Analysis, AnalyzeError, CallEdge, CancelToken, CodeNode, GraphData, HeuristicResolver,
     JobControl, MetadataUpgrades, Phase, Progress, Resolution, analyze_job, reanalyze_job,
 };
-use codegraph_lsp::{LanguageStatus, LspOptions, LspResolver, Servers};
+use maintrail_lsp::{LanguageStatus, LspOptions, LspResolver, Servers};
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, HashMap};
 use std::ffi::OsStr;
@@ -466,7 +466,7 @@ impl Job {
             progress: &progress,
         };
         struct PassState {
-            answers: HashMap<codegraph_core::SiteRef, codegraph_core::SiteAnswer>,
+            answers: HashMap<maintrail_core::SiteRef, maintrail_core::SiteAnswer>,
             applied_metadata: MetadataUpgrades,
             shown: Arc<Analysis>,
         }

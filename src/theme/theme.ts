@@ -5,7 +5,7 @@ export type Theme = "dark" | "light";
 /** The part of `Storage` (localStorage) the theme needs. */
 export type ThemeStorage = Pick<Storage, "getItem" | "setItem">;
 
-const THEME_KEY = "codegraph.theme";
+const THEME_KEY = "maintrail.theme";
 
 const NO_STORAGE: ThemeStorage = { getItem: () => null, setItem: () => {} };
 

@@ -1,4 +1,4 @@
-//! CodeGraph desktop shell: a thin IPC layer over `codegraph-core`.
+//! Maintrail desktop shell: a thin IPC layer over `maintrail-core`.
 
 pub mod commands;
 mod editor;
@@ -7,8 +7,8 @@ mod recent;
 pub mod servers;
 mod trust;
 
-use codegraph_core::{CodeNode, GraphData, Language};
 use commands::{AppState, ExportContents, JobEvent, JobId, JobRequest};
+use maintrail_core::{CodeNode, GraphData, Language};
 use std::path::PathBuf;
 use tauri::{AppHandle, Emitter, Manager, State};
 
@@ -61,7 +61,7 @@ async fn list_language_servers(app: AppHandle) -> Result<Vec<servers::ServerInfo
 struct InstallProgress {
     language: Language,
     #[serde(flatten)]
-    step: codegraph_lsp::InstallStep,
+    step: maintrail_lsp::InstallStep,
 }
 
 /// Installs `language`'s server into app data, emitting
@@ -133,7 +133,7 @@ fn get_full_graph(state: State<'_, AppState>) -> Result<GraphData, String> {
 fn get_overview(
     state: State<'_, AppState>,
     expanded: Vec<String>,
-) -> Result<codegraph_core::structure::MapView, String> {
+) -> Result<maintrail_core::structure::MapView, String> {
     commands::get_overview(&state, &expanded)
 }
 
@@ -141,7 +141,7 @@ fn get_overview(
 fn get_folder_view(
     state: State<'_, AppState>,
     path: String,
-) -> Result<codegraph_core::structure::MapView, String> {
+) -> Result<maintrail_core::structure::MapView, String> {
     commands::get_folder_view(&state, &path)
 }
 
@@ -149,7 +149,7 @@ fn get_folder_view(
 fn get_file_view(
     state: State<'_, AppState>,
     path: String,
-) -> Result<codegraph_core::structure::FileView, String> {
+) -> Result<maintrail_core::structure::FileView, String> {
     commands::get_file_view(&state, &path)
 }
 
@@ -169,7 +169,7 @@ async fn get_hover_signatures(
 #[tauri::command]
 fn get_project_tree(
     state: State<'_, AppState>,
-) -> Result<Vec<codegraph_core::structure::TreeEntry>, String> {
+) -> Result<Vec<maintrail_core::structure::TreeEntry>, String> {
     commands::get_project_tree(&state)
 }
 
@@ -177,7 +177,7 @@ fn get_project_tree(
 fn get_file_details(
     state: State<'_, AppState>,
     path: String,
-) -> Result<codegraph_core::structure::FileDetails, String> {
+) -> Result<maintrail_core::structure::FileDetails, String> {
     commands::get_file_details(&state, &path)
 }
 
@@ -185,7 +185,7 @@ fn get_file_details(
 fn get_folder_details(
     state: State<'_, AppState>,
     path: String,
-) -> Result<codegraph_core::structure::FolderDetails, String> {
+) -> Result<maintrail_core::structure::FolderDetails, String> {
     commands::get_folder_details(&state, &path)
 }
 

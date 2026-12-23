@@ -1,6 +1,6 @@
 # Workflow trace consistency across React and server paths
 
-CodeGraph aligns **Workflow** (`"Trace from here"`), `DetailsPanel`, `Cycles`, and cross-view navigation with the 3-layer taxonomy, 3-band **node card**, 6-kind `EdgeKind` model, and visual encoding from [ADR 0002](./0002-three-layer-node-taxonomy.md)–[ADR 0008](./0008-structural-view-alignment.md). Every **Workflow** trace uses one shared `isTraceableRoot` / edge-eligibility predicate across BFS traversal, `wire` following, `+N more` truncation stubs, `DetailsPanel`, and Sidebar **Search**, while keeping `Group: None | File | Container` switching instant and strictly preserving context across **Workflow ↔ File view** jumps.
+Maintrail aligns **Workflow** (`"Trace from here"`), `DetailsPanel`, `Cycles`, and cross-view navigation with the 3-layer taxonomy, 3-band **node card**, 6-kind `EdgeKind` model, and visual encoding from [ADR 0002](./0002-three-layer-node-taxonomy.md)–[ADR 0008](./0008-structural-view-alignment.md). Every **Workflow** trace uses one shared `isTraceableRoot` / edge-eligibility predicate across BFS traversal, `wire` following, `+N more` truncation stubs, `DetailsPanel`, and Sidebar **Search**, while keeping `Group: None | File | Container` switching instant and strictly preserving context across **Workflow ↔ File view** jumps.
 
 ## Considered Options
 

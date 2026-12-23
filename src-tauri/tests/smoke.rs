@@ -1,6 +1,6 @@
 //! Smoke test: analysis through the command layer on a fixture project.
 
-use codegraph_app_lib::commands::{self, AppState};
+use maintrail_app_lib::commands::{self, AppState};
 use std::path::Path;
 
 fn fixture(name: &str) -> std::path::PathBuf {
@@ -164,7 +164,7 @@ struct ScratchDir(std::path::PathBuf);
 impl ScratchDir {
     fn new(name: &str) -> Self {
         let dir =
-            std::env::temp_dir().join(format!("codegraph-smoke-{name}-{}", std::process::id()));
+            std::env::temp_dir().join(format!("maintrail-smoke-{name}-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
         ScratchDir(dir)

@@ -49,7 +49,7 @@ type Role =
   | "types" | "barrel" | "other" | "mixed"; // 21 total; Role::Test deferred
 ```
 
-Key record extensions (mirrors `crates/codegraph-core/src/model.rs`, `src/types/graph.ts`, `src/types/structure.ts`):
+Key record extensions (mirrors `crates/maintrail-core/src/model.rs`, `src/types/graph.ts`, `src/types/structure.ts`):
 
 - **`CodeNode`:** keeps `id`, `label`, `kind`, `language`, `filePath`, `parentId?`, `lineRange`, `isEntryPoint`, `entryKind?`; adds `displayLabel?`, `archetype?`, `archetypeConfidence?`, `isExported?`, `isDefaultExport?`, `isAsync?`, `directive?`, `isAmbient?`, `summary?`, `signature?`, `ownerLabel?`, `overloadCount?`, and `hasOutgoingTraversableEdge?` (for `kind === "value"` traceability consistency).
 - **`CallEdge`:** keeps `id`, `source`, `target`, `order`, `edgeKind`, `contexts`, `isAwaited`, `resolution`, `isBackEdge`; adds `detail?: string` (short cue such as `onClick`, `use`, `route`, `mount`, `extends`, `implements`, `memo`, `withAuth`, `Props`).
@@ -175,10 +175,10 @@ Baseline contract in [design.md §5](../design.md#5-ipc-q8-q18). TypeScript-spec
 
 Pointer guide only (not pre-sliced tickets):
 
-1. **Core IR & graph model:** `crates/codegraph-core/src/model.rs`, `src/types/graph.ts`, `src/types/structure.ts`, `crates/codegraph-core/src/graph/{cycles,workflow}.rs` (`NodeKind`, `Archetype`, `EdgeKind`, `ImportMode`, `isTraceableRoot`, SCC/`isBackEdge` rules, `hasOutgoingTraversableEdge`).
-2. **TS/JS Pass 1 analyzer & core resolution:** `crates/codegraph-core/src/analyzers/typescript`, `crates/codegraph-core/src/resolve/{heuristic,tsconfig,typescript}.rs` (facets, wrappers, `effect` nodes, `displayLabel`/TSDoc/signatures, `wire`/`typeRef` sites, implicit `isTypeOnly`, barrels, Express/Next.js naming).
-3. **Pass 2 LSP oracle & IPC:** `crates/codegraph-lsp/src/{client,resolve,location}.rs`, `src-tauri/src/{commands,lib}.rs` (`node_modules` & local guards, `ensure_open`, `typeDefinition`, `get_hover_signatures`, `analysis://metadata-upgraded`, `revision`, `FallbackReason::Untrusted`).
-4. **Structural analysis:** `crates/codegraph-core/src/structure/{imports,roles,tree,mod}.rs` (21 roles, whole-file shape precedence, `column`, `reachability_roots` vs `overview_roots`, `ImportEdge` merge, `reached()`, `ExportEntry[]`, split counts, `unreachedCount`).
+1. **Core IR & graph model:** `crates/maintrail-core/src/model.rs`, `src/types/graph.ts`, `src/types/structure.ts`, `crates/maintrail-core/src/graph/{cycles,workflow}.rs` (`NodeKind`, `Archetype`, `EdgeKind`, `ImportMode`, `isTraceableRoot`, SCC/`isBackEdge` rules, `hasOutgoingTraversableEdge`).
+2. **TS/JS Pass 1 analyzer & core resolution:** `crates/maintrail-core/src/analyzers/typescript`, `crates/maintrail-core/src/resolve/{heuristic,tsconfig,typescript}.rs` (facets, wrappers, `effect` nodes, `displayLabel`/TSDoc/signatures, `wire`/`typeRef` sites, implicit `isTypeOnly`, barrels, Express/Next.js naming).
+3. **Pass 2 LSP oracle & IPC:** `crates/maintrail-lsp/src/{client,resolve,location}.rs`, `src-tauri/src/{commands,lib}.rs` (`node_modules` & local guards, `ensure_open`, `typeDefinition`, `get_hover_signatures`, `analysis://metadata-upgraded`, `revision`, `FallbackReason::Untrusted`).
+4. **Structural analysis:** `crates/maintrail-core/src/structure/{imports,roles,tree,mod}.rs` (21 roles, whole-file shape precedence, `column`, `reachability_roots` vs `overview_roots`, `ImportEdge` merge, `reached()`, `ExportEntry[]`, split counts, `unreachedCount`).
 5. **Frontend layout, views & chrome:** `src/layout/{viewModel,grouping,elkLayout}.ts`, `src/map/{mapElements,roleColors,MapActions}.ts`, `src/nav/history.ts`, `src/sidebar/entryGroups.ts`, `src/details/{nodeDetails,signature}.ts`, `src/components/{FlowNode,MapNodes,GroupNode,SummaryNode,BackEdge,ImportEdge,GraphCanvas,DetailsPanel,MapDetailsPanel,Sidebar,Explorer}.tsx` (plus new rail & Legend components).
 
 ---

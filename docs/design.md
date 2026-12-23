@@ -1,6 +1,6 @@
-# CodeGraph — Design
+# Maintrail — Design
 
-CodeGraph is a desktop app (Tauri v2) that opens a local codebase (Rust, Python, TypeScript/JavaScript), statically analyzes it, and renders interactive **workflow graphs**: who calls whom, in what **execution order**, under what **control-flow context**, starting from detected **entry points**.
+Maintrail is a desktop app (Tauri v2) that opens a local codebase (Rust, Python, TypeScript/JavaScript), statically analyzes it, and renders interactive **workflow graphs**: who calls whom, in what **execution order**, under what **control-flow context**, starting from detected **entry points**.
 
 Status: design agreed 2026-12-02 (grilling session, decisions Q1–Q32 below). TypeScript graph-representation revisions (2026-12): see [typescript-graph-representation.md](./specs/typescript-graph-representation.md) and [ADR 0001](./adr/0001-import-edges-for-structural-views.md)–[ADR 0009](./adr/0009-workflow-trace-consistency.md).
 
@@ -9,16 +9,16 @@ Status: design agreed 2026-12-02 (grilling session, decisions Q1–Q32 below). T
 ## 1. Architecture
 
 ```text
-code-graph/
+maintrail/
 ├── Cargo.toml                      # workspace: crates/*, src-tauri
 ├── crates/
-│   ├── codegraph-core/             # NO tauri / tokio dependency
+│   ├── maintrail-core/             # NO tauri / tokio dependency
 │   │   ├── src/model.rs            # IR structs (serde, camelCase)
 │   │   ├── src/analyzers/          # LanguageAnalyzer trait + rust.rs, python.rs, typescript.rs
 │   │   ├── src/walk.rs             # ignore::WalkBuilder + rayon parse
 │   │   ├── src/resolve/            # CallResolver trait + heuristic resolver
 │   │   └── src/graph.rs            # petgraph assembly, SCCs, back-edges, subgraph
-│   └── codegraph-lsp/              # thin LSP client (lsp-types + tokio::process), impl CallResolver
+│   └── maintrail-lsp/              # thin LSP client (lsp-types + tokio::process), impl CallResolver
 ├── src-tauri/                      # IPC only: commands, events, managed state
 └── src/                            # React + TypeScript UI
     ├── types/graph.ts              # mirrors the IR
@@ -34,7 +34,7 @@ code-graph/
 
 **Division of labour (Q14, revised by [ADR 0006](./adr/0006-extraction-tiering-and-lsp-scope.md)):** tree-sitter + core cross-file lookup (Pass 1) own 100% of structural identity — nodes, stable IDs, display labels, facets, compartments, call/wire/typeRef sites, evaluation order, control-flow contexts, and baseline metadata. For TypeScript, the LSP (Pass 2) is a bounded, read-only **resolution and type-enrichment oracle**: `textDocument/definition`, `textDocument/implementation` (dispatch, ≤5 impls), `textDocument/typeDefinition` (receiver/wrapper identity), and cached on-demand `textDocument/hover` (`quickinfo` return types). `documentSymbol`, `semanticTokens`, `references`, and `callHierarchy` are excluded. A definition outside the repo root — or under `<root>/node_modules/**` — ⇒ external (`SiteAnswer::External`). Rust and Python retain definition-only resolution until their own maps.
 
-**Resolver seam (Q19):** `codegraph-core` defines `CallResolver`; the heuristic resolver lives in core; `codegraph-lsp` implements the LSP resolver. Core tests use a fake resolver; real-server tests are `#[ignore]`.
+**Resolver seam (Q19):** `maintrail-core` defines `CallResolver`; the heuristic resolver lives in core; `maintrail-lsp` implements the LSP resolver. Core tests use a fake resolver; real-server tests are `#[ignore]`.
 
 ---
 
@@ -106,7 +106,7 @@ Beside symbol edges the analysis has file-to-file **import edges** `{ source, ta
 
 A **role** (`entry`, `middleware`, `router`, `controller`, `registry`, `service`, `repository`, `model`, `util`, `page`, `layout`, `component`, `hook`, `store`, `api`, `schema`, `config`, `types`, `barrel`, `other`, `mixed` — 21 total; `Role::Test` deferred per **ADR 0008**) is classified with precedence: (1) `overview_root` `Entry`, (2) whole-file shape (`barrel` for pure re-export files; `types` for `.d.ts` or declaration-only type files), (3) file-name stems/suffixes, (4) nearest enclosing folder name; a folder takes its own name's role, else the role all its files share, else `mixed`. Roles decide colour and left-to-right column only (`schema: 7`, `config: 8`, `types: 9`, `barrel: None`), never which edges exist. Per **ADR 0008**, entry roots split into `reachability_roots` (`Main`, `Module`, `ReactRoot`, `EntryKind::Route`, and Next.js App/Pages `page`/`layout`) and `overview_roots` (preferring `Main`/`Module`/`ReactRoot`, falling back to collapsed route/page folders when no single root exists).
 
-Views (all in `codegraph-core::structure`): **overview** (overview entry files and their direct imports, folders standing in for files; `expanded` ids grow only themselves: a folder opens into the files reached plus a "+N more" stub, a file shows its own imports; `"Types"` off hides type-only edges and everything only they bring in; "+N more" leaves out `types` files hidden that way and counts the other files), **folder view** (direct files and sub-folders including in-folder `types`/`barrel` files, imports among them, one hop outside grouped by folder), **file view** (six uniform optional compartments — **Entry & Public API**, **Internal**, **Module init**, **Types & Contracts**, **Schemas, Contexts & Config**, **Re-exports** — with an outer-right **Static declarations rail**, edge-driven promotion onto the flow canvas, pure barrels rendering **Re-exports** only, and one-hop crossing-edge neighbours including `typeRef` when `"Types"` is on; see ADR 0004/0007), **project tree** (listed files with role and reached flag; ambient `.d.ts` stays `reached: false` factually and renders as `ambient` in **Explorer**), file and folder details (`ExportEntry[]`, split value/type counts, `literalImporterCount`, `unreachedCount`). The **workflow** is reached by "Trace from here".
+Views (all in `maintrail-core::structure`): **overview** (overview entry files and their direct imports, folders standing in for files; `expanded` ids grow only themselves: a folder opens into the files reached plus a "+N more" stub, a file shows its own imports; `"Types"` off hides type-only edges and everything only they bring in; "+N more" leaves out `types` files hidden that way and counts the other files), **folder view** (direct files and sub-folders including in-folder `types`/`barrel` files, imports among them, one hop outside grouped by folder), **file view** (six uniform optional compartments — **Entry & Public API**, **Internal**, **Module init**, **Types & Contracts**, **Schemas, Contexts & Config**, **Re-exports** — with an outer-right **Static declarations rail**, edge-driven promotion onto the flow canvas, pure barrels rendering **Re-exports** only, and one-hop crossing-edge neighbours including `typeRef` when `"Types"` is on; see ADR 0004/0007), **project tree** (listed files with role and reached flag; ambient `.d.ts` stays `reached: false` factually and renders as `ambient` in **Explorer**), file and folder details (`ExportEntry[]`, split value/type counts, `literalImporterCount`, `unreachedCount`). The **workflow** is reached by "Trace from here".
 
 ### IR rules
 - **Order (Q4, refined by ADR 0005/0009):** evaluation (post-order) order — in `a(b(), c())` the order is b=1, c=2, a=3. One edge **per site**; parallel symbol edges merge by **`(source, target, edgeKind)`** (not `(source, target)`). `conditional` merges via `every`; `loop`, `awaited`, `backEdge`, and `heuristic` merge via `some` (tracking `heuristicCount` / `totalCount` and deduplicated sorted `details`). Step numbers (`1, 4, 7`) appear only in **Workflow** (`wire` keeps source-order `order` integers); **File view** shows `×N` when `N ≥ 2`.
@@ -203,7 +203,7 @@ The graph lives in Tauri managed state; only subgraphs cross IPC.
 
 - **Files (Q12):** `.rs`, `.py`, `.ts`, `.tsx`, `.js`, `.jsx`, `.mjs`.
 - **Scale (Q11):** up to ~5k source files. Always skip `node_modules`, `target`, `.venv`, `venv`, `dist`, `build`, `__pycache__`, `.git` even if not git-ignored.
-- **Testing (Q13):** test-first fixture tests in `codegraph-core` (snippet → `insta` JSON snapshot); light Vitest on layout adapter and grouping.
+- **Testing (Q13):** test-first fixture tests in `maintrail-core` (snippet → `insta` JSON snapshot); light Vitest on layout adapter and grouping.
 - **Packaging (Q30):** `pnpm tauri dev`; `pnpm tauri build` unsigned MSI/NSIS for personal use. No signing/updater in v1.
 - **Deferred:** Rust/Python import edges and taxonomy/visual updates, AI/LLM summaries, extra frameworks (Angular, Vue, Svelte, NestJS decorators, GraphQL/Prisma codegen), `Role::Test`, native TypeScript 7 LSP migration (`tsgo lsp -stdio` / `tsc --lsp --stdio`), file watching, inheritance edges beyond `typeRef`, macro expansion analysis, persistent analysis cache, multi-project tabs, signing/auto-update.
 
@@ -211,6 +211,6 @@ The graph lives in Tauri managed state; only subgraphs cross IPC.
 
 1. **Core + Rust analyzer** — workspace, IR, walker, Rust analyzer, heuristic resolver, petgraph (SCCs, back-edges, subgraph), fixture tests.
 2. **Tauri shell + UI** — IPC commands/events, sidebar, ELK canvas, grouping, details panel, export.
-3. **LSP resolver** — `codegraph-lsp`, server detection/install, rust-analyzer first, progressive edge upgrades, trust toggle.
+3. **LSP resolver** — `maintrail-lsp`, server detection/install, rust-analyzer first, progressive edge upgrades, trust toggle.
 4. **TypeScript analyzer** — TS/TSX/JS, JSX render edges, Express/Next/React entry points, tsserver.
 5. **Python analyzer** — Python entry points, pyright.

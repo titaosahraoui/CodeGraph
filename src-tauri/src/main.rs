@@ -2,5 +2,5 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 fn main() {
-    codegraph_app_lib::run()
+    maintrail_app_lib::run()
 }
