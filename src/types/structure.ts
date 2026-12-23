@@ -1,4 +1,4 @@
-// Mirrors the engine's structural views (crates/codegraph-core/src/structure).
+// Mirrors the engine's structural views (crates/maintrail-core/src/structure).
 
 import type {
   Archetype,

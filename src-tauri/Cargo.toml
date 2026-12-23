@@ -1,25 +1,25 @@
 [package]
-name = "codegraph-app"
+name = "maintrail-app"
 version = "0.1.0"
-description = "CodeGraph desktop shell: IPC over the analysis engine"
+description = "Maintrail desktop shell: IPC over the analysis engine"
 edition = "2024"
 
 [lib]
 # The `_lib` suffix avoids a lib/bin name clash on Windows (rust-lang/cargo#8519).
-name = "codegraph_app_lib"
+name = "maintrail_app_lib"
 crate-type = ["staticlib", "cdylib", "rlib"]
 
 [build-dependencies]
 tauri-build = { version = "2", features = [] }
 
 [dependencies]
-codegraph-core = { path = "../crates/codegraph-core" }
+maintrail-core = { path = "../crates/maintrail-core" }
 tauri = { version = "2", features = [] }
 tauri-plugin-dialog = "2"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 base64 = "0.22"
-codegraph-lsp = { version = "0.1.0", path = "../crates/codegraph-lsp" }
+maintrail-lsp = { version = "0.1.0", path = "../crates/maintrail-lsp" }
 
 [dev-dependencies]
 tempfile = "3.27.0"

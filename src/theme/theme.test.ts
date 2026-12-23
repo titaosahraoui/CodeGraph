@@ -44,7 +44,7 @@ describe("theme", () => {
 
   it("ignores a stored value it does not know", () => {
     const storage = memoryStorage();
-    storage.setItem("codegraph.theme", "sepia");
+    storage.setItem("maintrail.theme", "sepia");
     expect(loadTheme(storage)).toBe("dark");
   });
 

@@ -32,7 +32,7 @@ jobs:
 
   rust:
     name: Rust
-    # Windows is the platform CodeGraph ships on.
+    # Windows is the platform Maintrail ships on.
     runs-on: windows-latest
     timeout-minutes: 45
     steps:

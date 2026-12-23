@@ -19,7 +19,7 @@ export interface LanguageGroup {
   kinds: KindGroup[];
 }
 
-// Same order as the engine's enums (crates/codegraph-core/src/model.rs).
+// Same order as the engine's enums (crates/maintrail-core/src/model.rs).
 const LANGUAGE_ORDER: Language[] = ["rust", "python", "typescript"];
 const KIND_ORDER: EntryKind[] = ["main", "route", "command", "test", "reactRoot", "module"];
 

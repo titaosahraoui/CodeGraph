@@ -1,6 +1,6 @@
 //! Export seam: writing what the front end exports to the file the user chose.
 
-use codegraph_app_lib::commands::{self, ExportContents};
+use maintrail_app_lib::commands::{self, ExportContents};
 use tempfile::TempDir;
 
 #[test]
