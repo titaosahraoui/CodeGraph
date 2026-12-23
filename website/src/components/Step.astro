@@ -1,0 +1,151 @@
+---
+// One node of the page's own workflow: the function behind a feature, and what the feature does.
+import FunctionIcon from "@vscode/codicons/src/icons/symbol-method.svg";
+import StructIcon from "@vscode/codicons/src/icons/symbol-structure.svg";
+import EntryIcon from "@vscode/codicons/src/icons/play.svg";
+import { CONDITIONAL_DASH } from "../../../src/theme/tokens";
+import { source } from "../links";
+
+interface Props {
+  id: string;
+  /** The symbol's name, kind and file in this repository. */
+  symbol: string;
+  kind: "function" | "method" | "struct";
+  file: string;
+  entry?: boolean;
+  /** Draws the edge a recursive function has back to itself. */
+  recursive?: boolean;
+  title: string;
+}
+
+const { id, symbol, kind, file, entry, recursive, title } = Astro.props;
+const Icon = kind === "struct" ? StructIcon : FunctionIcon;
+---
+
+<section class="step" id={id} aria-labelledby={`${id}-title`}>
+  <div class="node">
+    {
+      recursive && (
+        <svg class="back-edge" viewBox="0 0 240 64" aria-hidden="true">
+          <path
+            d="M 236 62 C 268 2, -28 2, 4 62"
+            fill="none"
+            stroke="var(--back-edge)"
+            stroke-width={1.8}
+            stroke-dasharray={CONDITIONAL_DASH}
+          />
+          <text x="120" y="21" text-anchor="middle" fill="var(--back-edge)">↺</text>
+        </svg>
+      )
+    }
+    <a class:list={["card", { entry }]} href={source(file)} title={`${file} on GitHub`}>
+      <span class="card-name">
+        {entry && <EntryIcon class="card-entry" width={16} height={16} aria-hidden="true" />}
+        <Icon class="card-icon" width={16} height={16} aria-hidden="true" />
+        {symbol}
+      </span>
+      <span class="card-meta"><span>{kind}</span><span>{file.split("/").pop()}</span></span>
+    </a>
+  </div>
+  <div class="body">
+    <h2 id={`${id}-title`}>{title}</h2>
+    <slot />
+  </div>
+  <div class="next"><slot name="next" /></div>
+</section>
+
+<style>
+  .step {
+    display: grid;
+    grid-template-rows: auto 1fr;
+    grid-template-columns: 15rem minmax(0, 1fr);
+    column-gap: 4rem;
+    scroll-margin-top: 2rem;
+  }
+
+  .node {
+    position: relative;
+  }
+
+  .card {
+    display: flex;
+    flex-direction: column;
+    gap: 0.3rem;
+    padding: 0.8rem 0.9rem;
+    background: var(--panel);
+    border: 1px solid var(--border);
+    border-left: 3px solid var(--rust);
+    border-radius: 6px;
+    color: var(--text);
+    text-decoration: none;
+  }
+
+  .card:hover {
+    background: var(--hover);
+  }
+
+  .card.entry {
+    border-color: var(--accent);
+    box-shadow: 0 0 0 1px var(--accent);
+  }
+
+  .card-name {
+    display: flex;
+    align-items: center;
+    gap: 0.4rem;
+    color: var(--text-strong);
+    font-weight: 650;
+  }
+
+  .card-icon {
+    color: var(--rust);
+  }
+
+  .card-entry {
+    color: var(--link);
+  }
+
+  .card-meta {
+    display: flex;
+    justify-content: space-between;
+    gap: 0.75rem;
+    color: var(--muted);
+    font-size: 0.8125rem;
+  }
+
+  .back-edge {
+    position: absolute;
+    bottom: calc(100% - 2px);
+    left: 0;
+    width: 100%;
+    overflow: visible;
+    font-size: 15px;
+    pointer-events: none;
+  }
+
+  .body {
+    grid-row: 1 / span 2;
+    grid-column: 2;
+    padding-bottom: 7rem;
+  }
+
+  @media (max-width: 899px) {
+    .step {
+      grid-template-columns: minmax(0, 1fr);
+    }
+
+    .body {
+      grid-row: auto;
+      grid-column: auto;
+      padding: 1.5rem 0 1rem;
+    }
+
+    .card {
+      max-width: 18rem;
+    }
+
+    .back-edge {
+      max-width: 18rem;
+    }
+  }
+</style>

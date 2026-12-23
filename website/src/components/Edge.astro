@@ -1,0 +1,92 @@
+---
+// One edge of the page's own workflow, drawn with the app's edge styles.
+import { CONDITIONAL_DASH, EDGE_KIND_TOKENS, FULL_HEURISTIC_OPACITY } from "../../../src/theme/tokens";
+
+interface Props {
+  /** Step number and marks, as the app labels an edge. */
+  label: string;
+  conditional?: boolean;
+  heuristic?: boolean;
+  /** Keeps the note clear of the loop drawn above a recursive function. */
+  raised?: boolean;
+}
+
+const { label, conditional, heuristic, raised } = Astro.props;
+---
+
+<div class:list={["edge", { raised }]}>
+  <svg class="edge-line" width="16" height="100%" aria-hidden="true" opacity={heuristic ? FULL_HEURISTIC_OPACITY : 1}>
+    <line
+      x1="8"
+      y1="0"
+      x2="8"
+      y2="100%"
+      stroke="var(--edge-call)"
+      stroke-width={EDGE_KIND_TOKENS.call.width}
+      stroke-dasharray={conditional ? CONDITIONAL_DASH : undefined}></line>
+  </svg>
+  <svg class="edge-tip" width="16" height="12" viewBox="0 0 16 12" aria-hidden="true">
+    <path d="M2 0 L14 0 L8 12 z" fill="var(--edge-call)"></path>
+  </svg>
+  <span class="edge-label" aria-hidden="true">{label}</span>
+  <p class="edge-note"><slot /></p>
+</div>
+
+<style>
+  .edge {
+    position: relative;
+    min-height: 7.5rem;
+    height: 100%;
+  }
+
+  .edge-line,
+  .edge-tip {
+    position: absolute;
+    left: 1.5rem;
+  }
+
+  .edge-line {
+    top: 0;
+    height: calc(100% - 10px);
+  }
+
+  .edge-tip {
+    bottom: 0;
+  }
+
+  .edge-label {
+    position: absolute;
+    bottom: 3.25rem;
+    left: 2rem;
+    padding: 0.1rem 0.4rem;
+    background: var(--bg);
+    border-radius: 4px;
+    color: var(--text-strong);
+    font: 600 0.875rem/1.4 var(--mono);
+    transform: translateX(-50%);
+    white-space: nowrap;
+  }
+
+  .edge-note {
+    position: absolute;
+    right: 0;
+    bottom: 1.6rem;
+    left: 4rem;
+    margin: 0;
+    color: var(--muted);
+    font-size: 0.875rem;
+    line-height: 1.45;
+  }
+
+  .raised .edge-label {
+    bottom: 6.9rem;
+  }
+
+  .raised .edge-note {
+    bottom: 5.25rem;
+  }
+
+  .raised {
+    min-height: 11rem;
+  }
+</style>

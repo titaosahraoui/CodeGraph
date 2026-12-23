@@ -1,0 +1,936 @@
+{
+  "workflows": {
+    "src/auth.rs::Session.close": {
+      "nodes": [
+        {
+          "id": "src/auth.rs::Session.close",
+          "label": "close",
+          "kind": "method",
+          "language": "rust",
+          "filePath": "src/auth.rs",
+          "parentId": "src/auth.rs::Session",
+          "lineRange": [
+            12,
+            14
+          ],
+          "isEntryPoint": false
+        },
+        {
+          "id": "src/auth.rs::Session.flush",
+          "label": "flush",
+          "kind": "method",
+          "language": "rust",
+          "filePath": "src/auth.rs",
+          "parentId": "src/auth.rs::Session",
+          "lineRange": [
+            16,
+            18
+          ],
+          "isEntryPoint": false
+        },
+        {
+          "id": "src/auth.rs::Session",
+          "label": "Session",
+          "kind": "struct",
+          "language": "rust",
+          "filePath": "src/auth.rs",
+          "lineRange": [
+            3,
+            5
+          ],
+          "isEntryPoint": false
+        }
+      ],
+      "edges": [
+        {
+          "id": "src/auth.rs::Session.close->src/auth.rs::Session.flush#1",
+          "source": "src/auth.rs::Session.close",
+          "target": "src/auth.rs::Session.flush",
+          "order": 1,
+          "edgeKind": "call",
+          "contexts": [],
+          "isAwaited": false,
+          "resolution": "lsp",
+          "isBackEdge": false
+        }
+      ],
+      "cycles": []
+    },
+    "src/auth.rs::Session.flush": {
+      "nodes": [
+        {
+          "id": "src/auth.rs::Session.flush",
+          "label": "flush",
+          "kind": "method",
+          "language": "rust",
+          "filePath": "src/auth.rs",
+          "parentId": "src/auth.rs::Session",
+          "lineRange": [
+            16,
+            18
+          ],
+          "isEntryPoint": false
+        },
+        {
+          "id": "src/auth.rs::Session",
+          "label": "Session",
+          "kind": "struct",
+          "language": "rust",
+          "filePath": "src/auth.rs",
+          "lineRange": [
+            3,
+            5
+          ],
+          "isEntryPoint": false
+        }
+      ],
+      "edges": [],
+      "cycles": []
+    },
+    "src/auth.rs::Session.new": {
+      "nodes": [
+        {
+          "id": "src/auth.rs::Session.new",
+          "label": "new",
+          "kind": "method",
+          "language": "rust",
+          "filePath": "src/auth.rs",
+          "parentId": "src/auth.rs::Session",
+          "lineRange": [
+            8,
+            10
+          ],
+          "isEntryPoint": false
+        },
+        {
+          "id": "src/auth.rs::Session",
+          "label": "Session",
+          "kind": "struct",
+          "language": "rust",
+          "filePath": "src/auth.rs",
+          "lineRange": [
+            3,
+            5
+          ],
+          "isEntryPoint": false
+        }
+      ],
+      "edges": [
+        {
+          "id": "src/auth.rs::Session.new->src/auth.rs::Session#1",
+          "source": "src/auth.rs::Session.new",
+          "target": "src/auth.rs::Session",
+          "order": 1,
+          "edgeKind": "instantiate",
+          "contexts": [],
+          "isAwaited": false,
+          "resolution": "heuristic",
+          "isBackEdge": false
+        }
+      ],
+      "cycles": []
+    },
+    "src/auth.rs::login": {
+      "nodes": [
+        {
+          "id": "src/auth.rs::login",
+          "label": "login",
+          "kind": "function",
+          "language": "rust",
+          "filePath": "src/auth.rs",
+          "lineRange": [
+            21,
+            25
+          ],
+          "isEntryPoint": false
+        },
+        {
+          "id": "src/auth.rs::Session.new",
+          "label": "new",
+          "kind": "method",
+          "language": "rust",
+          "filePath": "src/auth.rs",
+          "parentId": "src/auth.rs::Session",
+          "lineRange": [
+            8,
+            10
+          ],
+          "isEntryPoint": false
+        },
+        {
+          "id": "src/db/mod.rs::audit",
+          "label": "audit",
+          "kind": "function",
+          "language": "rust",
+          "filePath": "src/db/mod.rs",
+          "lineRange": [
+            5,
+            9
+          ],
+          "isEntryPoint": false
+        },
+        {
+          "id": "src/db/query.rs::find_user",
+          "label": "find_user",
+          "kind": "function",
+          "language": "rust",
+          "filePath": "src/db/query.rs",
+          "lineRange": [
+            1,
+            3
+          ],
+          "isEntryPoint": false
+        },
+        {
+          "id": "src/auth.rs::Session",
+          "label": "Session",
+          "kind": "struct",
+          "language": "rust",
+          "filePath": "src/auth.rs",
+          "lineRange": [
+            3,
+            5
+          ],
+          "isEntryPoint": false
+        },
+        {
+          "id": "src/db/mod.rs::retry",
+          "label": "retry",
+          "kind": "function",
+          "language": "rust",
+          "filePath": "src/db/mod.rs",
+          "lineRange": [
+            11,
+            15
+          ],
+          "isEntryPoint": false
+        }
+      ],
+      "edges": [
+        {
+          "id": "src/auth.rs::Session.new->src/auth.rs::Session#1",
+          "source": "src/auth.rs::Session.new",
+          "target": "src/auth.rs::Session",
+          "order": 1,
+          "edgeKind": "instantiate",
+          "contexts": [],
+          "isAwaited": false,
+          "resolution": "heuristic",
+          "isBackEdge": false
+        },
+        {
+          "id": "src/auth.rs::login->src/db/query.rs::find_user#1",
+          "source": "src/auth.rs::login",
+          "target": "src/db/query.rs::find_user",
+          "order": 1,
+          "edgeKind": "call",
+          "contexts": [],
+          "isAwaited": false,
+          "resolution": "lsp",
+          "isBackEdge": false
+        },
+        {
+          "id": "src/auth.rs::login->src/db/mod.rs::audit#2",
+          "source": "src/auth.rs::login",
+          "target": "src/db/mod.rs::audit",
+          "order": 2,
+          "edgeKind": "call",
+          "contexts": [],
+          "isAwaited": false,
+          "resolution": "lsp",
+          "isBackEdge": false
+        },
+        {
+          "id": "src/auth.rs::login->src/auth.rs::Session.new#3",
+          "source": "src/auth.rs::login",
+          "target": "src/auth.rs::Session.new",
+          "order": 3,
+          "edgeKind": "instantiate",
+          "contexts": [],
+          "isAwaited": false,
+          "resolution": "lsp",
+          "isBackEdge": false
+        },
+        {
+          "id": "src/db/mod.rs::audit->src/db/mod.rs::retry#2",
+          "source": "src/db/mod.rs::audit",
+          "target": "src/db/mod.rs::retry",
+          "order": 2,
+          "edgeKind": "call",
+          "contexts": [
+            "conditional"
+          ],
+          "isAwaited": false,
+          "resolution": "lsp",
+          "isBackEdge": false
+        },
+        {
+          "id": "src/db/mod.rs::retry->src/db/mod.rs::retry#1",
+          "source": "src/db/mod.rs::retry",
+          "target": "src/db/mod.rs::retry",
+          "order": 1,
+          "edgeKind": "call",
+          "contexts": [
+            "conditional"
+          ],
+          "isAwaited": false,
+          "resolution": "lsp",
+          "isBackEdge": true
+        }
+      ],
+      "cycles": [
+        [
+          "src/db/mod.rs::retry"
+        ]
+      ]
+    },
+    "src/db/mod.rs::audit": {
+      "nodes": [
+        {
+          "id": "src/db/mod.rs::audit",
+          "label": "audit",
+          "kind": "function",
+          "language": "rust",
+          "filePath": "src/db/mod.rs",
+          "lineRange": [
+            5,
+            9
+          ],
+          "isEntryPoint": false
+        },
+        {
+          "id": "src/db/mod.rs::retry",
+          "label": "retry",
+          "kind": "function",
+          "language": "rust",
+          "filePath": "src/db/mod.rs",
+          "lineRange": [
+            11,
+            15
+          ],
+          "isEntryPoint": false
+        }
+      ],
+      "edges": [
+        {
+          "id": "src/db/mod.rs::audit->src/db/mod.rs::retry#2",
+          "source": "src/db/mod.rs::audit",
+          "target": "src/db/mod.rs::retry",
+          "order": 2,
+          "edgeKind": "call",
+          "contexts": [
+            "conditional"
+          ],
+          "isAwaited": false,
+          "resolution": "lsp",
+          "isBackEdge": false
+        },
+        {
+          "id": "src/db/mod.rs::retry->src/db/mod.rs::retry#1",
+          "source": "src/db/mod.rs::retry",
+          "target": "src/db/mod.rs::retry",
+          "order": 1,
+          "edgeKind": "call",
+          "contexts": [
+            "conditional"
+          ],
+          "isAwaited": false,
+          "resolution": "lsp",
+          "isBackEdge": true
+        }
+      ],
+      "cycles": [
+        [
+          "src/db/mod.rs::retry"
+        ]
+      ]
+    },
+    "src/db/mod.rs::retry": {
+      "nodes": [
+        {
+          "id": "src/db/mod.rs::retry",
+          "label": "retry",
+          "kind": "function",
+          "language": "rust",
+          "filePath": "src/db/mod.rs",
+          "lineRange": [
+            11,
+            15
+          ],
+          "isEntryPoint": false
+        }
+      ],
+      "edges": [
+        {
+          "id": "src/db/mod.rs::retry->src/db/mod.rs::retry#1",
+          "source": "src/db/mod.rs::retry",
+          "target": "src/db/mod.rs::retry",
+          "order": 1,
+          "edgeKind": "call",
+          "contexts": [
+            "conditional"
+          ],
+          "isAwaited": false,
+          "resolution": "lsp",
+          "isBackEdge": true
+        }
+      ],
+      "cycles": [
+        [
+          "src/db/mod.rs::retry"
+        ]
+      ]
+    },
+    "src/db/query.rs::find_user": {
+      "nodes": [
+        {
+          "id": "src/db/query.rs::find_user",
+          "label": "find_user",
+          "kind": "function",
+          "language": "rust",
+          "filePath": "src/db/query.rs",
+          "lineRange": [
+            1,
+            3
+          ],
+          "isEntryPoint": false
+        }
+      ],
+      "edges": [],
+      "cycles": []
+    },
+    "src/main.rs::main": {
+      "nodes": [
+        {
+          "id": "src/main.rs::main",
+          "label": "main",
+          "kind": "function",
+          "language": "rust",
+          "filePath": "src/main.rs",
+          "lineRange": [
+            6,
+            15
+          ],
+          "isEntryPoint": true,
+          "entryKind": "main"
+        },
+        {
+          "id": "src/auth.rs::Session.close",
+          "label": "close",
+          "kind": "method",
+          "language": "rust",
+          "filePath": "src/auth.rs",
+          "parentId": "src/auth.rs::Session",
+          "lineRange": [
+            12,
+            14
+          ],
+          "isEntryPoint": false
+        },
+        {
+          "id": "src/auth.rs::login",
+          "label": "login",
+          "kind": "function",
+          "language": "rust",
+          "filePath": "src/auth.rs",
+          "lineRange": [
+            21,
+            25
+          ],
+          "isEntryPoint": false
+        },
+        {
+          "id": "src/routes.rs::serve",
+          "label": "serve",
+          "kind": "function",
+          "language": "rust",
+          "filePath": "src/routes.rs",
+          "lineRange": [
+            11,
+            13
+          ],
+          "isEntryPoint": false
+        },
+        {
+          "id": "src/auth.rs::Session.flush",
+          "label": "flush",
+          "kind": "method",
+          "language": "rust",
+          "filePath": "src/auth.rs",
+          "parentId": "src/auth.rs::Session",
+          "lineRange": [
+            16,
+            18
+          ],
+          "isEntryPoint": false
+        },
+        {
+          "id": "src/auth.rs::Session.new",
+          "label": "new",
+          "kind": "method",
+          "language": "rust",
+          "filePath": "src/auth.rs",
+          "parentId": "src/auth.rs::Session",
+          "lineRange": [
+            8,
+            10
+          ],
+          "isEntryPoint": false
+        },
+        {
+          "id": "src/db/mod.rs::audit",
+          "label": "audit",
+          "kind": "function",
+          "language": "rust",
+          "filePath": "src/db/mod.rs",
+          "lineRange": [
+            5,
+            9
+          ],
+          "isEntryPoint": false
+        },
+        {
+          "id": "src/db/query.rs::find_user",
+          "label": "find_user",
+          "kind": "function",
+          "language": "rust",
+          "filePath": "src/db/query.rs",
+          "lineRange": [
+            1,
+            3
+          ],
+          "isEntryPoint": false
+        },
+        {
+          "id": "src/routes.rs::greet",
+          "label": "greet",
+          "kind": "function",
+          "language": "rust",
+          "filePath": "src/routes.rs",
+          "lineRange": [
+            9,
+            9
+          ],
+          "isEntryPoint": true,
+          "entryKind": "command"
+        },
+        {
+          "id": "src/auth.rs::Session",
+          "label": "Session",
+          "kind": "struct",
+          "language": "rust",
+          "filePath": "src/auth.rs",
+          "lineRange": [
+            3,
+            5
+          ],
+          "isEntryPoint": false
+        },
+        {
+          "id": "src/db/mod.rs::retry",
+          "label": "retry",
+          "kind": "function",
+          "language": "rust",
+          "filePath": "src/db/mod.rs",
+          "lineRange": [
+            11,
+            15
+          ],
+          "isEntryPoint": false
+        }
+      ],
+      "edges": [
+        {
+          "id": "src/auth.rs::Session.new->src/auth.rs::Session#1",
+          "source": "src/auth.rs::Session.new",
+          "target": "src/auth.rs::Session",
+          "order": 1,
+          "edgeKind": "instantiate",
+          "contexts": [],
+          "isAwaited": false,
+          "resolution": "heuristic",
+          "isBackEdge": false
+        },
+        {
+          "id": "src/auth.rs::Session.close->src/auth.rs::Session.flush#1",
+          "source": "src/auth.rs::Session.close",
+          "target": "src/auth.rs::Session.flush",
+          "order": 1,
+          "edgeKind": "call",
+          "contexts": [],
+          "isAwaited": false,
+          "resolution": "lsp",
+          "isBackEdge": false
+        },
+        {
+          "id": "src/auth.rs::login->src/db/query.rs::find_user#1",
+          "source": "src/auth.rs::login",
+          "target": "src/db/query.rs::find_user",
+          "order": 1,
+          "edgeKind": "call",
+          "contexts": [],
+          "isAwaited": false,
+          "resolution": "lsp",
+          "isBackEdge": false
+        },
+        {
+          "id": "src/auth.rs::login->src/db/mod.rs::audit#2",
+          "source": "src/auth.rs::login",
+          "target": "src/db/mod.rs::audit",
+          "order": 2,
+          "edgeKind": "call",
+          "contexts": [],
+          "isAwaited": false,
+          "resolution": "lsp",
+          "isBackEdge": false
+        },
+        {
+          "id": "src/auth.rs::login->src/auth.rs::Session.new#3",
+          "source": "src/auth.rs::login",
+          "target": "src/auth.rs::Session.new",
+          "order": 3,
+          "edgeKind": "instantiate",
+          "contexts": [],
+          "isAwaited": false,
+          "resolution": "lsp",
+          "isBackEdge": false
+        },
+        {
+          "id": "src/db/mod.rs::audit->src/db/mod.rs::retry#2",
+          "source": "src/db/mod.rs::audit",
+          "target": "src/db/mod.rs::retry",
+          "order": 2,
+          "edgeKind": "call",
+          "contexts": [
+            "conditional"
+          ],
+          "isAwaited": false,
+          "resolution": "lsp",
+          "isBackEdge": false
+        },
+        {
+          "id": "src/db/mod.rs::retry->src/db/mod.rs::retry#1",
+          "source": "src/db/mod.rs::retry",
+          "target": "src/db/mod.rs::retry",
+          "order": 1,
+          "edgeKind": "call",
+          "contexts": [
+            "conditional"
+          ],
+          "isAwaited": false,
+          "resolution": "lsp",
+          "isBackEdge": true
+        },
+        {
+          "id": "src/main.rs::main->src/routes.rs::serve#1",
+          "source": "src/main.rs::main",
+          "target": "src/routes.rs::serve",
+          "order": 1,
+          "edgeKind": "call",
+          "contexts": [],
+          "isAwaited": false,
+          "resolution": "lsp",
+          "isBackEdge": false
+        },
+        {
+          "id": "src/main.rs::main->src/auth.rs::login#3",
+          "source": "src/main.rs::main",
+          "target": "src/auth.rs::login",
+          "order": 3,
+          "edgeKind": "call",
+          "contexts": [
+            "loop",
+            "conditional"
+          ],
+          "isAwaited": true,
+          "resolution": "lsp",
+          "isBackEdge": false
+        },
+        {
+          "id": "src/main.rs::main->src/auth.rs::Session.close#4",
+          "source": "src/main.rs::main",
+          "target": "src/auth.rs::Session.close",
+          "order": 4,
+          "edgeKind": "call",
+          "contexts": [
+            "loop",
+            "conditional"
+          ],
+          "isAwaited": false,
+          "resolution": "lsp",
+          "isBackEdge": false
+        },
+        {
+          "id": "src/routes.rs::serve->src/routes.rs::greet#1",
+          "source": "src/routes.rs::serve",
+          "target": "src/routes.rs::greet",
+          "order": 1,
+          "edgeKind": "call",
+          "contexts": [],
+          "isAwaited": false,
+          "resolution": "lsp",
+          "isBackEdge": false
+        }
+      ],
+      "cycles": [
+        [
+          "src/db/mod.rs::retry"
+        ]
+      ]
+    },
+    "src/routes.rs::greet": {
+      "nodes": [
+        {
+          "id": "src/routes.rs::greet",
+          "label": "greet",
+          "kind": "function",
+          "language": "rust",
+          "filePath": "src/routes.rs",
+          "lineRange": [
+            9,
+            9
+          ],
+          "isEntryPoint": true,
+          "entryKind": "command"
+        }
+      ],
+      "edges": [],
+      "cycles": []
+    },
+    "src/routes.rs::index": {
+      "nodes": [
+        {
+          "id": "src/routes.rs::index",
+          "label": "index",
+          "kind": "function",
+          "language": "rust",
+          "filePath": "src/routes.rs",
+          "lineRange": [
+            4,
+            6
+          ],
+          "isEntryPoint": true,
+          "entryKind": "route"
+        },
+        {
+          "id": "src/auth.rs::login",
+          "label": "login",
+          "kind": "function",
+          "language": "rust",
+          "filePath": "src/auth.rs",
+          "lineRange": [
+            21,
+            25
+          ],
+          "isEntryPoint": false
+        },
+        {
+          "id": "src/auth.rs::Session.new",
+          "label": "new",
+          "kind": "method",
+          "language": "rust",
+          "filePath": "src/auth.rs",
+          "parentId": "src/auth.rs::Session",
+          "lineRange": [
+            8,
+            10
+          ],
+          "isEntryPoint": false
+        },
+        {
+          "id": "src/db/mod.rs::audit",
+          "label": "audit",
+          "kind": "function",
+          "language": "rust",
+          "filePath": "src/db/mod.rs",
+          "lineRange": [
+            5,
+            9
+          ],
+          "isEntryPoint": false
+        },
+        {
+          "id": "src/db/query.rs::find_user",
+          "label": "find_user",
+          "kind": "function",
+          "language": "rust",
+          "filePath": "src/db/query.rs",
+          "lineRange": [
+            1,
+            3
+          ],
+          "isEntryPoint": false
+        },
+        {
+          "id": "src/auth.rs::Session",
+          "label": "Session",
+          "kind": "struct",
+          "language": "rust",
+          "filePath": "src/auth.rs",
+          "lineRange": [
+            3,
+            5
+          ],
+          "isEntryPoint": false
+        },
+        {
+          "id": "src/db/mod.rs::retry",
+          "label": "retry",
+          "kind": "function",
+          "language": "rust",
+          "filePath": "src/db/mod.rs",
+          "lineRange": [
+            11,
+            15
+          ],
+          "isEntryPoint": false
+        }
+      ],
+      "edges": [
+        {
+          "id": "src/auth.rs::Session.new->src/auth.rs::Session#1",
+          "source": "src/auth.rs::Session.new",
+          "target": "src/auth.rs::Session",
+          "order": 1,
+          "edgeKind": "instantiate",
+          "contexts": [],
+          "isAwaited": false,
+          "resolution": "heuristic",
+          "isBackEdge": false
+        },
+        {
+          "id": "src/auth.rs::login->src/db/query.rs::find_user#1",
+          "source": "src/auth.rs::login",
+          "target": "src/db/query.rs::find_user",
+          "order": 1,
+          "edgeKind": "call",
+          "contexts": [],
+          "isAwaited": false,
+          "resolution": "lsp",
+          "isBackEdge": false
+        },
+        {
+          "id": "src/auth.rs::login->src/db/mod.rs::audit#2",
+          "source": "src/auth.rs::login",
+          "target": "src/db/mod.rs::audit",
+          "order": 2,
+          "edgeKind": "call",
+          "contexts": [],
+          "isAwaited": false,
+          "resolution": "lsp",
+          "isBackEdge": false
+        },
+        {
+          "id": "src/auth.rs::login->src/auth.rs::Session.new#3",
+          "source": "src/auth.rs::login",
+          "target": "src/auth.rs::Session.new",
+          "order": 3,
+          "edgeKind": "instantiate",
+          "contexts": [],
+          "isAwaited": false,
+          "resolution": "lsp",
+          "isBackEdge": false
+        },
+        {
+          "id": "src/db/mod.rs::audit->src/db/mod.rs::retry#2",
+          "source": "src/db/mod.rs::audit",
+          "target": "src/db/mod.rs::retry",
+          "order": 2,
+          "edgeKind": "call",
+          "contexts": [
+            "conditional"
+          ],
+          "isAwaited": false,
+          "resolution": "lsp",
+          "isBackEdge": false
+        },
+        {
+          "id": "src/db/mod.rs::retry->src/db/mod.rs::retry#1",
+          "source": "src/db/mod.rs::retry",
+          "target": "src/db/mod.rs::retry",
+          "order": 1,
+          "edgeKind": "call",
+          "contexts": [
+            "conditional"
+          ],
+          "isAwaited": false,
+          "resolution": "lsp",
+          "isBackEdge": true
+        },
+        {
+          "id": "src/routes.rs::index->src/auth.rs::login#1",
+          "source": "src/routes.rs::index",
+          "target": "src/auth.rs::login",
+          "order": 1,
+          "edgeKind": "call",
+          "contexts": [],
+          "isAwaited": true,
+          "resolution": "lsp",
+          "isBackEdge": false
+        }
+      ],
+      "cycles": [
+        [
+          "src/db/mod.rs::retry"
+        ]
+      ]
+    },
+    "src/routes.rs::serve": {
+      "nodes": [
+        {
+          "id": "src/routes.rs::serve",
+          "label": "serve",
+          "kind": "function",
+          "language": "rust",
+          "filePath": "src/routes.rs",
+          "lineRange": [
+            11,
+            13
+          ],
+          "isEntryPoint": false
+        },
+        {
+          "id": "src/routes.rs::greet",
+          "label": "greet",
+          "kind": "function",
+          "language": "rust",
+          "filePath": "src/routes.rs",
+          "lineRange": [
+            9,
+            9
+          ],
+          "isEntryPoint": true,
+          "entryKind": "command"
+        }
+      ],
+      "edges": [
+        {
+          "id": "src/routes.rs::serve->src/routes.rs::greet#1",
+          "source": "src/routes.rs::serve",
+          "target": "src/routes.rs::greet",
+          "order": 1,
+          "edgeKind": "call",
+          "contexts": [],
+          "isAwaited": false,
+          "resolution": "lsp",
+          "isBackEdge": false
+        }
+      ],
+      "cycles": []
+    }
+  },
+  "snippets": {
+    "src/auth.rs::Session": "pub struct Session {\n    user: String,\n}",
+    "src/auth.rs::Session.close": "    pub fn close(&self) {\n        self.flush();\n    }",
+    "src/auth.rs::Session.flush": "    fn flush(&self) {\n        let _ = &self.user;\n    }",
+    "src/auth.rs::Session.new": "    pub fn new(user: String) -> Self {\n        Self { user }\n    }",
+    "src/auth.rs::login": "pub async fn login(name: &str) -> Session {\n    let user = find_user(name);\n    db::audit(&user);\n    Session::new(user)\n}",
+    "src/db/mod.rs::audit": "pub fn audit(user: &str) {\n    if !user.is_empty() {\n        retry(3);\n    }\n}",
+    "src/db/mod.rs::retry": "fn retry(attempts: u8) {\n    if attempts > 0 {\n        retry(attempts - 1);\n    }\n}",
+    "src/db/query.rs::find_user": "pub fn find_user(name: &str) -> String {\n    name.trim().to_string()\n}",
+    "src/main.rs::main": "async fn main() {\n    routes::serve();\n    for user in [\"alice\", \"bob\"] {\n        if !user.is_empty() {\n            let session = auth::login(user).await;\n            session.close();\n        }\n    }\n    println!(\"done\");\n}",
+    "src/routes.rs::greet": "pub fn greet() {}",
+    "src/routes.rs::index": "pub async fn index() {\n    auth::login(\"guest\").await;\n}",
+    "src/routes.rs::serve": "pub fn serve() {\n    greet();\n}"
+  }
+}

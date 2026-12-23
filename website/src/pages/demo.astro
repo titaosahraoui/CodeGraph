@@ -1,0 +1,27 @@
+---
+import "@vscode/codicons/dist/codicon.css";
+import "../../../src/App.css";
+import "../demo/demo.css";
+import Demo from "../demo/Demo";
+import { demoData } from "../demo/workflows";
+
+const data = await demoData();
+---
+
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="robots" content="noindex" />
+    <title>Maintrail Demo: a Workflow from main</title>
+    <script is:inline>
+      // Before the first paint, so a light theme does not flash dark.
+      document.documentElement.dataset.theme = matchMedia("(prefers-color-scheme: light)").matches ? "light" : "dark";
+    </script>
+  </head>
+  <body>
+    <Demo client:only="react" {...data} />
+    <noscript>The Demo needs JavaScript.</noscript>
+  </body>
+</html>

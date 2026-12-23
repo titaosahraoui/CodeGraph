@@ -107,3 +107,7 @@ _Avoid_: node id, raw name
 **Summary line**
 An optional single-line description of what a node does, derived strictly from deterministic static code signals rather than generated prose.
 _Avoid_: AI summary, caption
+
+**Demo**
+The workflow of the bundled sample project shown on the website, for visitors to explore before installing. It replays results recorded from the real analysis and never analyzes a visitor's own code.
+_Avoid_: live graph, playground, web version

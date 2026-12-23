@@ -1,0 +1,50 @@
+/* The Demo page uses the app's stylesheet as it is; this only arranges the parts. */
+.demo {
+  display: flex;
+  height: 100vh;
+  overflow: hidden;
+}
+
+.demo-main {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.demo-bar {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 8px 12px;
+  background: var(--panel);
+  border-bottom: 1px solid var(--border);
+}
+
+.demo-bar .toolbar-button:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+
+.demo-crumb {
+  overflow: hidden;
+  color: var(--muted);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.demo-crumb strong {
+  color: var(--text-strong);
+  font-weight: 600;
+}
+
+.demo-canvas {
+  flex: 1;
+  min-height: 0;
+}
+
+/* The graph library hides the focus ring of the node reached with Tab. */
+.react-flow__node:focus-visible .flow-node {
+  outline: 2px solid var(--accent);
+  outline-offset: 3px;
+}
