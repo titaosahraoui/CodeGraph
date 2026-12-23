@@ -1260,7 +1260,7 @@ fn map_node<'a>(view: &'a MapView, id: &str) -> &'a codegraph_core::structure::M
         .unwrap_or_else(|| panic!("{id} in {:#?}", ids(view)))
 }
 
-fn type_edge(view: &MapView, from: &str, to: &str) -> bool {
+fn type_only_edge(view: &MapView, from: &str, to: &str) -> bool {
     view.edges
         .iter()
         .any(|e| e.source == from && e.target == to && e.is_type_only)
@@ -1300,8 +1300,8 @@ fn overview_marks_what_only_type_only_imports_bring_in() {
     // `lib` is also imported for its values, `contracts` is not.
     assert!(!map_node(&view, "dir:src/lib").type_only);
     assert!(map_node(&view, "dir:src/contracts").type_only);
-    assert!(type_edge(&view, "file:src/main.ts", "dir:src/lib"));
-    assert!(type_edge(&view, "file:src/main.ts", "dir:src/contracts"));
+    assert!(type_only_edge(&view, "file:src/main.ts", "dir:src/lib"));
+    assert!(type_only_edge(&view, "file:src/main.ts", "dir:src/contracts"));
 
     let view = a.overview(&["dir:src/lib".to_string(), "file:src/lib/clock.ts".to_string()]);
     assert!(!map_node(&view, "file:src/lib/save.ts").type_only);
@@ -1309,14 +1309,45 @@ fn overview_marks_what_only_type_only_imports_bring_in() {
     assert!(map_node(&view, "file:src/lib/clock.ts").type_only);
     // What a type-only file goes on to import is only there because of it.
     assert!(map_node(&view, "dir:src/time").type_only);
-    // Files type-only imports reach are not among the "+N more" nothing reaches.
-    assert_eq!(map_node(&view, "more:src/lib").file_count, 1);
+    // With "Types" on, only `unused` is left; off, `clock` hides too, and the types file goes uncounted.
+    let more = map_node(&view, "more:src/lib");
+    assert_eq!((more.file_count, more.file_count_types_off), (1, Some(2)));
+}
+
+#[test]
+fn more_counts_leave_out_types_files_and_see_into_nested_open_folders() {
+    let counts = |view: &MapView, id: &str| {
+        let more = map_node(view, id);
+        (more.file_count, more.file_count_types_off)
+    };
+    // `save` is not opened, so nothing shown reaches the types file: opening `save` would not show it either.
+    let (_d, a) = temp_project(&[
+        ("main.ts", "import { save } from './lib/save';\nsave();\n"),
+        (
+            "lib/save.ts",
+            "import type { User } from './user.types';\nexport function save(u?: User) { return u; }\n",
+        ),
+        ("lib/user.types.ts", "export interface User { id: string }\n"),
+    ]);
+    assert_eq!(counts(&a.overview(&["dir:lib".to_string()]), "more:lib"), (1, Some(0)));
+
+    // `a/b` goes with its only file, which is still one of the files of `a`.
+    let (_d, a) = temp_project(&[
+        ("main.ts", "import { x } from './a/x';\nx();\n"),
+        ("a/x.ts", "import type { T } from './b/t';\nexport function x(t?: T) { return t; }\n"),
+        ("a/b/t.ts", "export class T {}\n"),
+    ]);
+    let open = ["dir:a", "file:a/x.ts", "dir:a/b"].map(String::from);
+    assert_eq!(counts(&a.overview(&open), "more:a"), (0, Some(1)));
 }
 
 #[test]
 fn a_type_only_import_does_not_change_how_value_imports_are_drawn() {
     let (_d, a) = temp_project(&[
-        ("main.ts", "import { a } from './svc/a';\na();\n"),
+        (
+            "main.ts",
+            "import { a, type A } from './svc/a';\na();\nexport type Y = A;\n",
+        ),
         (
             "svc/server.ts",
             "import type { A } from './a';\nimport { b } from './b';\nb();\nexport type X = A;\n",
@@ -1326,9 +1357,15 @@ fn a_type_only_import_does_not_change_how_value_imports_are_drawn() {
     ]);
     let view = a.overview(&[]);
     // `main` still points at the folder, though a sibling's type import draws the file itself.
-    assert!(edge(&view, "file:main.ts", "dir:svc").is_some(), "{:#?}", view.edges);
+    let from_main: Vec<(&str, bool)> = view
+        .edges
+        .iter()
+        .filter(|e| e.source == "file:main.ts")
+        .map(|e| (e.target.as_str(), e.is_type_only))
+        .collect();
+    assert_eq!(from_main, vec![("dir:svc", false), ("dir:svc", true)]);
     assert!(!map_node(&view, "dir:svc").type_only);
-    assert!(type_edge(&view, "file:svc/server.ts", "file:svc/a.ts"));
+    assert!(type_only_edge(&view, "file:svc/server.ts", "file:svc/a.ts"));
     assert!(map_node(&view, "file:svc/a.ts").type_only);
 }
 
@@ -1336,7 +1373,7 @@ fn a_type_only_import_does_not_change_how_value_imports_are_drawn() {
 fn folder_view_marks_only_outside_folders_as_type_only() {
     let (_d, a) = temp_project(TYPE_IMPORTS);
     let view = a.folder_view("src/lib");
-    assert!(type_edge(&view, "file:src/lib/save.ts", "file:src/lib/user.types.ts"));
+    assert!(type_only_edge(&view, "file:src/lib/save.ts", "file:src/lib/user.types.ts"));
     // A member stays, whoever imports it.
     assert!(!map_node(&view, "file:src/lib/user.types.ts").type_only);
     assert!(!map_node(&view, "dir:src/time").type_only);

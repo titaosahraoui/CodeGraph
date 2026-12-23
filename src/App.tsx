@@ -164,7 +164,7 @@ export default function App() {
       if (structural) {
         const map = mapInView(structural.view, showTypes);
         elements = structuralElements(map.view) as typeof elements;
-        hiddenTypes = map.hiddenTypeEdges;
+        hiddenTypes = map.hiddenTypeOnlyEdges;
       } else if (view) {
         elements = groupElements(toFlowElements(view.graph, view.rootId), view.graph, groupMode, collapsed);
         cycles = view.graph.cycles;

@@ -48,6 +48,8 @@ export interface MapNode {
   column?: number;
   /** Folders: source files inside. Stubs: files hidden. */
   fileCount: number;
+  /** Stubs: files hidden while "Types" is off, without the types files only type-only imports lead to. */
+  fileCountTypesOff?: number;
   /** Shows a ▸ chevron. */
   expandable: boolean;
   /** An expanded folder (drawn as a group) or file. */

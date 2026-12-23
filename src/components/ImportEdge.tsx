@@ -2,7 +2,7 @@ import { BaseEdge, getBezierPath, type EdgeProps } from "@xyflow/react";
 import { importTooltip, type ImportFlowEdge } from "../map/mapElements";
 
 /** How far below its value edge a type-only edge between the same nodes runs. */
-const BESIDE = 12;
+const BESIDE_OFFSET = 12;
 
 /** An import edge: no label on the canvas, the names imported show on hover. */
 export function ImportEdge({
@@ -16,7 +16,7 @@ export function ImportEdge({
   markerEnd,
   data,
 }: EdgeProps<ImportFlowEdge>) {
-  const down = data?.beside ? BESIDE : 0;
+  const down = data?.beside ? BESIDE_OFFSET : 0;
   const [path] = getBezierPath({
     sourceX,
     sourceY: sourceY + down,

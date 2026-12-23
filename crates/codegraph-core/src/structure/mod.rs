@@ -47,6 +47,10 @@ pub struct MapNode {
     pub column: Option<u8>,
     /// Folders: source files inside. Stubs: files hidden.
     pub file_count: usize,
+    /// Stubs: files hidden while "Types" is off. Leaves out the types files
+    /// only type-only imports lead to: opening their importers shows none.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub file_count_types_off: Option<usize>,
     /// Showing a ▸ chevron: expanding would reveal something.
     pub expandable: bool,
     /// An expanded folder (shown as a group) or file.
@@ -430,6 +434,7 @@ impl<'a> Structure<'a> {
             role: self.role(file),
             column: self.role(file).column(),
             file_count: 0,
+            file_count_types_off: None,
             expandable,
             expanded,
             parent_id: None,
@@ -513,6 +518,7 @@ impl<'a> Structure<'a> {
             role,
             column: role.column(),
             file_count: inside.len(),
+            file_count_types_off: None,
             expandable: !expanded,
             expanded,
             parent_id: None,
@@ -623,12 +629,14 @@ impl Analysis {
             .union(&expanded_root_files)
             .cloned()
             .collect();
-        let layer = |types| s.overview_layer(&base_sources, &expanded_files, &expanded_dirs, types);
-        // Type-only imports add to what value imports draw and change none of it.
-        let (values, all) = (layer(false), layer(true));
+        let draw = |over: Option<&OverviewDrawing>| {
+            s.draw_overview(&base_sources, &expanded_files, &expanded_dirs, over)
+        };
+        let values = draw(None);
+        let all = draw(Some(&values));
 
         let mut nodes = Vec::new();
-        for dir in all.dirs.union(&values.dirs) {
+        for dir in &all.dirs {
             let mut node = s.dir_node(dir, expanded_dirs.contains(dir.as_str()));
             node.type_only = !values.dirs.contains(dir);
             nodes.push(node);
@@ -653,10 +661,18 @@ impl Analysis {
                 .map(|d| format!("dir:{d}"));
             nodes.push(node);
         }
+        let imported = |file: &str, type_only: bool| {
+            s.edges.iter().any(|e| e.target == file && e.is_type_only == type_only)
+        };
         for dir in shown_expanded {
-            let reached = all.files.iter().filter(|f| under(f, dir)).count();
-            let hidden = s.files_under(dir).len().saturating_sub(reached);
-            if hidden > 0 {
+            let files = s.files_under(dir);
+            let hidden = files.iter().filter(|f| !all.files.contains(**f)).count();
+            let hidden_types_off = files
+                .iter()
+                .filter(|f| !values.files.contains(**f))
+                .filter(|f| s.role(f) != Role::Types || imported(f, false) || !imported(f, true))
+                .count();
+            if hidden > 0 || hidden_types_off > 0 {
                 nodes.push(MapNode {
                     id: format!("more:{dir}"),
                     kind: MapNodeKind::More,
@@ -665,6 +681,7 @@ impl Analysis {
                     role: Role::Mixed,
                     column: None,
                     file_count: hidden,
+                    file_count_types_off: Some(hidden_types_off),
                     expandable: false,
                     expanded: false,
                     parent_id: Some(format!("dir:{dir}")),
@@ -677,17 +694,10 @@ impl Analysis {
             }
         }
 
-        let mut edges = values.edges;
-        let drawn: HashSet<String> = edges.iter().map(|e| e.source.clone()).collect();
-        edges.extend(
-            all.edges
-                .into_iter()
-                .filter(|e| e.is_type_only || !drawn.contains(&e.source)),
-        );
-        edges.sort_by(|a, b| {
-            (&a.source, &a.target, a.is_type_only).cmp(&(&b.source, &b.target, b.is_type_only))
-        });
-        MapView { nodes, edges }
+        MapView {
+            nodes,
+            edges: all.edges,
+        }
     }
 
     /// One folder: its direct files and sub-folders, the imports among them,
@@ -900,58 +910,51 @@ impl Analysis {
     }
 }
 
-/// What the overview shows, from value imports alone or from every import.
-struct OverviewLayer {
+/// What the overview draws, before it becomes nodes.
+struct OverviewDrawing {
     /// Files whose imports are drawn: the entries, and the files the user opened.
     sources: BTreeSet<String>,
     files: BTreeSet<String>,
     /// Folders, whether they stand in for their files or are open around them.
     dirs: BTreeSet<String>,
     edges: Vec<MapEdge>,
+    /// The node each import of `sources` points at, by its two files.
+    targets: HashMap<(String, String), String>,
 }
 
 impl<'a> Structure<'a> {
-    /// The overview grown from `base_sources` and those of `expanded_files`
-    /// it comes to show. Type-only imports count only with `types`.
-    fn overview_layer(
+    /// The overview grown from `base_sources` and those of `expanded_files` it
+    /// comes to show. Counts value imports; `over` what those draw, type-only
+    /// ones too, which add to that drawing and change none of it.
+    fn draw_overview(
         &self,
         base_sources: &BTreeSet<String>,
         expanded_files: &BTreeSet<&str>,
         expanded_dirs: &BTreeSet<&str>,
-        types: bool,
-    ) -> OverviewLayer {
-        let mut sources = base_sources.clone();
+        over: Option<&OverviewDrawing>,
+    ) -> OverviewDrawing {
+        let mut drawing = self.overview_pass(base_sources.clone(), expanded_dirs, over);
         for _ in 0..32 {
-            let (files, _, _) = self.overview_pass(&sources, expanded_dirs, types);
-            let next: BTreeSet<String> = base_sources
-                .iter()
-                .cloned()
-                .chain(
-                    expanded_files
-                        .iter()
-                        .filter(|f| files.contains(**f))
-                        .map(|f| f.to_string()),
-                )
-                .collect();
-            if next == sources {
+            let mut next = base_sources.clone();
+            next.extend(
+                expanded_files
+                    .iter()
+                    .filter(|f| drawing.files.contains(**f))
+                    .map(|f| f.to_string()),
+            );
+            if next == drawing.sources {
                 break;
             }
-            sources = next;
+            drawing = self.overview_pass(next, expanded_dirs, over);
         }
-        let (files, mut dirs, edges) = self.overview_pass(&sources, expanded_dirs, types);
-        dirs.extend(self.overview_root_dirs.iter().cloned());
-        dirs.extend(
-            expanded_dirs
-                .iter()
-                .filter(|d| files.iter().any(|f| under(f, d)))
-                .map(|d| d.to_string()),
-        );
-        OverviewLayer {
-            sources,
-            files,
-            dirs,
-            edges,
-        }
+        drawing.dirs.extend(self.overview_root_dirs.iter().cloned());
+        let open = expanded_dirs
+            .iter()
+            .filter(|d| drawing.files.iter().any(|f| under(f, d)))
+            .map(|d| d.to_string())
+            .collect::<Vec<_>>();
+        drawing.dirs.extend(open);
+        drawing
     }
 
     /// One round of the overview: the file nodes, folder nodes and edges
@@ -959,16 +962,51 @@ impl<'a> Structure<'a> {
     /// importing their targets.
     fn overview_pass(
         &self,
-        sources: &BTreeSet<String>,
+        sources: BTreeSet<String>,
         expanded_dirs: &BTreeSet<&str>,
-        types: bool,
-    ) -> (BTreeSet<String>, BTreeSet<String>, Vec<MapEdge>) {
-        let mut file_nodes: BTreeSet<String> = self
-            .overview_roots
+        over: Option<&OverviewDrawing>,
+    ) -> OverviewDrawing {
+        let edges: Vec<&ImportEdge> = self
+            .edges
             .iter()
-            .chain(sources.iter())
-            .cloned()
+            .filter(|e| over.is_some() || !e.is_type_only)
+            .filter(|e| self.files.contains(&e.target.as_str()))
             .collect();
+        let mut files: BTreeSet<String> = self.overview_roots.union(&sources).cloned().collect();
+        let mut dirs = BTreeSet::new();
+        let mut targets = HashMap::new();
+        let mut merge = EdgeMerge::default();
+        // The folder that stands in for the target, unless it is open or shared.
+        let folder_for = |edge: &ImportEdge| {
+            representative(&edge.source, &edge.target)
+                .err()
+                .filter(|dir| !expanded_dirs.contains(dir.as_str()))
+        };
+        let own: Vec<(&ImportEdge, Option<String>)> = edges
+            .iter()
+            .filter(|e| sources.contains(&e.source))
+            .map(|e| (*e, folder_for(e)))
+            .collect();
+        files.extend(
+            own.iter()
+                .filter(|(_, folder)| folder.is_none())
+                .map(|(e, _)| e.target.clone()),
+        );
+        for (edge, folder) in own {
+            let pair = (edge.source.clone(), edge.target.clone());
+            // A type-only import points where the value import of the same pair does.
+            let target = match (over.and_then(|o| o.targets.get(&pair)), folder) {
+                (Some(target), _) => target.clone(),
+                (None, Some(dir)) if !files.contains(&edge.target) => format!("dir:{dir}"),
+                _ => format!("file:{}", edge.target),
+            };
+            if let Some(dir) = target.strip_prefix("dir:") {
+                dirs.insert(dir.to_string());
+            }
+            merge.add(format!("file:{}", edge.source), target.clone(), edge);
+            targets.insert(pair, target);
+        }
+        // Edges originating from collapsed route/page root folders.
         let collapsed_root_dir_of = |file: &str| -> Option<&str> {
             self.overview_root_dirs
                 .iter()
@@ -976,71 +1014,37 @@ impl<'a> Structure<'a> {
                 .filter(|d| !expanded_dirs.contains(*d) && under(file, d))
                 .max_by_key(|d| d.len())
         };
-        let mut dir_nodes = BTreeSet::new();
-        let mut merge = EdgeMerge::default();
-        let mut reps: Vec<(&ImportEdge, Result<String, String>)> = Vec::new();
-        for edge in self
-            .edges
-            .iter()
-            .filter(|e| (types || !e.is_type_only) && sources.contains(&e.source))
-        {
-            if !self.files.contains(&edge.target.as_str()) {
-                continue;
-            }
-            let rep = representative(&edge.source, &edge.target);
-            let as_file = match &rep {
-                Ok(_) => true,
-                Err(dir) => expanded_dirs.contains(dir.as_str()),
-            } || self.overview_roots.contains(&edge.target);
-            if as_file {
-                file_nodes.insert(edge.target.clone());
-            }
-            reps.push((edge, rep));
-        }
-        for (edge, rep) in reps {
-            let target = if file_nodes.contains(&edge.target) {
-                format!("file:{}", edge.target)
-            } else {
-                let dir = rep.expect_err("a target that is no file node stands as a folder");
-                dir_nodes.insert(dir.clone());
-                format!("dir:{dir}")
-            };
-            merge.add(format!("file:{}", edge.source), target, edge);
-        }
-        // Edges originating from collapsed route/page root folders.
         for dir in self
             .overview_root_dirs
             .iter()
             .filter(|d| !expanded_dirs.contains(d.as_str()))
         {
-            dir_nodes.insert(dir.clone());
-            for edge in self.edges.iter().filter(|e| {
-                (types || !e.is_type_only)
-                    && self.reachability_roots.contains(&e.source)
+            dirs.insert(dir.clone());
+            for edge in edges.iter().filter(|e| {
+                self.reachability_roots.contains(&e.source)
                     && collapsed_root_dir_of(&e.source) == Some(dir.as_str())
+                    && !under(&e.target, dir)
             }) {
-                if !self.files.contains(&edge.target.as_str()) || under(&edge.target, dir) {
-                    continue;
-                }
-                let rep = representative(&edge.source, &edge.target);
-                let target = match rep {
-                    Ok(_) => {
-                        file_nodes.insert(edge.target.clone());
-                        format!("file:{}", edge.target)
+                let target = match folder_for(edge) {
+                    Some(folder) => {
+                        dirs.insert(folder.clone());
+                        format!("dir:{folder}")
                     }
-                    Err(target_dir) if expanded_dirs.contains(target_dir.as_str()) => {
-                        file_nodes.insert(edge.target.clone());
+                    None => {
+                        files.insert(edge.target.clone());
                         format!("file:{}", edge.target)
-                    }
-                    Err(target_dir) => {
-                        dir_nodes.insert(target_dir.clone());
-                        format!("dir:{target_dir}")
                     }
                 };
                 merge.add(format!("dir:{dir}"), target, edge);
             }
         }
-        (file_nodes, dir_nodes, merge.finish())
+        OverviewDrawing {
+            sources,
+            files,
+            dirs,
+            edges: merge.finish(),
+            targets,
+        }
     }
 }
 

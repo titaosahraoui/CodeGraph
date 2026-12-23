@@ -9,6 +9,7 @@ export function GroupNode({ data }: NodeProps<GroupFlowNode>) {
   const { toggleExpand } = useMapActions();
   const side = typeof data.side === "string" ? data.side : undefined;
   const role = typeof data.role === "string" ? (data.role as Role) : undefined;
+  const fileCount = typeof data.fileCount === "number" ? data.fileCount : undefined;
   const note = typeof data.note === "string" ? data.note : undefined;
   const title =
     data.collapsible || side === undefined
@@ -28,12 +29,12 @@ export function GroupNode({ data }: NodeProps<GroupFlowNode>) {
           />
         )}
         <span className="group-node-label">{data.label}</span>
-        {data.collapsible === true ? (
-          <span className="group-node-count">
-            · {data.memberCount} {data.memberCount === 1 ? "file" : "files"}
-          </span>
-        ) : (
+        {fileCount === undefined ? (
           <span className="count-badge">{data.memberCount}</span>
+        ) : (
+          <span className="group-node-count">
+            · {fileCount} {fileCount === 1 ? "file" : "files"}
+          </span>
         )}
         {data.collapsible === true && (
           <button

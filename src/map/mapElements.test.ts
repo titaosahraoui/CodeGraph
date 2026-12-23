@@ -67,7 +67,7 @@ describe("structuralElements", () => {
     const ids = nodes.map((n) => n.id);
     expect(ids.indexOf("dir:ctl")).toBeLessThan(ids.indexOf("file:ctl/a.ts"));
     const group = nodes.find((n) => n.id === "dir:ctl")!;
-    expect(group).toMatchObject({ type: "group", data: { collapsible: true, memberCount: 3, role: "controller" } });
+    expect(group).toMatchObject({ type: "group", data: { collapsible: true, memberCount: 1, fileCount: 3, role: "controller" } });
     const member = nodes.find((n) => n.id === "file:ctl/a.ts")!;
     expect(member).toMatchObject({ parentId: "dir:ctl", type: "file" });
     expect(member.data.column).toBeUndefined();
@@ -132,7 +132,7 @@ describe("mapInView: the Types toggle", () => {
       mapNode({ id: "file:lib/user.types.ts", kind: "file", role: "types", parentId: "dir:lib", typeOnly: true }),
       mapNode({ id: "file:lib/clock.ts", kind: "file", role: "other", parentId: "dir:lib", typeOnly: true }),
       mapNode({ id: "dir:time", kind: "folder", role: "mixed", typeOnly: true }),
-      mapNode({ id: "more:lib", kind: "more", role: "mixed", label: "+2 more", parentId: "dir:lib", fileCount: 2 }),
+      mapNode({ id: "more:lib", kind: "more", role: "mixed", label: "+2 more", parentId: "dir:lib", fileCount: 2, fileCountTypesOff: 3 }),
     ],
     edges: [
       importEdge("file:main.ts", "file:lib/save.ts"),
@@ -145,29 +145,25 @@ describe("mapInView: the Types toggle", () => {
   const ids = (view: MapView) => view.nodes.map((n) => n.id);
 
   it("shows everything while on, with nothing to hint at", () => {
-    expect(mapInView(overview, true)).toEqual({ view: overview, hiddenTypeEdges: 0 });
+    expect(mapInView(overview, true)).toEqual({ view: overview, hiddenTypeOnlyEdges: 0 });
   });
 
   it("overview, off: hides type-only edges and all that only they bring in, and counts the edges", () => {
-    const { view, hiddenTypeEdges } = mapInView(overview, false);
+    const { view, hiddenTypeOnlyEdges } = mapInView(overview, false);
     expect(ids(view)).toEqual(["file:main.ts", "dir:lib", "file:lib/save.ts", "more:lib"]);
     expect(view.edges.map((e) => e.id)).toEqual(["file:main.ts->file:lib/save.ts"]);
-    expect(hiddenTypeEdges).toBe(3);
+    expect(hiddenTypeOnlyEdges).toBe(3);
   });
 
-  it("overview, off: '+N more' takes in hidden code files but never hidden types files", () => {
-    const more = mapInView(overview, false).view.nodes.find((n) => n.id === "more:lib");
-    expect(more).toMatchObject({ fileCount: 3, label: "+3 more" });
-  });
-
-  it("overview, off: a folder with nothing else left out still gets its '+N more'", () => {
-    const { view } = mapInView({ ...overview, nodes: overview.nodes.filter((n) => n.kind !== "more") }, false);
-    expect(view.nodes.find((n) => n.id === "more:lib")).toMatchObject({
-      kind: "more",
-      label: "+1 more",
-      fileCount: 1,
-      parentId: "dir:lib",
-    });
+  it("overview: '+N more' shows the engine's count for the toggle, and goes when there are none", () => {
+    const more = (fileCount: number, fileCountTypesOff: number, showTypes: boolean) => {
+      const stub = mapNode({ id: "more:lib", kind: "more", role: "mixed", fileCount, fileCountTypesOff });
+      return mapInView({ nodes: [stub], edges: [] }, showTypes).view.nodes.map((n) => n.label);
+    };
+    expect(more(1, 2, true)).toEqual(["+1 more"]);
+    expect(more(1, 2, false)).toEqual(["+2 more"]);
+    expect(more(1, 0, false)).toEqual([]);
+    expect(more(0, 1, true)).toEqual([]);
   });
 
   it("folder view, off: keeps the folder's own types and barrel files, hides type-only outside folders", () => {
@@ -185,9 +181,9 @@ describe("mapInView: the Types toggle", () => {
         importEdge("file:ui/Card.tsx", "dir:contracts", true),
       ],
     };
-    const { view, hiddenTypeEdges } = mapInView(folder, false);
+    const { view, hiddenTypeOnlyEdges } = mapInView(folder, false);
     expect(ids(view)).toEqual(["file:ui/index.ts", "file:ui/types.ts", "file:ui/Card.tsx", "dir:lib"]);
     expect(view.edges.map((e) => e.target)).toEqual(["dir:lib"]);
-    expect(hiddenTypeEdges).toBe(2);
+    expect(hiddenTypeOnlyEdges).toBe(2);
   });
 });

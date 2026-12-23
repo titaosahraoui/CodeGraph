@@ -17,6 +17,8 @@ export interface MapGroupData extends Record<string, unknown> {
   groupId: string;
   label: string;
   memberCount: number;
+  /** An expanded folder: all its source files, shown or not. */
+  fileCount?: number;
   /** The file or folder the group is, to open on double-click. */
   path?: string;
   role?: Role;
@@ -57,38 +59,23 @@ export function importTooltip(edge: Pick<MapEdge, "names" | "mode" | "isTypeOnly
 
 /**
  * What the "Types" toggle leaves of an overview or folder view (ADR 0008). Off, type-only edges go, with
- * all that only they bring in. Code files hidden from an open folder count in its "+N more"; types files do not.
+ * all that only they bring in. The engine counts what each "+N more" stands for either way.
  */
-export function mapInView(view: MapView, showTypes: boolean): { view: MapView; hiddenTypeEdges: number } {
-  if (showTypes) return { view, hiddenTypeEdges: 0 };
-  const hidden = new Set(view.nodes.filter((n) => n.typeOnly).map((n) => n.id));
-  const nodes = view.nodes.filter((n) => !hidden.has(n.id));
-  for (const folder of nodes.filter((n) => n.kind === "folder" && n.expanded)) {
-    const uncounted = view.nodes.filter(
-      (n) => hidden.has(n.id) && n.parentId === folder.id && n.kind === "file" && n.role !== "types",
-    ).length;
-    if (uncounted === 0) continue;
-    const at = nodes.findIndex((n) => n.kind === "more" && n.parentId === folder.id);
-    const fileCount = uncounted + (nodes[at]?.fileCount ?? 0);
-    const more: MapNode = {
-      id: `more:${folder.path}`,
-      kind: "more",
-      label: `+${fileCount} more`,
-      path: folder.path,
-      role: "mixed",
-      fileCount,
-      expandable: false,
-      expanded: false,
-      parentId: folder.id,
-      outside: false,
-      typeOnly: false,
-      unreached: false,
-    };
-    if (at === -1) nodes.push(more);
-    else nodes[at] = more;
-  }
-  const edges = view.edges.filter((e) => !e.isTypeOnly && !hidden.has(e.source) && !hidden.has(e.target));
-  return { view: { nodes, edges }, hiddenTypeEdges: view.edges.filter((e) => e.isTypeOnly).length };
+export function mapInView(view: MapView, showTypes: boolean): { view: MapView; hiddenTypeOnlyEdges: number } {
+  const nodes = view.nodes
+    .filter((n) => showTypes || !n.typeOnly)
+    .map((n) => {
+      if (n.kind !== "more") return n;
+      const fileCount = showTypes ? n.fileCount : (n.fileCountTypesOff ?? n.fileCount);
+      return { ...n, fileCount, label: `+${fileCount} more` };
+    })
+    .filter((n) => n.kind !== "more" || n.fileCount > 0);
+  const shown = new Set(nodes.map((n) => n.id));
+  const edges = view.edges.filter((e) => showTypes || (!e.isTypeOnly && shown.has(e.source) && shown.has(e.target)));
+  return {
+    view: { nodes, edges },
+    hiddenTypeOnlyEdges: showTypes ? 0 : view.edges.filter((e) => e.isTypeOnly).length,
+  };
 }
 
 /** Overview or folder view → nodes (groups first, as React Flow requires of parents) and unlabelled edges. */
@@ -108,7 +95,8 @@ export function structuralElements(view: MapView): {
         data: {
           groupId: map.id,
           label: map.label,
-          memberCount: map.fileCount,
+          memberCount: view.nodes.filter((n) => n.parentId === map.id && n.kind === "file").length,
+          fileCount: map.fileCount,
           path: map.path,
           role: map.role,
           column,
