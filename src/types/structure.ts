@@ -5,6 +5,7 @@ import type {
   ArchetypeConfidence,
   CallEdge,
   CodeNode,
+  Directive,
   ImportMode,
   NodeKind,
 } from "./graph";
@@ -47,6 +48,8 @@ export interface MapNode {
   column?: number;
   /** Folders: source files inside. Stubs: files hidden. */
   fileCount: number;
+  /** Stubs: files hidden while "Types" is off, without the types files only type-only imports lead to. */
+  fileCountTypesOff?: number;
   /** Shows a ▸ chevron. */
   expandable: boolean;
   /** An expanded folder (drawn as a group) or file. */
@@ -55,6 +58,14 @@ export interface MapNode {
   parentId?: string;
   /** Beyond the folder in focus (folder view). */
   outside: boolean;
+  /** Only type-only imports bring it into the view: hidden while "Types" is off. */
+  typeOnly: boolean;
+  /** A member of the folder in focus no entry reaches; never an ambient or test file. */
+  unreached: boolean;
+  /** Files: the `"use client"` / `"use server"` the file opens with. */
+  directive?: Directive;
+  /** One line on what is inside. */
+  summary?: string;
 }
 
 export interface ImportEdge {

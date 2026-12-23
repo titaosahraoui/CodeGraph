@@ -20,7 +20,7 @@ export interface FileDisclosure {
 }
 
 export interface Disclosure {
-  /** The "Types" toggle: whether type references are drawn. */
+  /** The "Types" toggle: whether type references and type-only imports are drawn. */
   showTypes: boolean;
   /** Whether the rail is docked when the pane is wide enough. */
   railOpen: boolean;

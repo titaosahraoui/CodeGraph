@@ -20,6 +20,15 @@ describe("exportRow", () => {
     });
   });
 
+  it("keeps export * and export * as ns to one row each", () => {
+    const star = { ...entry, kind: "module" as const, fromPath: "src/source.ts" };
+    expect(exportRow({ ...star, label: "*" }, "./source")).toMatchObject({ label: "*", detail: "← ./source" });
+    expect(exportRow({ ...star, label: "ns", originalName: "*" }, "./source")).toMatchObject({
+      label: "* as ns",
+      detail: "← ./source",
+    });
+  });
+
   it("marks type-only and default re-exports, and gives local exports their line", () => {
     expect(exportRow({ ...entry, isTypeOnly: true, isDefault: true, line: 7 })).toEqual({
       label: "Bar",

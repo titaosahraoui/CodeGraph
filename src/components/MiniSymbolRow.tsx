@@ -38,7 +38,6 @@ const ROLE_ICON: Partial<Record<Role, string>> = {
   layout: "layout",
   component: "layout",
   hook: "plug",
-  entry: "play",
   router: "globe",
   middleware: "shield",
   api: "radio-tower",

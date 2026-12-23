@@ -11,7 +11,12 @@ export interface ExportRow {
 /** `source` replaces the path a re-export comes from. */
 export function exportRow(entry: ExportEntry, source = entry.fromPath): ExportRow {
   const renamed = entry.fromPath && entry.originalName && entry.originalName !== entry.label;
-  const label = renamed ? `${entry.label} (from ${entry.originalName})` : entry.label;
+  const label =
+    entry.originalName === "*"
+      ? `* as ${entry.label}`
+      : renamed
+        ? `${entry.label} (from ${entry.originalName})`
+        : entry.label;
   const line = entry.line !== undefined ? `:${entry.line}` : undefined;
   const chips = [entry.isDefault && "default", entry.isTypeOnly && "type", entry.isAmbient && "ambient"];
   return {

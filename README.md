@@ -36,7 +36,7 @@ It reads your source without running it, and the analysis happens on your machin
 
 <table>
   <tr>
-    <td width="50%"><img src="docs/images/overview.png" alt="Overview of the Maintrail repository with App.tsx and lib.rs expanded"><br><b>Overview.</b> Entry files and what they depend on.</td>
+    <td width="50%"><img src="docs/images/overview.png" alt="Overview of the Maintrail repository with App.tsx and the map folder expanded"><br><b>Overview.</b> Entry files and what they depend on.</td>
     <td width="50%"><img src="docs/images/file-view.png" alt="File view of LegendPopover.tsx: its symbols in compartments, its caller on the left, what it calls on the right, and unconnected declarations in the Static declarations rail"><br><b>File view.</b> One file sorted into compartments, its callers and what it calls.</td>
   </tr>
   <tr>
@@ -96,6 +96,7 @@ You should see the graph from the screenshot at the top of this page.
 | --- | --- |
 | Expand a file or folder on the map | Select the **▸** on its card |
 | Open a file or folder view | Double-click its card, or select it in the Explorer |
+| Show type-only imports and type references | Turn on **Types** in the toolbar |
 | Trace a function | Select it in **Entry points & search**, or select its node and choose **Trace from here** |
 | Show more or fewer levels of calls | Move the **Depth** slider, or turn on **Unlimited** |
 | Tidy a large workflow | Set **Group** to **File** or **Class**, then double-click a group to collapse it |

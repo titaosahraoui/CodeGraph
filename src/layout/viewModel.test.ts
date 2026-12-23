@@ -141,7 +141,7 @@ describe("edge flags and merging", () => {
     expect(e.style?.strokeWidth).toBe(1.8);
     expect(e.type).toBeUndefined();
     expect(e.markerStart).toBeUndefined();
-    expect(e.markerEnd).toBe("url(#cg-end-filledTriangle-call)");
+    expect(e.markerEnd).toBe("cg-end-filledTriangle-call");
     expect(e.data).toEqual({
       edgeKind: "call",
       orders: [1],
@@ -200,17 +200,17 @@ describe("edge flags and merging", () => {
     expect(call.style).toMatchObject({ stroke: "var(--edge-call)", strokeWidth: 1.8 });
     expect(call.style?.strokeDasharray).toBeUndefined();
     expect(call.markerStart).toBeUndefined();
-    expect(call.markerEnd).toBe("url(#cg-end-filledTriangle-call)");
+    expect(call.markerEnd).toBe("cg-end-filledTriangle-call");
 
     expect(render.style).toMatchObject({ stroke: RENDER_EDGE_COLOR, strokeWidth: 1.8 });
     expect(render.style?.strokeDasharray).toBeUndefined();
     expect(render.markerStart).toBeUndefined();
-    expect(render.markerEnd).toBe("url(#cg-end-filledTriangle-render)");
+    expect(render.markerEnd).toBe("cg-end-filledTriangle-render");
 
     expect(inst.style).toMatchObject({ stroke: "var(--edge-instantiate)", strokeWidth: 1.8 });
     expect(inst.style?.strokeDasharray).toBeUndefined();
-    expect(inst.markerStart).toBe("url(#cg-start-hollowDiamond-instantiate)");
-    expect(inst.markerEnd).toBe("url(#cg-end-filledTriangle-instantiate)");
+    expect(inst.markerStart).toBe("cg-start-hollowDiamond-instantiate");
+    expect(inst.markerEnd).toBe("cg-end-filledTriangle-instantiate");
 
     expect(dispatch.style).toMatchObject({
       stroke: "var(--edge-dispatch)",
@@ -219,15 +219,15 @@ describe("edge flags and merging", () => {
       strokeLinecap: "round",
     });
     expect(dispatch.markerStart).toBeUndefined();
-    expect(dispatch.markerEnd).toBe("url(#cg-end-openChevron-dispatch)");
+    expect(dispatch.markerEnd).toBe("cg-end-openChevron-dispatch");
 
     expect(wire.style).toMatchObject({
       stroke: "var(--edge-wire)",
       strokeWidth: 1.7,
       strokeDasharray: "4 3",
     });
-    expect(wire.markerStart).toBe("url(#cg-start-hollowCircle-wire)");
-    expect(wire.markerEnd).toBe("url(#cg-end-openChevron-wire)");
+    expect(wire.markerStart).toBe("cg-start-hollowCircle-wire");
+    expect(wire.markerEnd).toBe("cg-end-openChevron-wire");
 
     expect(typeRef.style).toMatchObject({
       stroke: "var(--edge-typeRef)",
@@ -236,7 +236,7 @@ describe("edge flags and merging", () => {
       opacity: 0.78,
     });
     expect(typeRef.markerStart).toBeUndefined();
-    expect(typeRef.markerEnd).toBe("url(#cg-end-hollowTriangle-typeRef)");
+    expect(typeRef.markerEnd).toBe("cg-end-hollowTriangle-typeRef");
 
     const condDispatch = flowEdgeFor(edge(A, B, 1, { edgeKind: "dispatch", contexts: ["conditional"], resolution: "lsp" }));
     expect(condDispatch.style?.strokeDasharray).toBe("6 3 1.5 3");
@@ -297,13 +297,13 @@ describe("edge flags and merging", () => {
     expect(wireBack.type).toBe("back");
     expect(wireBack.style?.stroke).toBe(BACK_EDGE_COLOR);
     expect(wireBack.style?.strokeDasharray).toBe("4 3");
-    expect(wireBack.markerStart).toBe("url(#cg-start-hollowCircle-back)");
-    expect(wireBack.markerEnd).toBe("url(#cg-end-openChevron-back)");
+    expect(wireBack.markerStart).toBe("cg-start-hollowCircle-back");
+    expect(wireBack.markerEnd).toBe("cg-end-openChevron-back");
 
     const renderBack = flowEdgeFor(edge(B, A, 1, { edgeKind: "render", isBackEdge: true, resolution: "lsp" }));
     expect(renderBack.style?.stroke).toBe(BACK_EDGE_COLOR);
     expect(renderBack.markerStart).toBeUndefined();
-    expect(renderBack.markerEnd).toBe("url(#cg-end-filledTriangle-back)");
+    expect(renderBack.markerEnd).toBe("cg-end-filledTriangle-back");
   });
 
   it("collects deduplicated sorted details and formats informative hover tooltips", () => {

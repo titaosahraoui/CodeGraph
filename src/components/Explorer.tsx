@@ -3,7 +3,6 @@ import { ancestorsOf, buildTree, defaultOpen, visibleRows } from "../explorer/tr
 import { roleColorVar, roleName } from "../map/roleColors";
 import type { Theme } from "../theme/theme";
 import type { TreeEntry } from "../types/structure";
-import { isDeclarationFile } from "../details/pathSuffix";
 import { FileIcon } from "./FileIcon";
 
 export interface RevealRequest {
@@ -14,6 +13,8 @@ export interface RevealRequest {
 
 /** Pixels per tree level, as VS Code's default indent. */
 const INDENT = 12;
+
+const HINT_TITLE = { ambient: "ambient declaration file", "not reached": "not reached from any entry" };
 
 interface Props {
   entries: TreeEntry[];
@@ -71,10 +72,7 @@ export function Explorer({
 
   return (
     <ul className="explorer" role="tree">
-      {rows.map(({ node, depth, open: isOpen }) => {
-        const isAmbient = node.isSource && isDeclarationFile(node.path);
-        const isUnreached = node.dimmed && !isAmbient;
-        return (
+      {rows.map(({ node, depth, open: isOpen }) => (
         <li key={node.path} role="treeitem" aria-expanded={node.isDir ? isOpen : undefined}>
           <div
             ref={(el) => {
@@ -84,19 +82,13 @@ export function Explorer({
             className={[
               "explorer-row",
               node.path === highlightPath && "selected",
-              isUnreached && "dimmed",
+              node.hint === "not reached" && "dimmed",
               node.role === "entry" && "entry-file",
             ]
               .filter(Boolean)
               .join(" ")}
             style={{ paddingLeft: 8 + depth * INDENT }}
-            title={
-              isAmbient
-                ? `${node.path}\nambient declaration file`
-                : isUnreached
-                  ? `${node.path}\nnot reached from any entry`
-                  : node.path
-            }
+            title={node.hint ? `${node.path}\n${HINT_TITLE[node.hint]}` : node.path}
             onClick={(e) => {
               // The clicks of a double-click do not navigate: it opens the editor.
               if (e.detail > 1) return;
@@ -125,11 +117,7 @@ export function Explorer({
             />
             <FileIcon name={node.name} isDir={node.isDir} open={isOpen} theme={theme} />
             <span className="explorer-name">{node.name}</span>
-            {isAmbient ? (
-              <span className="explorer-hint">ambient</span>
-            ) : (
-              isUnreached && <span className="explorer-hint">not reached</span>
-            )}
+            {node.hint && <span className="explorer-hint">{node.hint}</span>}
             {node.role && (
               <span
                 className="role-dot"
@@ -140,8 +128,7 @@ export function Explorer({
             )}
           </div>
         </li>
-        );
-      })}
+      ))}
     </ul>
   );
 }

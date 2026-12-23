@@ -32,13 +32,26 @@ describe("buildTree", () => {
     expect(src.children.map((n) => n.name)).toEqual(["services", "main.ts", "orphan.ts", "Zeta.ts"]);
   });
 
-  it("gives source files a role dot and dims the ones no entry reaches", () => {
+  it("gives source files a role dot and marks the ones no entry reaches", () => {
     const [, srcDir] = buildTree(ENTRIES);
     const byName = Object.fromEntries(srcDir.children.map((n) => [n.name, n]));
-    expect(byName["main.ts"]).toMatchObject({ role: "entry", dimmed: false });
-    expect(byName["orphan.ts"]).toMatchObject({ role: "other", dimmed: true });
+    expect(byName["main.ts"]).toMatchObject({ role: "entry", hint: undefined });
+    expect(byName["orphan.ts"]).toMatchObject({ role: "other", hint: "not reached" });
     const readme = buildTree(ENTRIES)[0].children[0];
-    expect(readme).toMatchObject({ role: undefined, dimmed: false, isSource: false });
+    expect(readme).toMatchObject({ role: undefined, hint: undefined, isSource: false });
+  });
+
+  it("tags ambient declaration files as ambient, not as unreached", () => {
+    const tree = buildTree([
+      src("globals.d.ts", "types", false),
+      src("env.d.mts", "types", false),
+      src("types.ts", "types", false),
+    ]);
+    expect(Object.fromEntries(tree.map((n) => [n.name, n.hint]))).toEqual({
+      "globals.d.ts": "ambient",
+      "env.d.mts": "ambient",
+      "types.ts": "not reached",
+    });
   });
 });
 

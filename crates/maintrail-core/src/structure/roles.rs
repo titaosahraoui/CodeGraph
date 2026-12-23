@@ -54,6 +54,33 @@ impl Role {
             Role::Barrel | Role::Other | Role::Mixed => return None,
         })
     }
+
+    /// The role in running text: `3 service, 1 util`.
+    pub fn name(self) -> &'static str {
+        match self {
+            Role::Entry => "entry",
+            Role::Middleware => "middleware",
+            Role::Router => "router",
+            Role::Controller => "controller",
+            Role::Registry => "registry",
+            Role::Service => "service",
+            Role::Repository => "repository",
+            Role::Model => "model",
+            Role::Util => "util",
+            Role::Page => "page",
+            Role::Layout => "layout",
+            Role::Component => "component",
+            Role::Hook => "hook",
+            Role::Store => "store",
+            Role::Api => "api",
+            Role::Schema => "schema",
+            Role::Config => "config",
+            Role::Types => "types",
+            Role::Barrel => "barrel",
+            Role::Other => "other",
+            Role::Mixed => "mixed",
+        }
+    }
 }
 
 /// `(name, role)`: file-name suffixes (`admin.controller.ts`, `AdminController.ts`).

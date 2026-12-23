@@ -10,7 +10,7 @@ pub use python::PythonAnalyzer;
 pub use rust::RustAnalyzer;
 pub use typescript::TypeScriptAnalyzer;
 
-use crate::model::{CodeNode, EdgeKind, EntryKind, FlowContext, Language};
+use crate::model::{CodeNode, Directive, EdgeKind, EntryKind, FlowContext, Language};
 use serde::Serialize;
 
 /// 0-based line and UTF-16 column (LSP convention).
@@ -190,6 +190,9 @@ pub struct FileAnalysis {
     pub entry_targets: Vec<EntryTarget>,
     /// TS/JS: whole-file structural shape (`Normal` for Rust/Python).
     pub file_shape: FileShape,
+    /// TS/JS: the `"use client"` / `"use server"` the file opens with.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub directive: Option<Directive>,
     /// TS/JS: explicit export declarations, clauses, default exports, and
     /// direct re-exports (empty for Rust/Python).
     #[serde(skip_serializing_if = "Vec::is_empty")]
