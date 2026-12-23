@@ -40,8 +40,8 @@ It reads your source without running it, and the analysis happens on your machin
     <td width="50%"><img src="docs/images/file-view.png" alt="File view of LegendPopover.tsx: its symbols in compartments, its caller on the left, what it calls on the right, and unconnected declarations in the Static declarations rail"><br><b>File view.</b> One file sorted into compartments, its callers and what it calls.</td>
   </tr>
   <tr>
-    <td width="50%"><img src="docs/images/cycles.png" alt="Cycles tab with the recursive function retry highlighted and other nodes dimmed"><br><b>Cycles.</b> Select one to bring it forward.</td>
-    <td width="50%"><img src="docs/images/light.png" alt="A workflow in the light theme"><br><b>Light theme.</b> Switch from the activity bar or status bar.</td>
+    <td width="50%"><img src="docs/images/cycles.png" alt="Cycles tab with the recursive function retry highlighted and everything outside its cycle dimmed"><br><b>Cycles.</b> Select one to bring it forward.</td>
+    <td width="50%"><img src="docs/images/light.png" alt="A workflow in the light theme, grouped by container: the methods of Session share a box"><br><b>Light theme.</b> Switch from the activity bar or status bar.</td>
   </tr>
 </table>
 
