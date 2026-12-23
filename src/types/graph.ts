@@ -1,4 +1,4 @@
-// Mirrors the engine's data model (crates/codegraph-core/src/model.rs, docs/design.md §2).
+// Mirrors the engine's data model (crates/maintrail-core/src/model.rs, docs/design.md §2).
 
 export type NodeKind =
   | "function"

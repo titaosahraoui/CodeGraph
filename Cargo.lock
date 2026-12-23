@@ -356,12 +356,12 @@ dependencies = [
 ]
 
 [[package]]
-name = "codegraph-app"
+name = "maintrail-app"
 version = "0.1.0"
 dependencies = [
  "base64 0.22.1",
- "codegraph-core",
- "codegraph-lsp",
+ "maintrail-core",
+ "maintrail-lsp",
  "serde",
  "serde_json",
  "tauri",
@@ -371,7 +371,7 @@ dependencies = [
 ]
 
 [[package]]
-name = "codegraph-core"
+name = "maintrail-core"
 version = "0.1.0"
 dependencies = [
  "ignore",
@@ -388,10 +388,10 @@ dependencies = [
 ]
 
 [[package]]
-name = "codegraph-lsp"
+name = "maintrail-lsp"
 version = "0.1.0"
 dependencies = [
- "codegraph-core",
+ "maintrail-core",
  "flate2",
  "futures-util",
  "ignore",

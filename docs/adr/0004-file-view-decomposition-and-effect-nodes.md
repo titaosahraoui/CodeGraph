@@ -1,6 +1,6 @@
 # Uniform File view compartments, nested effect nodes, and narrowed Library rule
 
-CodeGraph decomposes every TypeScript **File view** centre group using one uniform set of six optional compartments (**Entry & Public API**, **Internal**, **Module init**, **Types & Contracts**, **Schemas, Contexts & Config**, **Re-exports**), omitting empty compartments and rendering non-callable declarations and re-exports as compact stacked rows rather than full flow cards. It revises **Q5** in `docs/design.md` strictly to make `useEffect`/`useLayoutEffect` callbacks real nested `CodeNode`s (`archetype: effect`), while narrowing **Library** in `GLOSSARY.md` so project-side declarations and blocks invoking library primitives remain visible without turning external packages into nodes or edges.
+Maintrail decomposes every TypeScript **File view** centre group using one uniform set of six optional compartments (**Entry & Public API**, **Internal**, **Module init**, **Types & Contracts**, **Schemas, Contexts & Config**, **Re-exports**), omitting empty compartments and rendering non-callable declarations and re-exports as compact stacked rows rather than full flow cards. It revises **Q5** in `docs/design.md` strictly to make `useEffect`/`useLayoutEffect` callbacks real nested `CodeNode`s (`archetype: effect`), while narrowing **Library** in `GLOSSARY.md` so project-side declarations and blocks invoking library primitives remain visible without turning external packages into nodes or edges.
 
 ## Considered Options
 

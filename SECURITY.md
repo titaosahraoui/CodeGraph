@@ -2,7 +2,7 @@
 
 ## Supported versions
 
-CodeGraph is in early development and has no stable release yet. Security fixes land on `main` only.
+Maintrail is in early development and has no stable release yet. Security fixes land on `main` only.
 
 ## Report a vulnerability
 
@@ -22,10 +22,10 @@ You'll be credited in the fix unless you'd rather not be.
 
 ## What matters most here
 
-CodeGraph opens source code that you may not trust, so these are the most serious problems:
+Maintrail opens source code that you may not trust, so these are the most serious problems:
 
 - **Code execution in Restricted Mode.** A project that hasn't been trusted must not be able to run code through its build scripts, procedural macros, compiler plugins or its own copy of TypeScript.
-- **Access outside the project folder.** A project must not be able to make CodeGraph read or write files elsewhere, for example through crafted paths or links.
+- **Access outside the project folder.** A project must not be able to make Maintrail read or write files elsewhere, for example through crafted paths or links.
 - **Language server installation.** Downloads or installs that could be tampered with or redirected.
 
 Choosing to trust a project lets its language servers run that project's code. That is what the setting does, so it isn't a vulnerability by itself.

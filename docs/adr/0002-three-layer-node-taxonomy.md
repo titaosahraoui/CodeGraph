@@ -1,6 +1,6 @@
 # Three-layer node taxonomy: Node kind, Archetype, and Facets
 
-CodeGraph separates symbol classification into three orthogonal dimensions instead of flattening semantic roles and modifiers into `NodeKind`: **`kind`** (syntax declaration form), optional **`archetype`** (architectural/behavioral role), and **`facets`** (independent modifiers: `isExported`, `isDefaultExport`, `isAsync`, `directive: "client" | "server"`, `isAmbient`). File/folder **`Role`** stays separate from individual symbols, while `entryKind` stays strictly for why execution starts at a node.
+Maintrail separates symbol classification into three orthogonal dimensions instead of flattening semantic roles and modifiers into `NodeKind`: **`kind`** (syntax declaration form), optional **`archetype`** (architectural/behavioral role), and **`facets`** (independent modifiers: `isExported`, `isDefaultExport`, `isAsync`, `directive: "client" | "server"`, `isAmbient`). File/folder **`Role`** stays separate from individual symbols, while `entryKind` stays strictly for why execution starts at a node.
 
 ## Considered Options
 

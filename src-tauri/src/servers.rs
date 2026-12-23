@@ -1,12 +1,12 @@
 //! Language servers as the shell uses them: the resolver seam a job's
 //! language-server stage runs through, and listing and installing servers.
 
-use codegraph_core::structure::AmbiguousImport;
-use codegraph_core::walk::ProjectAnalysis;
-use codegraph_core::{
+use maintrail_core::structure::AmbiguousImport;
+use maintrail_core::walk::ProjectAnalysis;
+use maintrail_core::{
     Analysis, JobControl, Language, MetadataUpgrades, SiteAnswer, SiteRef, SymbolIndex,
 };
-use codegraph_lsp::{
+use maintrail_lsp::{
     Install, InstallStep, LanguageStatus, LspOptions, LspResolver, NODE_MISSING, SERVER_KINDS,
     find_on_path, kind_for, locate,
 };
@@ -106,7 +106,7 @@ pub type ResolverFactory = dyn Fn(&Path, bool) -> Arc<dyn ServerResolver> + Send
 pub fn detecting_resolvers(app_data: &Path) -> Box<ResolverFactory> {
     let app_data = app_data.to_path_buf();
     Box::new(move |root, trusted| {
-        let servers = codegraph_lsp::detect(&path_var(), &app_data);
+        let servers = maintrail_lsp::detect(&path_var(), &app_data);
         Arc::new(LspResolver::new(
             root,
             trusted,
@@ -163,5 +163,5 @@ pub fn install(
     app_data: &Path,
     progress: &(dyn Fn(InstallStep) + Sync),
 ) -> Result<(), String> {
-    codegraph_lsp::install(kind_for(language), &path_var(), app_data, progress).map(|_| ())
+    maintrail_lsp::install(kind_for(language), &path_var(), app_data, progress).map(|_| ())
 }

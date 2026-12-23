@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="docs/images/banner.png" alt="CodeGraph: open a codebase and see what calls what, in what order, and under which conditions" width="100%">
+  <img src="docs/images/banner.png" alt="Maintrail: open a codebase and see what calls what, in what order, and under which conditions" width="100%">
 </p>
 
 <p align="center">
@@ -12,14 +12,14 @@
 
 <p align="center">
   <a href="#install">Install</a> ·
-  <a href="#use-codegraph">Use it</a> ·
+  <a href="#use-maintrail">Use it</a> ·
   <a href="#read-the-graph">Read the graph</a> ·
   <a href="#supported-languages">Languages</a> ·
   <a href="#how-it-works">How it works</a> ·
   <a href="#contributing">Contributing</a>
 </p>
 
-CodeGraph is a desktop app that turns a local Rust, TypeScript/JavaScript or Python project into an interactive map. Start from the files your program begins in, open the parts you care about, then trace any function to see everything it sets in motion.
+Maintrail is a desktop app that turns a local Rust, TypeScript/JavaScript or Python project into an interactive map. Start from the files your program begins in, open the parts you care about, then trace any function to see everything it sets in motion.
 
 It reads your source without running it, and the analysis happens on your machine.
 
@@ -36,7 +36,7 @@ It reads your source without running it, and the analysis happens on your machin
 
 <table>
   <tr>
-    <td width="50%"><img src="docs/images/overview.png" alt="Overview of the CodeGraph repository with App.tsx and lib.rs expanded"><br><b>Overview.</b> Entry files and what they depend on.</td>
+    <td width="50%"><img src="docs/images/overview.png" alt="Overview of the Maintrail repository with App.tsx and lib.rs expanded"><br><b>Overview.</b> Entry files and what they depend on.</td>
     <td width="50%"><img src="docs/images/file-view.png" alt="File view of LegendPopover.tsx: its symbols in compartments, its caller on the left, what it calls on the right, and unconnected declarations in the Static declarations rail"><br><b>File view.</b> One file sorted into compartments, its callers and what it calls.</td>
   </tr>
   <tr>
@@ -47,7 +47,7 @@ It reads your source without running it, and the analysis happens on your machin
 
 ## Install
 
-There are no prebuilt downloads yet, so you build CodeGraph from source. Windows is the only platform it is built and tested on today.
+There are no prebuilt downloads yet, so you build Maintrail from source. Windows is the only platform it is built and tested on today.
 
 ### Prerequisites
 
@@ -64,8 +64,8 @@ Tauri's [Windows setup guide](https://v2.tauri.app/start/prerequisites/) covers 
 ### Build and install the app
 
 ```powershell
-git clone https://github.com/titaosahraoui/CodeGraph.git
-cd CodeGraph
+git clone https://github.com/titaosahraoui/CodeGraph.git maintrail
+cd maintrail
 pnpm install
 pnpm tauri build
 ```
@@ -80,11 +80,11 @@ pnpm tauri dev
 
 The first run compiles the Rust code and takes a few minutes. `pnpm dev` on its own starts only the web frontend, which can't analyze projects without the desktop shell.
 
-## Use CodeGraph
+## Use Maintrail
 
 ### Try it on the sample project
 
-1. Choose **Open Folder** and select `crates/codegraph-core/tests/fixtures/rust_project` in your clone.
+1. Choose **Open Folder** and select `crates/maintrail-core/tests/fixtures/rust_project` in your clone.
 2. Open the **Entry points & search** tab (the magnifier) and select `main`.
 3. Select `login` in the graph to see its source, callers and calls.
 
@@ -108,7 +108,7 @@ You should see the graph from the screenshot at the top of this page.
 
 ## Read the graph
 
-<img src="docs/images/legend.png" alt="CodeGraph's legend of edge kinds, edge modifiers and node markers" width="290" align="right">
+<img src="docs/images/legend.png" alt="Maintrail's legend of edge kinds, edge modifiers and node markers" width="290" align="right">
 
 Each arrow is one kind of relationship:
 
@@ -146,7 +146,7 @@ Choose **Legend** on the canvas to see this in the app.
 
 ### Language servers make the graph more accurate
 
-CodeGraph shows a graph right away by matching calls by name. If a language server is installed, it then confirms, corrects or adds links in the background. On this repository, that reduced unconfirmed links from 3,962 to 551 out of 4,396.
+Maintrail shows a graph right away by matching calls by name. If a language server is installed, it then confirms, corrects or adds links in the background. On this repository, that reduced unconfirmed links from 3,962 to 551 out of 4,396.
 
 The **Language servers** tab shows which servers you have and installs missing ones. The Python and TypeScript servers need Node.js. Installing a server downloads it from GitHub or npm.
 
@@ -169,8 +169,8 @@ The engine is written in Rust and does all the analysis. [Tauri](https://tauri.a
 
 | Path | Contents |
 | --- | --- |
-| `crates/codegraph-core/` | Parsing, call matching and graph building |
-| `crates/codegraph-lsp/` | Language server support |
+| `crates/maintrail-core/` | Parsing, call matching and graph building |
+| `crates/maintrail-lsp/` | Language server support |
 | `src-tauri/` | Desktop shell |
 | `src/` | User interface |
 | `docs/` | [Design](docs/design.md), [decision records](docs/adr/) and [specs](docs/specs/) |
@@ -180,7 +180,7 @@ The engine is written in Rust and does all the analysis. [Tauri](https://tauri.a
 - The graph shows what the code can do, not a recording of what happened in a real run. Some links may be missing or wrong, especially unconfirmed ones.
 - Code generated by macros isn't analyzed.
 - Calls into libraries are left out, so you see only your own project.
-- CodeGraph is designed for projects of up to about 5,000 source files. Files over 2 MB are skipped.
+- Maintrail is designed for projects of up to about 5,000 source files. Files over 2 MB are skipped.
 
 Planned work is in the [open issues](https://github.com/titaosahraoui/CodeGraph/issues).
 

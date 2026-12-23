@@ -1,7 +1,7 @@
 //! Job seam: analysis jobs through the command layer, observed through the
 //! events they emit and the state they leave behind.
 
-use codegraph_app_lib::commands::{self, AppState, JobEvent, JobRequest};
+use maintrail_app_lib::commands::{self, AppState, JobEvent, JobRequest};
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 use tempfile::TempDir;
@@ -212,8 +212,8 @@ fn recent_projects_are_most_recent_first_without_duplicates_and_persist() {
 
 #[test]
 fn edges_resolved_is_part_of_the_event_contract() {
-    use codegraph_app_lib::commands::HoverSignaturesResponse;
-    use codegraph_lsp::FallbackReason;
+    use maintrail_app_lib::commands::HoverSignaturesResponse;
+    use maintrail_lsp::FallbackReason;
     use std::collections::BTreeMap;
 
     let event = JobEvent::EdgesResolved {

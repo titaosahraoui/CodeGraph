@@ -1,4 +1,4 @@
-# Contributing to CodeGraph
+# Contributing to Maintrail
 
 Thanks for helping out. Bug reports, small fixes, new language support and better docs are all welcome.
 
@@ -21,8 +21,8 @@ Issues labelled [`good first issue`](https://github.com/titaosahraoui/CodeGraph/
 Install the [prerequisites](README.md#prerequisites), fork the repository, then:
 
 ```powershell
-git clone https://github.com/<your-username>/CodeGraph.git
-cd CodeGraph
+git clone https://github.com/<your-username>/CodeGraph.git maintrail
+cd maintrail
 pnpm install
 pnpm tauri dev
 ```
@@ -33,8 +33,8 @@ The first run compiles the Rust workspace, which takes a few minutes. Later runs
 
 | Path | What lives there |
 | --- | --- |
-| `crates/codegraph-core/` | The engine: file walking, language analyzers, call resolution, graph building, structural views. It must not depend on Tauri or Tokio. |
-| `crates/codegraph-lsp/` | Starting, installing and querying language servers. |
+| `crates/maintrail-core/` | The engine: file walking, language analyzers, call resolution, graph building, structural views. It must not depend on Tauri or Tokio. |
+| `crates/maintrail-lsp/` | Starting, installing and querying language servers. |
 | `src-tauri/` | The desktop shell. Commands and events only, no analysis logic. |
 | `src/` | The React interface. |
 | `docs/design.md` | How the product is meant to behave. |
@@ -43,9 +43,9 @@ The first run compiles the Rust workspace, which takes a few minutes. Later runs
 
 ### Adding a language
 
-1. Implement the `LanguageAnalyzer` trait in `crates/codegraph-core/src/analyzers/<language>/`.
-2. Add name-based call matching in `crates/codegraph-core/src/resolve/`.
-3. Describe its language server in `crates/codegraph-lsp/src/servers.rs`.
+1. Implement the `LanguageAnalyzer` trait in `crates/maintrail-core/src/analyzers/<language>/`.
+2. Add name-based call matching in `crates/maintrail-core/src/resolve/`.
+3. Describe its language server in `crates/maintrail-lsp/src/servers.rs`.
 4. Add fixtures and tests like the existing `py_file.rs` and `py_project.rs`.
 
 Open an issue first, because a new language touches the shared graph model.
@@ -60,11 +60,11 @@ cargo test --workspace    # Rust tests
 
 Pull requests run the same three commands in CI, and all of them must pass.
 
-- **Snapshot tests.** Some Rust tests compare against files in `crates/codegraph-core/tests/snapshots/`. When you change output on purpose, review and accept the new snapshots with [`cargo insta review`](https://insta.rs/docs/cli/), and commit the `.snap` files. Never commit `.snap.new` files.
-- **Real language servers.** These tests are skipped by default because they download the servers. Run them when you change `codegraph-lsp`:
+- **Snapshot tests.** Some Rust tests compare against files in `crates/maintrail-core/tests/snapshots/`. When you change output on purpose, review and accept the new snapshots with [`cargo insta review`](https://insta.rs/docs/cli/), and commit the `.snap` files. Never commit `.snap.new` files.
+- **Real language servers.** These tests are skipped by default because they download the servers. Run them when you change `maintrail-lsp`:
 
   ```powershell
-  cargo test -p codegraph-lsp -- --ignored
+  cargo test -p maintrail-lsp -- --ignored
   ```
 
 ## Pull request rules
@@ -91,4 +91,4 @@ Using a coding agent? Point it at [AGENTS.md](AGENTS.md). You are responsible fo
 
 ## License
 
-CodeGraph is released under the [MIT License](LICENSE). By contributing, you agree that your contribution is licensed under the same terms.
+Maintrail is released under the [MIT License](LICENSE). By contributing, you agree that your contribution is licensed under the same terms.
