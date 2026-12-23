@@ -4,7 +4,7 @@
 
 ### Issue tracker
 
-Issues, specs, and wayfinder maps live in GitHub Issues (`titaosahraoui/CodeGraph`) via `gh`. See `docs/agents/issue-tracker.md`.
+Issues, specs, and wayfinder maps live in GitHub Issues (`titaosahraoui/Maintrail`) via `gh`. See `docs/agents/issue-tracker.md`.
 
 ### Triage labels
 
