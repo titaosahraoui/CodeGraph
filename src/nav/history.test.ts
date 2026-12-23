@@ -8,7 +8,9 @@ import {
   forward,
   initialHistory,
   push,
+  sameView,
   toggleExpanded,
+  traceOf,
   type View,
 } from "./history";
 
@@ -54,6 +56,11 @@ describe("history", () => {
     expect(h.entries).toHaveLength(1);
   });
 
+  it("takes a trace from the same root for the same view, whatever the root is called by now", () => {
+    const id = "a.tsx::Comp.@effect";
+    expect(sameView(traceOf({ id, label: "effect (on a)" }), traceOf({ id, label: "effect (on a, b)" }))).toBe(true);
+  });
+
   it("does not expand outside the overview", () => {
     const h = push(initialHistory(), file("a.ts"));
     expect(toggleExpanded(h, "dir:a")).toBe(h);
@@ -62,16 +69,27 @@ describe("history", () => {
 
 describe("breadcrumbs", () => {
   it("climbs from the overview through folders to a file and a trace", () => {
-    const crumbs = breadcrumbs({ kind: "workflow", rootId: "server/controllers/admin.controller.ts::list" });
+    const crumbs = breadcrumbs(traceOf({ id: "server/controllers/admin.controller.ts::list", label: "list" }));
     expect(crumbs.map((c) => c.label)).toEqual([
       "Overview",
       "server/",
       "controllers/",
       "admin.controller.ts",
-      "trace: list()",
+      "trace: list",
     ]);
     expect(crumbs[2].view).toEqual({ kind: "folder", path: "server/controllers" });
     expect(crumbs[3].view).toEqual({ kind: "file", path: "server/controllers/admin.controller.ts" });
+  });
+
+  it("names the trace as its card is, without pretending everything is a function", () => {
+    const last = (root: Parameters<typeof traceOf>[0]) => breadcrumbs(traceOf(root)).pop()!.label;
+    expect(last({ id: "src/index.ts::<module>", label: "<module>", displayLabel: "module init" })).toBe(
+      "trace: module init",
+    );
+    expect(last({ id: "app/users/route.ts::GET", label: "GET", displayLabel: "GET /users" })).toBe("trace: GET /users");
+    expect(
+      last({ id: "a.tsx::Comp.@effect", label: "@effect", displayLabel: "effect (on id)", ownerLabel: { label: "Comp" } }),
+    ).toBe("trace: Comp › effect (on id)");
   });
 
   it("is just the overview for the overview and the folder chain for a folder", () => {

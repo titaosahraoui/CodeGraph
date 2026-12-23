@@ -1,5 +1,5 @@
-import { roleColorVar, roleName } from "../map/roleColors";
 import type { FileView } from "../types/structure";
+import { RoleDot } from "./RoleDot";
 import { ReExportRow } from "./StaticDeclarationsRail";
 
 interface Props {
@@ -14,7 +14,7 @@ export function BarrelView({ view, ...rows }: Props) {
   return (
     <section className="barrel-view" aria-label="Re-exports">
       <header className="barrel-header">
-        <span className="role-dot" style={{ background: roleColorVar(role) }} title={roleName(role)} />
+        <RoleDot role={role} />
         <span className="barrel-path">{view.filePath} (this file)</span>
       </header>
       <h2 className="compartment-title">

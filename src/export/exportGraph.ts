@@ -21,18 +21,24 @@ export interface ImageFrame {
 
 /** Empty space around the nodes in an exported image, in pixels. */
 const IMAGE_PADDING = 40;
+/** The most of a name to put in a file name: test names and effect dependencies run long. */
+const MAX_NAME = 80;
 /** The longest side of an exported image; larger graphs are scaled down to fit. */
 const MAX_IMAGE_SIDE = 8000;
 
 /** `<project>-<root>.<ext>`, or `<project>-full-graph.<ext>` without a root. */
 export function exportFileName(rootPath: string, rootLabel: string | null, format: ExportFormat): string {
   const project = rootPath.split(/[\\/]/).filter(Boolean).pop() ?? "graph";
-  return `${safeName(project)}-${rootLabel === null ? "full-graph" : safeName(rootLabel)}.${format}`;
+  const root = rootLabel === null ? "full-graph" : safeName(rootLabel) || "workflow";
+  return `${safeName(project)}-${root}.${format}`;
 }
 
-/** Characters a file name cannot hold (on Windows) and spaces become `-`. */
+/** Characters a file name cannot hold (on Windows), spaces and the `›` of a qualified label become `-`. */
 function safeName(name: string): string {
-  return name.replace(/[<>:"/\\|?*\s]+/g, "-").replace(/^-+|-+$/g, "");
+  return name
+    .replace(/[<>:"/\\|?*›\s\p{Cc}]+/gu, "-")
+    .slice(0, MAX_NAME)
+    .replace(/^-+|-+$/g, "");
 }
 
 /** The graph data as indented JSON, as it came from the engine. */

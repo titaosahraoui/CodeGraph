@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import type { CodeNode, EntryKind, Language } from "../types/graph";
 import {
   DEFAULT_ENTRY_FILTER,
-  filterFunctionHits,
+  filterSymbolHits,
   groupEntryPoints,
   hiddenTestCount,
   type EntryFilter,
@@ -58,6 +58,24 @@ describe("groupEntryPoints", () => {
     expect(groupEntryPoints(mixed, { ...ALL, query: "nothing-matches" })).toEqual([]);
   });
 
+  it("matches the name shown, alone or behind its owner, as the engine's search does", () => {
+    const init = { ...entry("src/index.ts::<module>", "module", 1, "typescript"), displayLabel: "module init" };
+    const greet = { ...entry("src/user.ts::greet", "command", 4, "typescript"), ownerLabel: { label: "User" } };
+    const renders = {
+      ...entry("src/App.test.ts::renders", "test", 2, "typescript"),
+      displayLabel: "renders rows",
+      archetype: "test" as const,
+      ownerLabel: { label: "App" },
+    };
+    const found = (query: string) =>
+      groupEntryPoints([init, greet, renders], { ...ALL, query }).flatMap((g) => g.kinds.flatMap((k) => k.entries));
+    expect(found("Module Init")).toEqual([init]);
+    expect(found("user.greet")).toEqual([greet]);
+    expect(found("App.renders")).toEqual([renders]);
+    expect(found("app › renders")).toEqual([renders]);
+    expect(found("<module>")).toEqual([]);
+  });
+
   it("hides tests by default and shows them on request", () => {
     expect(outline(groupEntryPoints(mixed, DEFAULT_ENTRY_FILTER))).toEqual([
       "rust > main: src/main.rs::main | route: src/auth.rs::logout, src/routes.rs::login",
@@ -83,7 +101,7 @@ describe("groupEntryPoints", () => {
   });
 });
 
-describe("filterFunctionHits", () => {
+describe("filterSymbolHits", () => {
   const fn = (id: string, language: Language = "rust"): CodeNode => ({
     ...entry(id, "main", 1, language),
     isEntryPoint: false,
@@ -97,7 +115,7 @@ describe("filterFunctionHits", () => {
       entry("src/main.rs::login_works", "test", 20),
       fn("web/a.ts::login", "typescript"),
     ];
-    expect(filterFunctionHits(hits, { ...ALL, language: "rust" }).map((n) => n.id)).toEqual(["src/a.rs::login_user"]);
-    expect(filterFunctionHits(hits, ALL).map((n) => n.id)).toEqual(["src/a.rs::login_user", "web/a.ts::login"]);
+    expect(filterSymbolHits(hits, { ...ALL, language: "rust" }).map((n) => n.id)).toEqual(["src/a.rs::login_user"]);
+    expect(filterSymbolHits(hits, ALL).map((n) => n.id)).toEqual(["src/a.rs::login_user", "web/a.ts::login"]);
   });
 });

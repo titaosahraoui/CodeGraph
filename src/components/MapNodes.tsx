@@ -1,4 +1,5 @@
 import { Handle, Position, type NodeProps } from "@xyflow/react";
+import { directiveLabel } from "../details/displayLabel";
 import { isDeclarationFile } from "../details/pathSuffix";
 import { FILE_HEIGHT, FILE_WIDTH, STUB_HEIGHT, STUB_WIDTH } from "../layout/elkLayout";
 import { useMapActions } from "../map/MapActions";
@@ -74,7 +75,7 @@ export function FileNode({ data }: NodeProps<FileFlowNode>) {
           )}
           <RoleGlyph role={map.role} kind="file" />
           <span className="map-node-label">{map.label}</span>
-          {map.directive && <span className="node-chip">{`"use ${map.directive}"`}</span>}
+          {map.directive && <span className="node-chip">{directiveLabel(map.directive)}</span>}
           {isAmbient && <span className="node-chip">ambient</span>}
         </div>
         <CardFacts map={map} />

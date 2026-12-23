@@ -1,12 +1,16 @@
 // What the details panel shows about one node: its callers and callees in the graph on the canvas.
 
-import type { CallEdge, CodeNode, GraphData } from "../types/graph";
+import type { CallEdge, CodeNode, EdgeKind, GraphData } from "../types/graph";
+import type { FileView } from "../types/structure";
 
-/** A neighbour and the step numbers of the calls between it and the node. */
+/** A neighbour and the sites of one edge kind between it and the node: what the canvas draws as one edge. */
 export interface NeighbourCall {
   node: CodeNode;
-  /** Ascending. */
+  edgeKind: EdgeKind;
+  /** The step number of each site, ascending. */
   orders: number[];
+  /** What the sites are for (`onClick`, `use`), without repeats, sorted. */
+  details: string[];
 }
 
 export interface NodeDetails {
@@ -48,10 +52,28 @@ function neighbours(
   for (const call of calls) {
     const node = byId.get(other(call));
     if (!node) continue;
-    const entry = found.get(node.id) ?? { node, orders: [] };
-    entry.orders.push(call.order);
-    found.set(node.id, entry);
+    const { edgeKind, order, detail } = call;
+    const key = `${node.id}#${edgeKind}`;
+    const entry = found.get(key) ?? { node, edgeKind, orders: [], details: [] };
+    entry.orders.push(order);
+    if (detail && !entry.details.includes(detail)) entry.details.push(detail);
+    found.set(key, entry);
   }
-  for (const entry of found.values()) entry.orders.sort((a, b) => a - b);
+  for (const { orders, details } of found.values()) {
+    orders.sort((a, b) => a - b);
+    details.sort();
+  }
   return [...found.values()];
+}
+
+/**
+ * The symbol the details panel shows once a file's view opens: the one it was opened for, else the one
+ * already in the panel if it lives in that file.
+ */
+export function panelNodeIn(
+  view: Pick<FileView, "nodes">,
+  panelNodeId: string | null,
+  openedFor: string | null,
+): string | null {
+  return openedFor ?? view.nodes.find((n) => n.id === panelNodeId)?.id ?? null;
 }

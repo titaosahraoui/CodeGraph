@@ -1,15 +1,28 @@
 // The names shown for a symbol, inside its container and on its own (ADR 0003).
 
-import type { CodeNode } from "../types/graph";
+import type { CodeNode, Directive } from "../types/graph";
 
 export function displayLabel(node: Pick<CodeNode, "displayLabel" | "label">): string {
   return node.displayLabel || node.label;
 }
 
 /** With its owner in front, for a member drawn away from its container: `User.greet`, `Suite › adds two`. */
-export function qualifiedLabel(node: Pick<CodeNode, "displayLabel" | "label" | "ownerLabel" | "archetype">): string {
+export function qualifiedLabel(
+  node: Pick<CodeNode, "displayLabel" | "label" | "ownerLabel" | "archetype" | "parentId">,
+): string {
   const name = displayLabel(node);
-  if (!node.ownerLabel) return name;
+  const owner = node.ownerLabel?.label ?? (node.parentId && symbolPath(node.parentId));
+  if (!owner) return name;
   const isIdentifier = node.archetype !== "test" && /^[\w$#]+$/.test(name);
-  return `${node.ownerLabel.label}${isIdentifier ? "." : " › "}${name}`;
+  return `${owner}${isIdentifier ? "." : " › "}${name}`;
+}
+
+/** A runtime boundary as the source spells it. */
+export function directiveLabel(directive: Directive): string {
+  return `"use ${directive}"`;
+}
+
+/** The symbol part of a node id, without the `@L<line>` that tells duplicates apart. */
+function symbolPath(id: string): string {
+  return id.slice(id.indexOf("::") + 2).replace(/@L\d+/g, "");
 }

@@ -488,3 +488,52 @@ fn wire_and_type_ref_always_clear_contexts_and_is_awaited_and_terminal_outgoing_
         "terminal plain class must not emit outgoing edges even when target is otherwise included"
     );
 }
+
+#[test]
+fn ancestors_of_a_trace_bring_no_edges_or_cycles_of_their_own() {
+    // Comp renders itself and wires its nested handler; the trace starts at the handler.
+    let mut comp = node("src/app.ts::Comp", "Comp", NodeKind::Function);
+    comp.archetype = Some(Archetype::Component);
+    let mut handler = node("src/app.ts::Comp.save", "save", NodeKind::Function);
+    handler.parent_id = Some("src/app.ts::Comp".into());
+    let graph = build(
+        vec![comp, handler, node("src/app.ts::api", "api", NodeKind::Function)],
+        &[
+            ("src/app.ts::Comp", "src/app.ts::Comp.save", EdgeKind::Wire, 1),
+            ("src/app.ts::Comp", "src/app.ts::Comp", EdgeKind::Render, 2),
+            ("src/app.ts::Comp.save", "src/app.ts::api", EdgeKind::Call, 1),
+        ],
+    );
+
+    let wf = graph.workflow("src/app.ts::Comp.save", None).unwrap();
+    let ids: BTreeSet<&str> = wf.nodes.iter().map(|n| n.id.as_str()).collect();
+    assert!(ids.contains("src/app.ts::Comp"), "kept, to group by");
+    let edges: Vec<_> = wf.edges.iter().map(|e| (e.source.as_str(), e.target.as_str())).collect();
+    assert_eq!(edges, [("src/app.ts::Comp.save", "src/app.ts::api")]);
+    assert!(wf.cycles.is_empty(), "{:?}", wf.cycles);
+
+    // Reached by the trace, the same node is a full member.
+    let wf = graph.workflow("src/app.ts::Comp", None).unwrap();
+    assert_eq!(wf.edges.len(), 3);
+    assert_eq!(wf.cycles, [["src/app.ts::Comp"]]);
+}
+
+#[test]
+fn a_depth_limit_counts_a_hidden_callee_that_is_also_an_ancestor() {
+    let mut comp = node("src/app.ts::Comp", "Comp", NodeKind::Function);
+    comp.archetype = Some(Archetype::Component);
+    let mut inner = node("src/app.ts::Comp.inner", "inner", NodeKind::Function);
+    inner.parent_id = Some("src/app.ts::Comp".into());
+    let graph = build(
+        vec![node("src/app.ts::root", "root", NodeKind::Function), comp, inner],
+        &[
+            ("src/app.ts::root", "src/app.ts::Comp.inner", EdgeKind::Call, 1),
+            ("src/app.ts::Comp.inner", "src/app.ts::Comp", EdgeKind::Call, 1),
+        ],
+    );
+    let wf = graph.workflow("src/app.ts::root", Some(1)).unwrap();
+    assert_eq!(wf.edges.len(), 1);
+    assert_eq!(wf.truncated.len(), 1);
+    assert_eq!(wf.truncated[0].node_id, "src/app.ts::Comp.inner");
+    assert_eq!(wf.truncated[0].hidden_count, 1);
+}

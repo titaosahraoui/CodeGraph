@@ -99,7 +99,8 @@ You should see the graph from the screenshot at the top of this page.
 | Show type-only imports and type references | Turn on **Types** in the toolbar |
 | Trace a function | Select it in **Entry points & search**, or select its node and choose **Trace from here** |
 | Show more or fewer levels of calls | Move the **Depth** slider, or turn on **Unlimited** |
-| Tidy a large workflow | Set **Group** to **File** or **Class**, then double-click a group to collapse it |
+| Tidy a large workflow | Set **Group** to **File** or **Container** (a class, component, hook or object), then double-click a group to collapse it |
+| Go from a workflow to one of its files | Double-click the header of a **File** group, or click **Open file view** in the details panel |
 | Find recursion | Trace a workflow, then open the **Cycles** tab |
 | See the whole project at once | Choose **Full graph** |
 | Go back and forward | <kbd>Alt</kbd>+<kbd>←</kbd> and <kbd>Alt</kbd>+<kbd>→</kbd>, or your mouse's side buttons |

@@ -1,9 +1,10 @@
 // Pure sidebar model: entry points filtered and grouped language → kind.
 
+import { displayLabel, qualifiedLabel } from "../details/displayLabel";
 import type { CodeNode, EntryKind, Language } from "../types/graph";
 
 export interface EntryFilter {
-  /** Case-insensitive match on label or file path; blank matches all. */
+  /** Case-insensitive match on the name shown, with or without its owner, or the file path; blank matches all. */
   query: string;
   showTests: boolean;
   language: Language | "all";
@@ -52,7 +53,7 @@ export function hiddenTestCount(entries: CodeNode[], filter: EntryFilter): numbe
  * filter applies, and entry points are dropped because the same query
  * already lists them (or hides them, as tests) in the groups.
  */
-export function filterFunctionHits(hits: CodeNode[], filter: EntryFilter): CodeNode[] {
+export function filterSymbolHits(hits: CodeNode[], filter: EntryFilter): CodeNode[] {
   return hits.filter((n) => !n.isEntryPoint && matchesLanguage(n, filter));
 }
 
@@ -68,12 +69,11 @@ function matchesLanguage(node: CodeNode, filter: EntryFilter): boolean {
   return filter.language === "all" || node.language === filter.language;
 }
 
+/** Finds at least what the engine's search finds: `filterSymbolHits` counts on it to list the entry points. */
 function matchesQuery(entry: CodeNode, query: string): boolean {
-  return (
-    query === "" ||
-    entry.label.toLowerCase().includes(query) ||
-    entry.filePath.toLowerCase().includes(query)
-  );
+  const name = displayLabel(entry);
+  const dotted = entry.ownerLabel ? `${entry.ownerLabel.label}.${name}` : name;
+  return [dotted, qualifiedLabel(entry), entry.filePath].some((text) => text.toLowerCase().includes(query));
 }
 
 function byFileThenLine(a: CodeNode, b: CodeNode): number {

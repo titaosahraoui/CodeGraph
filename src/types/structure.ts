@@ -153,4 +153,6 @@ export interface TreeEntry {
   isSource: boolean;
   role?: Role;
   reached: boolean;
+  /** The `"use client"` / `"use server"` a source file opens with. */
+  directive?: Directive;
 }

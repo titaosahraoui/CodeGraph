@@ -1,5 +1,5 @@
 import { Handle, Position, type NodeProps } from "@xyflow/react";
-import { displayLabel } from "../details/displayLabel";
+import { directiveLabel, displayLabel } from "../details/displayLabel";
 import { formatScopedPath } from "../details/pathSuffix";
 import { IN_RIGHT, NODE_HEIGHT, NODE_WIDTH, OUT_LEFT } from "../layout/nodeGeometry";
 import { CONTAINER_KINDS, type CodeFlowNode, type CodeFlowNodeData } from "../layout/viewModel";
@@ -22,12 +22,13 @@ function nodeAccentVar(node: CodeNode): string {
   return `var(--${node.language})`;
 }
 
-function modifierChips(node: CodeNode): string[] {
+function modifierChips({ node, directive }: CodeFlowNodeData): string[] {
   const chips: string[] = [];
   if (node.isDefaultExport) chips.push("default");
   if (node.isAsync) chips.push("async");
   if ((node.overloadCount ?? 0) >= 2) chips.push(`${node.overloadCount} overloads`);
-  return chips.slice(0, 3);
+  // A boundary takes the room of two.
+  return directive ? [directiveLabel(directive), ...chips.slice(0, 1)] : chips.slice(0, 3);
 }
 
 /** Class, accent and tooltip of a node card, flat or a frame around nested ones. */
@@ -65,7 +66,7 @@ export function CardBands({ data }: { data: CodeFlowNodeData }) {
   const location = inFileGroup
     ? `:${node.lineRange[0]}`
     : formatScopedPath(node.filePath, pathSuffixes, node.lineRange[0]);
-  const chips = modifierChips(node);
+  const chips = modifierChips(data);
   const summary = node.summary || node.signature;
   return (
     <>

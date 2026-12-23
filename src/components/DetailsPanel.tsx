@@ -1,8 +1,9 @@
 import { useEffect, useMemo, useState } from "react";
-import { displayLabel } from "../details/displayLabel";
+import { qualifiedLabel } from "../details/displayLabel";
 import type { NeighbourCall, NodeDetails } from "../details/nodeDetails";
 import { formatScopedPath, shortestUniqueSuffixes } from "../details/pathSuffix";
 import { signatureOf } from "../details/signature";
+import { isTraceableRoot } from "../types/graph";
 import { MiniSymbolRow } from "./MiniSymbolRow";
 
 interface Props {
@@ -12,10 +13,14 @@ interface Props {
   readSnippet: (filePath: string, lineRange: [number, number]) => Promise<string>;
   /** Left out where there is no editor to open. */
   openInEditor?: (filePath: string, line: number) => Promise<void>;
-  /** Open this function's workflow ("Trace from here"). */
+  /** Open this symbol's workflow ("Trace from here"). */
   onTrace?: (nodeId: string) => void;
-  /** Show call step order numbers (Workflow view only per ADR 0005). */
+  /** Open the file view of the symbol's file; left out where it is open already. */
+  onOpenFile?: (filePath: string) => void;
+  /** Show step numbers (Workflow only, ADR 0009) instead of how often and what for. */
   showOrder?: boolean;
+  /** The project's short paths; without them, those that tell the files in the panel apart. */
+  pathSuffixes?: ReadonlyMap<string, string>;
 }
 
 type Snippet = { status: "loading" } | { status: "ready"; text: string } | { status: "error"; message: string };
@@ -34,7 +39,9 @@ export function DetailsPanel({
   readSnippet,
   openInEditor,
   onTrace,
+  onOpenFile,
   showOrder = false,
+  pathSuffixes,
 }: Props) {
   const { node, incoming, outgoing } = details;
   const [loaded, setLoaded] = useState<ForNode<Snippet> | null>(null);
@@ -63,16 +70,19 @@ export function DetailsPanel({
     openInEditor?.(node.filePath, startLine).catch((e) => setEditorFailure({ nodeId, value: String(e) }));
   }
 
-  const label = displayLabel(node);
+  const label = qualifiedLabel(node);
   const suffixMap = useMemo(
     () =>
+      pathSuffixes ??
       shortestUniqueSuffixes([
         node.filePath,
         ...incoming.map((c) => c.node.filePath),
         ...outgoing.map((c) => c.node.filePath),
       ]),
-    [node.filePath, incoming, outgoing],
+    [pathSuffixes, node.filePath, incoming, outgoing],
   );
+
+  const canTrace = onTrace !== undefined && isTraceableRoot(node);
 
   return (
     <aside className="details-panel" aria-label="Node details">
@@ -100,11 +110,18 @@ export function DetailsPanel({
         )}
       </div>
       {editorError && <div className="details-error">{editorError}</div>}
-      {onTrace && (node.kind === "function" || node.kind === "method") && (
+      {(canTrace || onOpenFile) && (
         <div className="map-details-actions">
-          <button type="button" className="toolbar-button" onClick={() => onTrace(node.id)}>
-            Trace from here
-          </button>
+          {canTrace && (
+            <button type="button" className="toolbar-button" onClick={() => onTrace(node.id)}>
+              Trace from here
+            </button>
+          )}
+          {onOpenFile && (
+            <button type="button" className="toolbar-button" onClick={() => onOpenFile(node.filePath)}>
+              Open file view
+            </button>
+          )}
         </div>
       )}
 
@@ -146,6 +163,13 @@ function SourceView({ text, firstLine }: { text: string; firstLine: number }) {
   );
 }
 
+/** How often a neighbour is linked, and what for: `×2`, `onBlur, onClick`. */
+function siteCues(count: number, details: string[]): string[] {
+  const named = details.slice(0, 2).join(", ");
+  const more = details.length > 2 ? ` +${details.length - 2}` : "";
+  return [count > 1 && `×${count}`, named + more].filter((cue): cue is string => Boolean(cue));
+}
+
 function CallList({
   title,
   calls,
@@ -170,18 +194,20 @@ function CallList({
         <div className="details-muted">{empty}</div>
       ) : (
         <ul className="entry-list">
-          {calls.map(({ node, orders }) => (
-            <li key={node.id}>
+          {calls.map(({ node, edgeKind, orders, details }) => (
+            <li key={`${node.id}#${edgeKind}`}>
               <MiniSymbolRow
-                label={displayLabel(node)}
+                label={qualifiedLabel(node)}
                 kind={node.kind}
                 archetype={node.archetype}
                 archetypeConfidence={node.archetypeConfidence}
                 isEntry={Boolean(node.entryKind)}
                 isAmbient={node.isAmbient}
                 leading={showOrder ? orders.join(", ") : undefined}
+                edgeKind={edgeKind}
+                chips={showOrder ? undefined : siteCues(orders.length, details)}
                 detail={formatScopedPath(node.filePath, suffixMap, node.lineRange[0])}
-                title={`${node.filePath}:${node.lineRange[0]}\n${node.id}`}
+                title={[`${node.filePath}:${node.lineRange[0]}`, node.id, details.join(", ")].filter(Boolean).join("\n")}
                 onClick={() => onSelect(node.id)}
               />
             </li>

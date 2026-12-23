@@ -29,7 +29,8 @@ import { MapDetailsPanel, type MapSelection } from "./components/MapDetailsPanel
 import { GraphCanvas, type CanvasExporter, type CenterRequest, type CycleFocus } from "./components/GraphCanvas";
 import { Sidebar } from "./components/Sidebar";
 import { StaticDeclarationsRail } from "./components/StaticDeclarationsRail";
-import { nodeDetails } from "./details/nodeDetails";
+import { qualifiedLabel } from "./details/displayLabel";
+import { nodeDetails, panelNodeIn } from "./details/nodeDetails";
 import { exportFileName, graphJson, type ExportFormat } from "./export/exportGraph";
 import { IDLE, jobReducer, type JobKind } from "./jobs/analysisJob";
 import { resolutionReducer } from "./jobs/serverResolution";
@@ -37,9 +38,10 @@ import { INITIAL_DISCLOSURE, disclosureReducer, fileDisclosure, railMode } from 
 import { layoutLeftToRight } from "./layout/elkLayout";
 import { fileFolds, fileGraph, fileViewModel, type FileViewModel } from "./layout/fileView";
 import { layoutFileView } from "./layout/fileViewLayout";
-import { fullGraphGrouping, groupElements, groupIdOf, type GroupedNode, type GroupMode } from "./layout/grouping";
+import { collapsedGroupOf, fullGraphGrouping, groupElements, type GroupedNode, type GroupMode } from "./layout/grouping";
+import { locateNodes, projectFiles } from "./layout/locate";
 import { useElementWidth } from "./layout/useElementWidth";
-import { toFlowElements } from "./layout/viewModel";
+import { toFlowElements, traceGraph } from "./layout/viewModel";
 import { MapActionsContext, type MapActions } from "./map/MapActions";
 import { mapInView, structuralElements } from "./map/mapElements";
 import {
@@ -49,21 +51,24 @@ import {
   currentView,
   initialHistory,
   navReducer,
+  traceOf,
   viewKey,
   type View,
 } from "./nav/history";
+import { DEFAULT_DEPTH, toolbarFor } from "./nav/toolbar";
+import { cycleRows } from "./sidebar/cycleRows";
 import { browserStorage, loadTheme, saveTheme, type Theme } from "./theme/theme";
 import type { CodeNode, GraphData, InstallProgress, Language, ProjectSummary, ServerInfo } from "./types/graph";
 import type { FileView, MapNode, MapView, TreeEntry } from "./types/structure";
 import "@vscode/codicons/dist/codicon.css";
 import "./App.css";
 
-const DEFAULT_DEPTH = 5;
-
 /** The graph on the canvas: a workflow from `rootId`, or the full graph when there is no root. */
 interface GraphView {
   graph: GraphData;
   rootId?: string;
+  /** The full graph has its own grouping, by size; a workflow is grouped by the toolbar. */
+  grouping?: GroupMode;
 }
 
 interface WorkflowState {
@@ -74,6 +79,8 @@ interface WorkflowState {
   hiddenTypes: number;
   /** Set for a file view: what is shown beside its canvas, or instead of one for a barrel. */
   file?: { view: FileView; model: FileViewModel };
+  /** Set for a workflow or the full graph: the graph drawn, before grouping. */
+  trace?: GraphData;
 }
 
 const EMPTY_FLOW: WorkflowState = { nodes: [], edges: [], cycles: [], hiddenTypes: 0 };
@@ -101,12 +108,16 @@ export default function App() {
   // Bumped when the open project's analysis changed under the view.
   const [reloadTick, setReloadTick] = useState(0);
   const [groupMode, setGroupMode] = useState<GroupMode>("none");
-  const [collapsed, setCollapsed] = useState<ReadonlySet<string>>(new Set());
+  // The full graph may open with every file collapsed, which would hide most of a workflow: kept apart.
+  const [workflowCollapsed, setWorkflowCollapsed] = useState<ReadonlySet<string>>(new Set());
+  const [fullGraphCollapsed, setFullGraphCollapsed] = useState<ReadonlySet<string>>(new Set());
   // Nodes, edges and cycles change together, so they live in one state.
   const [flow, setFlow] = useState<WorkflowState>(EMPTY_FLOW);
   const [focusedCycle, setFocusedCycle] = useState<CycleFocus | null>(null);
   // The node in the details panel, and a pending request to centre the canvas on one.
   const [panelNodeId, setPanelNodeId] = useState<string | null>(null);
+  const latestPanelNodeId = useRef(panelNodeId);
+  latestPanelNodeId.current = panelNodeId;
   const [centerRequest, setCenterRequest] = useState<CenterRequest | null>(null);
   // Only the latest workflow request may update the canvas.
   const latestRequest = useRef(0);
@@ -138,6 +149,12 @@ export default function App() {
 
   const effectiveDepth = unlimited ? undefined : depthLimit;
   const fullGraphShown = view !== null && view.rootId === undefined;
+  const grouping = view?.grouping ?? groupMode;
+  const [collapsed, setCollapsed] = fullGraphShown
+    ? [fullGraphCollapsed, setFullGraphCollapsed]
+    : [workflowCollapsed, setWorkflowCollapsed];
+  const trace = useMemo(() => view && traceGraph(view.graph, view.rootId), [view]);
+  const toolbar = toolbarFor(current.kind);
   const filePath = structural?.kind === "file" ? structural.view.filePath : null;
   const { showTypes } = disclosure;
   const { internalOpen, hooksOpen, showAll } = fileDisclosure(disclosure, filePath ?? "");
@@ -166,13 +183,19 @@ export default function App() {
         elements = structuralElements(map.view) as typeof elements;
         hiddenTypes = map.hiddenTypeOnlyEdges;
       } else if (view) {
-        elements = groupElements(toFlowElements(view.graph, view.rootId), view.graph, groupMode, collapsed);
+        elements = groupElements(toFlowElements(view.graph, view.rootId), view.graph, grouping, collapsed);
         cycles = view.graph.cycles;
       } else {
         return;
       }
       const { nodes, edges } = elements;
-      laidOut = layoutLeftToRight(nodes, edges).then((placed) => ({ nodes: placed, edges, cycles, hiddenTypes }));
+      laidOut = layoutLeftToRight(nodes, edges).then((placed) => ({
+        nodes: placed,
+        edges,
+        cycles,
+        hiddenTypes,
+        ...(trace && { trace }),
+      }));
     }
     laidOut.then(
       (next) => {
@@ -185,7 +208,7 @@ export default function App() {
     return () => {
       cancelled = true;
     };
-  }, [view, structural, groupMode, collapsed, showTypes, internalOpen, hooksOpen]);
+  }, [view, trace, structural, grouping, collapsed, showTypes, internalOpen, hooksOpen]);
 
   useEffect(
     () =>
@@ -267,7 +290,7 @@ export default function App() {
     latestRequest.current++;
     setView(null);
     setStructural(null);
-    setCollapsed(new Set());
+    setWorkflowCollapsed(new Set());
     dispatchDisclosure({ type: "newProject" });
     setPanelNodeId(null);
     setMapPanel(null);
@@ -288,13 +311,12 @@ export default function App() {
       if (structural) setReloadTick((t) => t + 1);
       return;
     }
-    setTree([]);
     void getProjectTree().then(setTree, () => setTree([]));
     const request = ++latestRequest.current;
     try {
       const graph = view.rootId === undefined ? await getFullGraph() : await getWorkflow(view.rootId, effectiveDepth);
       if (request !== latestRequest.current) return;
-      setView({ graph, rootId: view.rootId });
+      setView({ ...view, graph });
       if (!keepFocus) setFocusedCycle(null);
     } catch {
       // The root is gone from the project.
@@ -308,15 +330,15 @@ export default function App() {
   /** Saves the graph on the canvas: as drawn (SVG, PNG) or as its data (JSON). */
   async function exportGraph(format: ExportFormat) {
     if ((!view && !structural) || !project) return;
-    const rootLabel =
-      !view || view.rootId === undefined
-        ? null
-        : (view.graph.nodes.find((n) => n.id === view.rootId)?.label ?? "workflow");
+    const root = view?.graph.nodes.find((n) => n.id === view.rootId);
+    const rootLabel = !view || view.rootId === undefined ? null : root ? qualifiedLabel(root) : "workflow";
     setExporting(true);
     try {
       let contents;
       if (format === "json") {
-        contents = { text: view ? graphJson(view.graph) : JSON.stringify(structural?.view, null, 2) };
+        // Containers the trace does not reach are only drawn, as boxes, when grouped by container.
+        const graph = view && grouping === "container" ? view.graph : trace;
+        contents = { text: graph ? graphJson(graph) : JSON.stringify(structural?.view, null, 2) };
       } else {
         const exporter = exporterRef.current;
         if (!exporter) throw new Error("the graph is still being laid out");
@@ -363,8 +385,6 @@ export default function App() {
     try {
       const graph = await getWorkflow(rootId, maxDepth);
       if (request === latestRequest.current) {
-        // Groups collapsed for the full graph would hide most of a workflow.
-        if (fullGraphShown) setCollapsed(new Set());
         setStructural(null);
         setMapPanel(null);
         setView({ graph, rootId });
@@ -385,13 +405,10 @@ export default function App() {
       if (request !== latestRequest.current) return;
       // Too big to read node by node: open collapsed by file.
       const initial = fullGraphGrouping(graph);
-      if (initial.mode !== "none") {
-        setGroupMode(initial.mode);
-        setCollapsed(initial.collapsed);
-      }
+      setFullGraphCollapsed(initial.collapsed);
       setStructural(null);
       setMapPanel(null);
-      setView({ graph });
+      setView({ graph, grouping: initial.mode });
     } catch (e) {
       if (request === latestRequest.current) setError(String(e));
     }
@@ -413,8 +430,14 @@ export default function App() {
       pendingFocusNodeId.current = null;
       setSelectedId(focusNodeId);
       setFocusedCycle(null);
-      setPanelNodeId(focusNodeId);
-      setCenterRequest((prev) => (focusNodeId ? { id: focusNodeId, trigger: (prev?.trigger ?? 0) + 1 } : null));
+      // The same file from a newer analysis keeps its panel, on a neighbour too, and its viewport.
+      const reloaded = next.kind === "file" && next.view.filePath === filePath && !focusNodeId;
+      if (!reloaded) {
+        const kept = next.kind === "file" ? panelNodeIn(next.view, latestPanelNodeId.current, focusNodeId) : null;
+        setPanelNodeId(kept);
+        if (kept && next.kind === "file") centerOn(kept, fileViewId(next.view.filePath));
+        else setCenterRequest(null);
+      }
       // Expanding a node keeps the details of the node open.
       if (target.kind !== "overview") setMapPanel(null);
       if (next.kind === "file") {
@@ -502,20 +525,24 @@ export default function App() {
     setReveal((prev) => ({ path, trigger: (prev?.trigger ?? 0) + 1 }));
   }
 
-  function toggleGroup(groupId: string) {
-    if (structural?.kind === "overview") {
-      dispatchNav({ type: "toggle", nodeId: groupId });
-      return;
-    }
-    setCollapsed((prev) => {
-      const next = new Set(prev);
-      if (!next.delete(groupId)) next.add(groupId);
-      return next;
-    });
-  }
+  const inStructuralView = structural !== null;
+  const toggleGroup = useCallback(
+    (groupId: string) => {
+      if (inStructuralView) {
+        dispatchNav({ type: "toggle", nodeId: groupId });
+        return;
+      }
+      setCollapsed((prev) => {
+        const next = new Set(prev);
+        if (!next.delete(groupId)) next.add(groupId);
+        return next;
+      });
+    },
+    [inStructuralView, setCollapsed],
+  );
 
   function handleSelectEntry(root: CodeNode) {
-    navigate({ kind: "workflow", rootId: root.id });
+    navigate(traceOf(root));
   }
 
   function handleDepthChange(nextDepth: number) {
@@ -534,22 +561,34 @@ export default function App() {
     handleDepthChange(depthLimit + 1);
   }
 
+  const files = useMemo(() => projectFiles(tree), [tree]);
+  const canvasNodes = useMemo(
+    () => (flow.trace ? locateNodes(flow.nodes, flow.trace, files) : flow.nodes),
+    [flow, files],
+  );
+  const cycles = useMemo(() => cycleRows(flow.cycles, flow.trace?.nodes ?? [], files.suffixes), [flow, files]);
+
   // Shown only while the node is in the graph on the canvas.
   const panelDetails = useMemo(
     () => {
-      const graph = view?.graph ?? (structural?.kind === "file" ? fileGraph(structural.view, showTypes) : null);
+      const graph = trace ?? (structural?.kind === "file" ? fileGraph(structural.view, showTypes) : null);
       return graph && panelNodeId ? nodeDetails(graph, panelNodeId) : undefined;
     },
-    [view, structural, panelNodeId, showTypes],
+    [trace, structural, panelNodeId, showTypes],
   );
 
   /** From the details panel: show `nodeId`, expanding its collapsed group first. */
   function selectAndCenter(nodeId: string) {
     setPanelNodeId(nodeId);
-    const groupId = view && groupIdOf(view.graph, nodeId, groupMode);
+    const groupId = collapsedGroupOf(flow.nodes, nodeId);
     setMapPanel(null);
-    if (groupId && collapsed.has(groupId)) toggleGroup(groupId);
-    setCenterRequest((prev) => ({ id: nodeId, trigger: (prev?.trigger ?? 0) + 1 }));
+    if (groupId) toggleGroup(groupId);
+    centerOn(nodeId, shownFile && fileViewId(shownFile.view.filePath));
+  }
+
+  /** Centres the canvas of `viewId` on `nodeId`, once both are there. */
+  function centerOn(nodeId: string, viewId: string | undefined) {
+    setCenterRequest((prev) => ({ id: nodeId, viewId, trigger: (prev?.trigger ?? 0) + 1 }));
   }
 
   /** A symbol was clicked, on the canvas or in the rail: show its details. */
@@ -569,11 +608,11 @@ export default function App() {
 
   const mapActions = useMemo<MapActions>(
     () => ({
-      toggleExpand: (nodeId) => dispatchNav({ type: "toggle", nodeId }),
+      toggleExpand: toggleGroup,
       toggleHooks: (nodeId) => filePath && dispatchDisclosure({ type: "toggleHooks", path: filePath, nodeId }),
       toggleInternal: () => filePath && dispatchDisclosure({ type: "toggleInternal", path: filePath }),
     }),
-    [filePath],
+    [filePath, toggleGroup],
   );
 
   const clearCenterRequest = useCallback(() => setCenterRequest(null), []);
@@ -585,6 +624,8 @@ export default function App() {
   const shownFile = flow.file;
   const barrelShown = shownFile?.model.barrel ?? false;
   const selectedNodeId = panelDetails ? panelNodeId : null;
+  // The root as the graph shown names it: an effect's name follows its dependencies.
+  const root = current.kind === "workflow" ? view?.graph.nodes.find((n) => n.id === current.rootId) : undefined;
 
   return (
     <div className="app">
@@ -597,7 +638,7 @@ export default function App() {
         recentProjects={recentProjects}
         onOpenRecent={(root) => void startJob("open", () => analyzeProject(root))}
         selectedId={selectedId}
-        cycles={flow.cycles}
+        cycles={cycles}
         focusedCycleIds={focusedCycle?.ids ?? null}
         onOpenFolder={openFolder}
         onSelect={handleSelectEntry}
@@ -649,7 +690,7 @@ export default function App() {
               min={1}
               max={Math.max(12, depthLimit)}
               value={depthLimit}
-              disabled={unlimited || fullGraphShown || current.kind !== "workflow"}
+              disabled={unlimited || !toolbar.workflowControls}
               onChange={(e) => handleDepthChange(Number(e.target.value))}
             />
             <span className="depth-value">{unlimited ? "∞" : depthLimit}</span>
@@ -658,7 +699,7 @@ export default function App() {
             <input
               type="checkbox"
               checked={unlimited}
-              disabled={fullGraphShown || current.kind !== "workflow"}
+              disabled={!toolbar.workflowControls}
               onChange={(e) => handleUnlimitedChange(e.target.checked)}
             />
             <span>Unlimited</span>
@@ -669,12 +710,13 @@ export default function App() {
               id="group-mode"
               className="toolbar-select"
               value={groupMode}
+              disabled={!toolbar.workflowControls}
               onChange={(e) => setGroupMode(e.target.value as GroupMode)}
               title="Double-click a group to collapse or expand it"
             >
               <option value="none">None</option>
               <option value="file">File</option>
-              <option value="class">Class</option>
+              <option value="container">Container</option>
             </select>
           </label>
           <button
@@ -689,13 +731,9 @@ export default function App() {
             type="button"
             className={["toolbar-button", showTypes && "active"].filter(Boolean).join(" ")}
             aria-pressed={showTypes}
-            disabled={!structural}
+            disabled={!project || !toolbar.types}
             onClick={() => dispatchDisclosure({ type: "toggleTypes" })}
-            title={
-              structural
-                ? "Show or hide type references and type-only imports"
-                : "For the overview, folder views and file views: a workflow follows what runs, not types"
-            }
+            title={toolbar.typesTitle}
           >
             <span className="codicon codicon-symbol-interface" /> Types
             {structural && flow.hiddenTypes > 0 && <span className="toolbar-hint">{flow.hiddenTypes} hidden</span>}
@@ -724,7 +762,7 @@ export default function App() {
         {project && (
           <nav className="breadcrumb-bar" aria-label="Breadcrumbs">
             <ol className="breadcrumbs">
-              {breadcrumbs(current).map((crumb, i, all) => (
+              {breadcrumbs(root ? traceOf(root) : current).map((crumb, i, all) => (
                 <li key={`${i}:${crumb.label}`}>
                   {i > 0 && <span className="breadcrumb-sep"> › </span>}
                   {i === all.length - 1 ? (
@@ -821,8 +859,8 @@ export default function App() {
                   <GraphCanvas
                     theme={theme}
                     exporterRef={exporterRef}
-                    viewId={shownFile && `file:${shownFile.view.filePath}`}
-                    nodes={flow.nodes}
+                    viewId={shownFile && fileViewId(shownFile.view.filePath)}
+                    nodes={canvasNodes}
                     edges={flow.edges}
                     focusedCycle={focusedCycle}
                     onClearFocus={() => setFocusedCycle(null)}
@@ -874,7 +912,9 @@ export default function App() {
       )}
       {!mapPanel && panelDetails && (
         <DetailsPanel
-          onTrace={(nodeId) => navigate({ kind: "workflow", rootId: nodeId })}
+          onTrace={() => navigate(traceOf(panelDetails.node))}
+          onOpenFile={panelDetails.node.filePath === filePath ? undefined : openFileView}
+          pathSuffixes={files.suffixes}
           showOrder={current.kind === "workflow"}
           details={panelDetails}
           onSelect={selectAndCenter}
@@ -935,6 +975,11 @@ export default function App() {
       </footer>
     </div>
   );
+}
+
+/** Names the canvas of a file view. */
+function fileViewId(path: string): string {
+  return `file:${path}`;
 }
 
 const LANGUAGE_NAMES: Record<Language, string> = { rust: "Rust", python: "Python", typescript: "TypeScript" };

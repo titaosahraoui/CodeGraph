@@ -2,11 +2,16 @@
 // its expanded set, folder, file, workflow) that drives breadcrumbs and
 // Back/Forward.
 
+import { qualifiedLabel } from "../details/displayLabel";
+
+/** What `qualifiedLabel` needs to name the root of a trace. */
+type TraceRoot = { id: string } & Parameters<typeof qualifiedLabel>[0];
+
 export type View =
   | { kind: "overview"; expanded: string[] }
   | { kind: "folder"; path: string }
   | { kind: "file"; path: string }
-  | { kind: "workflow"; rootId: string }
+  | { kind: "workflow"; rootId: string; rootLabel: string }
   | { kind: "full" };
 
 export interface History {
@@ -15,6 +20,11 @@ export interface History {
 }
 
 export const OVERVIEW: View = { kind: "overview", expanded: [] };
+
+/** The workflow from `root`. */
+export function traceOf(root: TraceRoot): View {
+  return { kind: "workflow", rootId: root.id, rootLabel: qualifiedLabel(root) };
+}
 
 export function initialHistory(view: View = OVERVIEW): History {
   return { entries: [view], index: 0 };
@@ -83,7 +93,7 @@ export interface Crumb {
   view: View;
 }
 
-/** `Overview › controllers/ › admin.controller.ts › trace: list()`: every step is a view to jump to. */
+/** `Overview › controllers/ › admin.controller.ts › trace: list`: every step is a view to jump to. */
 export function breadcrumbs(view: View): Crumb[] {
   const crumbs: Crumb[] = [{ label: "Overview", view: OVERVIEW }];
   const folders = (path: string) => {
@@ -103,10 +113,10 @@ export function breadcrumbs(view: View): Crumb[] {
       crumbs.push({ label: baseName(view.path), view });
       break;
     case "workflow": {
-      const [file, symbol = view.rootId] = splitOnce(view.rootId, "::");
+      const [file] = view.rootId.split("::");
       folders(parentOf(file));
       crumbs.push({ label: baseName(file), view: { kind: "file", path: file } });
-      crumbs.push({ label: `trace: ${symbol}()`, view });
+      crumbs.push({ label: `trace: ${view.rootLabel}`, view });
       break;
     }
     case "full":
@@ -114,11 +124,6 @@ export function breadcrumbs(view: View): Crumb[] {
       break;
   }
   return crumbs;
-}
-
-function splitOnce(text: string, sep: string): [string, string?] {
-  const i = text.indexOf(sep);
-  return i === -1 ? [text] : [text.slice(0, i), text.slice(i + sep.length)];
 }
 
 function parentOf(path: string): string {

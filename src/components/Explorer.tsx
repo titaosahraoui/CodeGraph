@@ -1,9 +1,9 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { ancestorsOf, buildTree, defaultOpen, visibleRows } from "../explorer/tree";
-import { roleColorVar, roleName } from "../map/roleColors";
 import type { Theme } from "../theme/theme";
 import type { TreeEntry } from "../types/structure";
 import { FileIcon } from "./FileIcon";
+import { RoleDot } from "./RoleDot";
 
 export interface RevealRequest {
   path: string;
@@ -118,14 +118,7 @@ export function Explorer({
             <FileIcon name={node.name} isDir={node.isDir} open={isOpen} theme={theme} />
             <span className="explorer-name">{node.name}</span>
             {node.hint && <span className="explorer-hint">{node.hint}</span>}
-            {node.role && (
-              <span
-                className="role-dot"
-                style={{ background: roleColorVar(node.role) }}
-                title={roleName(node.role)}
-                aria-label={roleName(node.role)}
-              />
-            )}
+            {node.role && <RoleDot role={node.role} />}
           </div>
         </li>
       ))}

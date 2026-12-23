@@ -1,5 +1,6 @@
 import { BaseEdge, getBezierPath, type Edge, type EdgeProps } from "@xyflow/react";
 import type { CSSProperties } from "react";
+import { isAggregated, summaryTooltip } from "../layout/grouping";
 import {
   BACK_EDGE_COLOR,
   edgeTooltip,
@@ -52,8 +53,12 @@ function RoutedEdge({
 }) {
   const { source, target, label, style, markerStart, markerEnd, data } = edge;
   const callData = isCallFlowData(data) ? data : undefined;
-  const tooltip = callData ? edgeTooltip(source, target, callData) : undefined;
-  const showPartial = callData !== undefined && isPartialHeuristic(callData);
+  const tooltip = callData
+    ? edgeTooltip(source, target, callData)
+    : isAggregated(data)
+      ? summaryTooltip(data)
+      : undefined;
+  const counts = callData ?? (isAggregated(data) ? data : undefined);
   const badgeY = label ? labelY - 14 : labelY;
 
   return (
@@ -73,11 +78,11 @@ function RoutedEdge({
         labelBgPadding={[4, 2]}
         labelBgBorderRadius={4}
       />
-      {showPartial && (
+      {counts && isPartialHeuristic(counts) && (
         <PartialHeuristicBadge
           x={labelX}
           y={badgeY}
-          title={`${callData.heuristicCount}/${callData.totalCount} heuristic`}
+          title={`${counts.heuristicCount}/${counts.totalCount} heuristic`}
         />
       )}
     </g>

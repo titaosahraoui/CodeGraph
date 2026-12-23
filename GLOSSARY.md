@@ -85,6 +85,10 @@ _Avoid_: role, node kind
 An independent modifier attached to a symbol — visibility (`exported`, `default`), execution (`async`), runtime boundary (`client` / `server` directive), or declaration erasure (`ambient`) — orthogonal to node kind and archetype.
 _Avoid_: tag, flag, kind
 
+**Container**
+A symbol that other symbols are declared inside and belong to: a class, interface, struct, trait, component, hook, or object literal. A workflow can be grouped by container.
+_Avoid_: parent, wrapper, class (for a component or an object)
+
 **Mixed**
 The role of a folder whose name matches no role and whose files don't share one.
 
