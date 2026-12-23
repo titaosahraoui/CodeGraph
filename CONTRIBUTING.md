@@ -69,7 +69,7 @@ Pull requests run the same three commands in CI, and all of them must pass.
 
 ## Pull request rules
 
-1. **Branch from `main`**, with a name such as `feat/go-analyzer`, `fix/missing-back-edge` or `docs/install-steps`.
+1. **Branch from `dev` and open the pull request against `dev`**, with a branch name such as `feat/go-analyzer`, `fix/missing-back-edge` or `docs/install-steps`. `main` is production and only accepts pull requests from `dev`.
 2. **Keep it to one topic.** Send unrelated fixes separately.
 3. **Test behaviour changes.** A bug fix should come with a test that fails without it.
 4. **Write [Conventional Commits](https://www.conventionalcommits.org/)** and reference the issue, as in `fix(ts): keep back-edges in grouped view (#123)`.
@@ -87,7 +87,7 @@ Pull requests run the same three commands in CI, and all of them must pass.
 
 For maintainers. The version is written in `package.json`, `src-tauri/tauri.conf.json`, `src-tauri/Cargo.toml` and each `crates/*/Cargo.toml`.
 
-1. In a pull request, set the new version in all of those files, run `cargo check` to update `Cargo.lock`, and merge it.
+1. In a pull request to `dev`, set the new version in all of those files, run `cargo check` to update `Cargo.lock`, and merge it. Then open a pull request from `dev` to `main` and merge that.
 2. From an up-to-date `main`, check the version, then tag it and push the tag:
 
    ```powershell
@@ -100,11 +100,13 @@ For maintainers. The version is written in `package.json`, `src-tauri/tauri.conf
 4. Download the installer from the draft, install it and open a project.
 5. Edit the notes if needed, leave **Set as a pre-release** off, and publish. The website's download button always points to the latest full release, so it skips pre-releases.
 
-If the draft doesn't work, delete it and its tag, fix the problem on `main`, and tag again. Once a version is published, don't replace it: release a new one.
+The workflow refuses a tag whose commit isn't on `main`. Only the owner can create or delete tags, and a tag can't be moved.
+
+If the draft doesn't work, delete it and its tag, bring the fix to `main` through `dev`, and tag again. Once a version is published, don't replace it: release a new one.
 
 ## Review
 
-A maintainer reviews each pull request and may ask for changes. Push follow-up commits to the same branch. If your pull request goes quiet, a polite comment is welcome.
+The owner reviews, approves and merges each pull request, and may ask for changes. Push follow-up commits to the same branch. If your pull request goes quiet, a polite comment is welcome.
 
 Using a coding agent? Point it at [AGENTS.md](AGENTS.md). You are responsible for understanding and testing what you submit.
 

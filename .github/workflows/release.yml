@@ -16,6 +16,15 @@ jobs:
     timeout-minutes: 5
     steps:
       - uses: actions/checkout@v7
+        with:
+          # The next step needs main's history.
+          fetch-depth: 0
+      - name: Check that the tag is on main
+        run: |
+          if ! git merge-base --is-ancestor HEAD origin/main; then
+            echo "::error::$GITHUB_REF_NAME isn't on main. Releases are tagged from main only."
+            exit 1
+          fi
       - run: node scripts/check-release-version.mjs "$GITHUB_REF_NAME"
 
   tests:
