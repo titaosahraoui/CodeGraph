@@ -91,9 +91,7 @@ export function structuralElements(view: MapView): {
     const token = e.isTypeOnly ? IMPORT_EDGE_TOKENS.typeOnly : IMPORT_EDGE_TOKENS.value;
     const stroke = e.isTypeOnly ? "var(--edge-typeRef)" : "var(--import-value)";
     const dash = token.dash[e.mode];
-    const markerEnd = e.isTypeOnly
-      ? "url(#cg-end-hollowTriangle-typeRef)"
-      : "url(#cg-end-filledTriangle-import-value)";
+    const markerEnd = e.isTypeOnly ? "cg-end-hollowTriangle-typeRef" : "cg-end-filledTriangle-import-value";
     return {
       id: e.id,
       source: e.source,

@@ -77,7 +77,7 @@ describe("structuralElements", () => {
     });
     expect(edges[0].style).toMatchObject({ stroke: "var(--import-value)", strokeWidth: 1.8 });
     expect(edges[0].style?.strokeDasharray).toBeUndefined();
-    expect(edges[0].markerEnd).toBe("url(#cg-end-filledTriangle-import-value)");
+    expect(edges[0].markerEnd).toBe("cg-end-filledTriangle-import-value");
 
     expect(edges[1].style).toMatchObject({ stroke: "var(--import-value)", strokeWidth: 1.8, strokeDasharray: "6 4" });
     expect(edges[2].style).toMatchObject({ stroke: "var(--import-value)", strokeWidth: 1.8, strokeDasharray: "8 3 2 3" });
@@ -88,7 +88,7 @@ describe("structuralElements", () => {
       opacity: 0.78,
       strokeDasharray: "3 4",
     });
-    expect(edges[3].markerEnd).toBe("url(#cg-end-hollowTriangle-typeRef)");
+    expect(edges[3].markerEnd).toBe("cg-end-hollowTriangle-typeRef");
     expect(edges[4].style?.strokeDasharray).toBe("1.5 3.5");
     expect(edges[5].style?.strokeDasharray).toBe("5 3 1.5 3");
 

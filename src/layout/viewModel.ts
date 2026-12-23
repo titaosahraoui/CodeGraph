@@ -78,16 +78,16 @@ export interface MergeParallelEdgesOptions {
   mode?: "workflow" | "file";
 }
 
-/** SVG marker URL helpers matching the `<defs>` rendered in `GraphCanvas`. */
-export function startMarkerUrl(edgeKind: EdgeKind, backEdge: boolean): string | undefined {
+/** Ids of the `<marker>`s `GraphCanvas` defines. Ids, not `url(#…)`: React Flow adds that itself. */
+export function startMarkerId(edgeKind: EdgeKind, backEdge: boolean): string | undefined {
   const marker = EDGE_KIND_TOKENS[edgeKind].startMarker;
   if (marker === "none") return undefined;
-  return `url(#cg-start-${marker}-${backEdge ? "back" : edgeKind})`;
+  return `cg-start-${marker}-${backEdge ? "back" : edgeKind}`;
 }
 
-export function endMarkerUrl(edgeKind: EdgeKind, backEdge: boolean): string {
+export function endMarkerId(edgeKind: EdgeKind, backEdge: boolean): string {
   const marker = EDGE_KIND_TOKENS[edgeKind].endMarker;
-  return `url(#cg-end-${marker}-${backEdge ? "back" : edgeKind})`;
+  return `cg-end-${marker}-${backEdge ? "back" : edgeKind}`;
 }
 
 /** True when a merged edge has both heuristic and confirmed call sites. */
@@ -223,8 +223,8 @@ export function mergeParallelEdges(
       ...(token.roundCap && { strokeLinecap: "round" as const }),
       ...(opacity !== undefined && { opacity }),
     };
-    const markerStart = startMarkerUrl(edgeKind, data.backEdge);
-    const markerEnd = endMarkerUrl(edgeKind, data.backEdge);
+    const markerStart = startMarkerId(edgeKind, data.backEdge);
+    const markerEnd = endMarkerId(edgeKind, data.backEdge);
     return {
       id,
       source: group[0].source,
