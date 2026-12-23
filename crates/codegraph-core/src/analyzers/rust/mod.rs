@@ -35,6 +35,7 @@ impl LanguageAnalyzer for RustAnalyzer {
             default_export: None,
             entry_targets: Vec::new(),
             file_shape: super::FileShape::Normal,
+            directive: None,
             export_specs: Vec::new(),
             wiring_values: Vec::new(),
         };

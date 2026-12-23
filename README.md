@@ -96,6 +96,7 @@ You should see the graph from the screenshot at the top of this page.
 | --- | --- |
 | Expand a file or folder on the map | Select the **▸** on its card |
 | Open a file or folder view | Double-click its card, or select it in the Explorer |
+| Show type-only imports and type references | Turn on **Types** in the toolbar |
 | Trace a function | Select it in **Entry points & search**, or select its node and choose **Trace from here** |
 | Show more or fewer levels of calls | Move the **Depth** slider, or turn on **Unlimited** |
 | Tidy a large workflow | Set **Group** to **File** or **Class**, then double-click a group to collapse it |

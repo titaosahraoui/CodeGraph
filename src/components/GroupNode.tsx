@@ -28,7 +28,13 @@ export function GroupNode({ data }: NodeProps<GroupFlowNode>) {
           />
         )}
         <span className="group-node-label">{data.label}</span>
-        <span className="count-badge">{data.memberCount}</span>
+        {data.collapsible === true ? (
+          <span className="group-node-count">
+            · {data.memberCount} {data.memberCount === 1 ? "file" : "files"}
+          </span>
+        ) : (
+          <span className="count-badge">{data.memberCount}</span>
+        )}
         {data.collapsible === true && (
           <button
             type="button"

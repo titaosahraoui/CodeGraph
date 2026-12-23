@@ -5,6 +5,7 @@ import type {
   ArchetypeConfidence,
   CallEdge,
   CodeNode,
+  Directive,
   ImportMode,
   NodeKind,
 } from "./graph";
@@ -55,6 +56,14 @@ export interface MapNode {
   parentId?: string;
   /** Beyond the folder in focus (folder view). */
   outside: boolean;
+  /** Only type-only imports bring it into the view: hidden while "Types" is off. */
+  typeOnly: boolean;
+  /** A member of the folder in focus no entry reaches; never an ambient or test file. */
+  unreached: boolean;
+  /** Files: the `"use client"` / `"use server"` the file opens with. */
+  directive?: Directive;
+  /** One line on what is inside. */
+  summary?: string;
 }
 
 export interface ImportEdge {

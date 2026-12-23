@@ -152,12 +152,16 @@ fn overview_starts_from_every_entry_with_one_hop_and_folders() {
     assert!(!nodes.iter().any(|n| n.contains("controllers")));
     // The alias `@/App` is a project import, not a library.
     assert!(edge(&view, "file:web/main.tsx", "file:web/App.tsx").is_some());
-    // Libraries and type-only imports make no edge or node.
-    assert!(
-        !nodes
-            .iter()
-            .any(|n| n.contains("express") || n.contains("types"))
-    );
+    // Libraries make no edge or node.
+    assert!(!nodes.iter().any(|n| n.contains("express")));
+    // What only a type-only import leads to is marked, for the "Types" toggle to hide.
+    let marked: Vec<&str> = view
+        .nodes
+        .iter()
+        .filter(|n| n.type_only)
+        .map(|n| n.id.as_str())
+        .collect();
+    assert_eq!(marked, vec!["dir:server/types"]);
     let mw = view
         .nodes
         .iter()
@@ -746,9 +750,17 @@ fn implicit_is_type_only_side_effect_mixed_and_ambiguous_flagging() {
         a.imports.ambiguous_imports
     );
 
-    // Default overview hides isTypeOnly edges.
+    // The overview keeps both edges of a pair, and marks what has no value edge.
     let ov = a.overview(&[]);
-    assert!(ov.edges.iter().all(|e| !e.is_type_only), "{:#?}", ov.edges);
+    let user: Vec<bool> = ov
+        .edges
+        .iter()
+        .filter(|e| e.target == "file:src/user.ts")
+        .map(|e| e.is_type_only)
+        .collect();
+    assert_eq!(user, vec![false, true]);
+    assert!(!map_node(&ov, "file:src/user.ts").type_only);
+    assert!(map_node(&ov, "file:src/klass.ts").type_only);
 
     // With verbatimModuleSyntax: true, untagged `User` stays value and nothing is flagged.
     fs::write(
@@ -1239,4 +1251,161 @@ fn exports_list_true_public_exports_reexports_aliases_and_wildcards_sorted() {
     let ty_edge = pair.iter().find(|e| e.is_type_only).unwrap();
     assert_eq!(val_edge.mode, codegraph_core::ImportMode::Mixed);
     assert_eq!(ty_edge.mode, codegraph_core::ImportMode::Static);
+}
+
+fn map_node<'a>(view: &'a MapView, id: &str) -> &'a codegraph_core::structure::MapNode {
+    view.nodes
+        .iter()
+        .find(|n| n.id == id)
+        .unwrap_or_else(|| panic!("{id} in {:#?}", ids(view)))
+}
+
+fn type_edge(view: &MapView, from: &str, to: &str) -> bool {
+    view.edges
+        .iter()
+        .any(|e| e.source == from && e.target == to && e.is_type_only)
+}
+
+const TYPE_IMPORTS: &[(&str, &str)] = &[
+    (
+        "src/main.ts",
+        "import { save } from './lib/save';\n\
+         import type { User } from './lib/user.types';\n\
+         import type { Clock } from './lib/clock';\n\
+         import type { Env } from './contracts/env';\n\
+         save();\n\
+         export type Boot = [User, Clock, Env];\n",
+    ),
+    (
+        "src/lib/save.ts",
+        "import type { User } from './user.types';\n\
+         export function save(u?: User) { return u; }\n",
+    ),
+    ("src/lib/user.types.ts", "export interface User { id: string }\n"),
+    (
+        "src/lib/clock.ts",
+        "import { tick } from '../time/tick';\n\
+         export interface Clock { now: number }\n\
+         export const start = () => tick();\n",
+    ),
+    ("src/lib/unused.ts", "export const unused = 1;\n"),
+    ("src/contracts/env.ts", "export interface Env { mode: string }\n"),
+    ("src/time/tick.ts", "export function tick() {}\n"),
+];
+
+#[test]
+fn overview_marks_what_only_type_only_imports_bring_in() {
+    let (_d, a) = temp_project(TYPE_IMPORTS);
+    let view = a.overview(&[]);
+    // `lib` is also imported for its values, `contracts` is not.
+    assert!(!map_node(&view, "dir:src/lib").type_only);
+    assert!(map_node(&view, "dir:src/contracts").type_only);
+    assert!(type_edge(&view, "file:src/main.ts", "dir:src/lib"));
+    assert!(type_edge(&view, "file:src/main.ts", "dir:src/contracts"));
+
+    let view = a.overview(&["dir:src/lib".to_string(), "file:src/lib/clock.ts".to_string()]);
+    assert!(!map_node(&view, "file:src/lib/save.ts").type_only);
+    assert!(map_node(&view, "file:src/lib/user.types.ts").type_only);
+    assert!(map_node(&view, "file:src/lib/clock.ts").type_only);
+    // What a type-only file goes on to import is only there because of it.
+    assert!(map_node(&view, "dir:src/time").type_only);
+    // Files type-only imports reach are not among the "+N more" nothing reaches.
+    assert_eq!(map_node(&view, "more:src/lib").file_count, 1);
+}
+
+#[test]
+fn a_type_only_import_does_not_change_how_value_imports_are_drawn() {
+    let (_d, a) = temp_project(&[
+        ("main.ts", "import { a } from './svc/a';\na();\n"),
+        (
+            "svc/server.ts",
+            "import type { A } from './a';\nimport { b } from './b';\nb();\nexport type X = A;\n",
+        ),
+        ("svc/a.ts", "export interface A { n: 1 }\nexport function a() {}\n"),
+        ("svc/b.ts", "export function b() {}\n"),
+    ]);
+    let view = a.overview(&[]);
+    // `main` still points at the folder, though a sibling's type import draws the file itself.
+    assert!(edge(&view, "file:main.ts", "dir:svc").is_some(), "{:#?}", view.edges);
+    assert!(!map_node(&view, "dir:svc").type_only);
+    assert!(type_edge(&view, "file:svc/server.ts", "file:svc/a.ts"));
+    assert!(map_node(&view, "file:svc/a.ts").type_only);
+}
+
+#[test]
+fn folder_view_marks_only_outside_folders_as_type_only() {
+    let (_d, a) = temp_project(TYPE_IMPORTS);
+    let view = a.folder_view("src/lib");
+    assert!(type_edge(&view, "file:src/lib/save.ts", "file:src/lib/user.types.ts"));
+    // A member stays, whoever imports it.
+    assert!(!map_node(&view, "file:src/lib/user.types.ts").type_only);
+    assert!(!map_node(&view, "dir:src/time").type_only);
+    let view = a.folder_view("src/contracts");
+    let main = map_node(&view, "dir:src");
+    assert!(main.outside && main.type_only);
+}
+
+#[test]
+fn folder_view_flags_unreached_members_but_not_ambient_test_or_outside_ones() {
+    let (_d, a) = temp_project(&[
+        ("src/main.ts", "import { used } from './lib/used';\nused();\n"),
+        ("src/lib/used.ts", "export function used() {}\n"),
+        ("src/lib/orphan.ts", "import { far } from '../far/far';\nexport const o = far;\n"),
+        ("src/lib/globals.d.ts", "declare const X: number;\n"),
+        ("src/lib/used.test.ts", "import { used } from './used';\nit('x', () => { used(); });\n"),
+        ("src/lib/dead/a.ts", "export const a = 1;\n"),
+        ("src/lib/ambient/env.d.ts", "declare const Y: number;\n"),
+        ("src/far/far.ts", "export const far = 1;\n"),
+    ]);
+    let view = a.folder_view("src/lib");
+    let flagged: Vec<&str> = view
+        .nodes
+        .iter()
+        .filter(|n| n.unreached)
+        .map(|n| n.id.as_str())
+        .collect();
+    assert_eq!(flagged, vec!["dir:src/lib/dead", "file:src/lib/orphan.ts"]);
+    assert!(map_node(&view, "dir:src/far").outside);
+}
+
+#[test]
+fn cards_carry_the_file_directive_and_a_summary_line() {
+    use codegraph_core::Directive;
+    let (_d, a) = temp_project(&[
+        (
+            "src/ui/Card.tsx",
+            "\"use client\";\n\
+             import { fmt } from '../lib/fmt';\n\
+             import type { Id } from '../lib/types';\n\
+             export function Card(p: { id: Id }) { return fmt(p.id); }\n\
+             export const Small = () => null;\n",
+        ),
+        ("src/ui/index.ts", "export { Card } from './Card';\nexport * from './Row';\nexport { Small } from './Card';\n"),
+        ("src/ui/Row.tsx", "export function Row() { return null; }\n"),
+        ("src/lib/fmt.ts", "export function fmt(x: string) { return x; }\n"),
+        ("src/lib/types.ts", "export type Id = string;\nexport interface Named { name: string }\n"),
+        ("src/lib/date.service.ts", "export function now() { return 0; }\n"),
+        ("src/lib/time.service.ts", "export function then() { return 0; }\n"),
+        ("src/lib/setup.ts", "console.log('up');\n"),
+        ("src/globals.d.ts", "declare const X: number;\n"),
+    ]);
+    let ui = a.folder_view("src/ui");
+    assert_eq!(map_node(&ui, "file:src/ui/Card.tsx").directive, Some(Directive::Client));
+    assert_eq!(map_node(&ui, "file:src/ui/Row.tsx").directive, None);
+    let summary = |view: &MapView, id: &str| map_node(view, id).summary.clone().unwrap_or_default();
+    // Type-only imports are no dependency to count while "Types" is off.
+    assert_eq!(summary(&ui, "file:src/ui/Card.tsx"), "2 exports · 1 dep");
+    assert_eq!(summary(&ui, "file:src/ui/index.ts"), "re-export barrel · 2 modules");
+    let lib = a.folder_view("src/lib");
+    assert_eq!(summary(&lib, "file:src/lib/types.ts"), "2 types");
+    assert_eq!(map_node(&lib, "file:src/lib/setup.ts").summary, None);
+    let src = a.folder_view("src");
+    assert_eq!(summary(&src, "file:src/globals.d.ts"), "ambient declarations");
+    // A folder names its commonest roles, unless its own role already says it all.
+    assert_eq!(summary(&src, "dir:src/lib"), "5 files · 2 service, 2 other");
+    let (_d, a) = temp_project(&[
+        ("services/a.ts", "export const a = 1;\n"),
+        ("services/b.ts", "export const b = 1;\n"),
+    ]);
+    assert_eq!(summary(&a.folder_view(""), "dir:services"), "2 files");
 }

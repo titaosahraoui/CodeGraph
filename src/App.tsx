@@ -41,7 +41,7 @@ import { fullGraphGrouping, groupElements, groupIdOf, type GroupedNode, type Gro
 import { useElementWidth } from "./layout/useElementWidth";
 import { toFlowElements } from "./layout/viewModel";
 import { MapActionsContext, type MapActions } from "./map/MapActions";
-import { structuralElements } from "./map/mapElements";
+import { mapInView, structuralElements } from "./map/mapElements";
 import {
   breadcrumbs,
   canBack,
@@ -70,11 +70,13 @@ interface WorkflowState {
   nodes: GroupedNode[];
   edges: Edge[];
   cycles: string[][];
+  /** Type references or type-only imports left out because "Types" is off. */
+  hiddenTypes: number;
   /** Set for a file view: what is shown beside its canvas, or instead of one for a barrel. */
   file?: { view: FileView; model: FileViewModel };
 }
 
-const EMPTY_FLOW: WorkflowState = { nodes: [], edges: [], cycles: [] };
+const EMPTY_FLOW: WorkflowState = { nodes: [], edges: [], cycles: [], hiddenTypes: 0 };
 
 /** The overview, folder view or file view on the canvas (instead of a workflow). */
 type Structural = { kind: "overview" | "folder"; view: MapView } | { kind: "file"; view: FileView };
@@ -151,14 +153,18 @@ export default function App() {
     if (structural?.kind === "file") {
       const model = fileViewModel(structural.view, { showTypes, internalOpen, hooksOpen });
       const file = { view: structural.view, model };
+      const hiddenTypes = model.hiddenTypeRefs;
       laidOut = model.barrel
         ? Promise.resolve({ ...EMPTY_FLOW, file })
-        : layoutFileView(model.nodes, model.edges).then((placed) => ({ ...placed, cycles: [], file }));
+        : layoutFileView(model.nodes, model.edges).then((placed) => ({ ...placed, cycles: [], hiddenTypes, file }));
     } else {
       let elements: { nodes: GroupedNode[]; edges: Edge[] };
       let cycles: string[][] = [];
+      let hiddenTypes = 0;
       if (structural) {
-        elements = structuralElements(structural.view) as typeof elements;
+        const map = mapInView(structural.view, showTypes);
+        elements = structuralElements(map.view) as typeof elements;
+        hiddenTypes = map.hiddenTypeEdges;
       } else if (view) {
         elements = groupElements(toFlowElements(view.graph, view.rootId), view.graph, groupMode, collapsed);
         cycles = view.graph.cycles;
@@ -166,7 +172,7 @@ export default function App() {
         return;
       }
       const { nodes, edges } = elements;
-      laidOut = layoutLeftToRight(nodes, edges).then((placed) => ({ nodes: placed, edges, cycles }));
+      laidOut = layoutLeftToRight(nodes, edges).then((placed) => ({ nodes: placed, edges, cycles, hiddenTypes }));
     }
     laidOut.then(
       (next) => {
@@ -403,10 +409,12 @@ export default function App() {
       else return;
       if (request !== latestRequest.current) return;
       setView(null);
-      setSelectedId(target.kind === "file" ? pendingFocusNodeId.current : null);
-      setFocusedCycle(null);
-      setPanelNodeId(target.kind === "file" ? pendingFocusNodeId.current : null);
+      const focusNodeId = target.kind === "file" ? pendingFocusNodeId.current : null;
       pendingFocusNodeId.current = null;
+      setSelectedId(focusNodeId);
+      setFocusedCycle(null);
+      setPanelNodeId(focusNodeId);
+      setCenterRequest((prev) => (focusNodeId ? { id: focusNodeId, trigger: (prev?.trigger ?? 0) + 1 } : null));
       // Expanding a node keeps the details of the node open.
       if (target.kind !== "overview") setMapPanel(null);
       if (next.kind === "file") {
@@ -576,7 +584,6 @@ export default function App() {
 
   const shownFile = flow.file;
   const barrelShown = shownFile?.model.barrel ?? false;
-  const hiddenTypeRefs = shownFile?.model.hiddenTypeRefs ?? 0;
   const selectedNodeId = panelDetails ? panelNodeId : null;
 
   return (
@@ -682,12 +689,16 @@ export default function App() {
             type="button"
             className={["toolbar-button", showTypes && "active"].filter(Boolean).join(" ")}
             aria-pressed={showTypes}
-            disabled={!shownFile}
+            disabled={!structural}
             onClick={() => dispatchDisclosure({ type: "toggleTypes" })}
-            title={shownFile ? "Show or hide type references" : "Type references are shown in file views"}
+            title={
+              structural
+                ? "Show or hide type references and type-only imports"
+                : "For the overview, folder views and file views: a workflow follows what runs, not types"
+            }
           >
             <span className="codicon codicon-symbol-interface" /> Types
-            {hiddenTypeRefs > 0 && <span className="toolbar-hint">{hiddenTypeRefs} hidden</span>}
+            {structural && flow.hiddenTypes > 0 && <span className="toolbar-hint">{flow.hiddenTypes} hidden</span>}
           </button>
           <span className="toolbar-spacer" />
           <select
@@ -858,6 +869,7 @@ export default function App() {
           onOpenView={openMapSelection}
           onOpenInEditor={(path) => void openInEditor(path, 1).catch((e) => setError(String(e)))}
           onReveal={revealInExplorer}
+          isProjectFile={isProjectFile}
         />
       )}
       {!mapPanel && panelDetails && (

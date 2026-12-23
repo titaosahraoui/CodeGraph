@@ -35,6 +35,8 @@ export interface ImportEdgeData extends Record<string, unknown> {
   names: string[];
   mode: ImportMode;
   isTypeOnly: boolean;
+  /** A type-only edge whose nodes a value edge joins too: drawn next to that one, not over it. */
+  beside: boolean;
 }
 export type ImportFlowEdge = Edge<ImportEdgeData>;
 
@@ -51,6 +53,42 @@ export function importTooltip(edge: Pick<MapEdge, "names" | "mode" | "isTypeOnly
   const names = edge.names.length > 0 ? edge.names.join(", ") : emptyName;
   const tags = [edge.isTypeOnly && "type", edge.mode !== "static" && edge.mode].filter(Boolean);
   return tags.length > 0 ? `${names} (${tags.join(", ")})` : names;
+}
+
+/**
+ * What the "Types" toggle leaves of an overview or folder view (ADR 0008). Off, type-only edges go, with
+ * all that only they bring in. Code files hidden from an open folder count in its "+N more"; types files do not.
+ */
+export function mapInView(view: MapView, showTypes: boolean): { view: MapView; hiddenTypeEdges: number } {
+  if (showTypes) return { view, hiddenTypeEdges: 0 };
+  const hidden = new Set(view.nodes.filter((n) => n.typeOnly).map((n) => n.id));
+  const nodes = view.nodes.filter((n) => !hidden.has(n.id));
+  for (const folder of nodes.filter((n) => n.kind === "folder" && n.expanded)) {
+    const uncounted = view.nodes.filter(
+      (n) => hidden.has(n.id) && n.parentId === folder.id && n.kind === "file" && n.role !== "types",
+    ).length;
+    if (uncounted === 0) continue;
+    const at = nodes.findIndex((n) => n.kind === "more" && n.parentId === folder.id);
+    const fileCount = uncounted + (nodes[at]?.fileCount ?? 0);
+    const more: MapNode = {
+      id: `more:${folder.path}`,
+      kind: "more",
+      label: `+${fileCount} more`,
+      path: folder.path,
+      role: "mixed",
+      fileCount,
+      expandable: false,
+      expanded: false,
+      parentId: folder.id,
+      outside: false,
+      typeOnly: false,
+      unreached: false,
+    };
+    if (at === -1) nodes.push(more);
+    else nodes[at] = more;
+  }
+  const edges = view.edges.filter((e) => !e.isTypeOnly && !hidden.has(e.source) && !hidden.has(e.target));
+  return { view: { nodes, edges }, hiddenTypeEdges: view.edges.filter((e) => e.isTypeOnly).length };
 }
 
 /** Overview or folder view → nodes (groups first, as React Flow requires of parents) and unlabelled edges. */
@@ -70,7 +108,7 @@ export function structuralElements(view: MapView): {
         data: {
           groupId: map.id,
           label: map.label,
-          memberCount: view.nodes.filter((n) => n.parentId === map.id && n.kind === "file").length,
+          memberCount: map.fileCount,
           path: map.path,
           role: map.role,
           column,
@@ -87,6 +125,8 @@ export function structuralElements(view: MapView): {
       data: { map, column },
     });
   }
+  const pair = (e: MapEdge) => `${e.source}->${e.target}`;
+  const valuePairs = new Set(view.edges.filter((e) => !e.isTypeOnly).map(pair));
   const edges: ImportFlowEdge[] = view.edges.map((e) => {
     const token = e.isTypeOnly ? IMPORT_EDGE_TOKENS.typeOnly : IMPORT_EDGE_TOKENS.value;
     const stroke = e.isTypeOnly ? "var(--edge-typeRef)" : "var(--import-value)";
@@ -98,7 +138,12 @@ export function structuralElements(view: MapView): {
       target: e.target,
       type: "import",
       markerEnd,
-      data: { names: e.names, mode: e.mode, isTypeOnly: e.isTypeOnly },
+      data: {
+        names: e.names,
+        mode: e.mode,
+        isTypeOnly: e.isTypeOnly,
+        beside: e.isTypeOnly && valuePairs.has(pair(e)),
+      },
       style: {
         stroke,
         strokeWidth: token.width,

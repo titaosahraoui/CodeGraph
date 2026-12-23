@@ -1,5 +1,6 @@
 // The Explorer: the project's flat file listing as a sorted, collapsible tree.
 
+import { isDeclarationFile } from "../details/pathSuffix";
 import type { Role, TreeEntry } from "../types/structure";
 
 export interface TreeNode {
@@ -9,8 +10,8 @@ export interface TreeNode {
   isSource: boolean;
   /** Role-coloured dot, source files only. */
   role?: Role;
-  /** A source file no entry reaches: shown dimmed with a hint. */
-  dimmed: boolean;
+  /** Source files: `not reached` by any entry (shown dimmed), or `ambient`, which need not be. */
+  hint?: "not reached" | "ambient";
   children: TreeNode[];
 }
 
@@ -26,7 +27,7 @@ export function buildTree(entries: TreeEntry[]): TreeNode[] {
       isDir: entry.isDir,
       isSource: entry.isSource,
       role: entry.isSource ? entry.role : undefined,
-      dimmed: entry.isSource && !entry.reached,
+      hint: hintOf(entry),
       children: [],
     };
     byPath.set(entry.path, node);
@@ -41,6 +42,12 @@ export function buildTree(entries: TreeEntry[]): TreeNode[] {
   };
   order(roots);
   return roots;
+}
+
+function hintOf(entry: TreeEntry): TreeNode["hint"] {
+  if (!entry.isSource) return undefined;
+  if (isDeclarationFile(entry.path)) return "ambient";
+  return entry.reached ? undefined : "not reached";
 }
 
 export interface TreeRow {

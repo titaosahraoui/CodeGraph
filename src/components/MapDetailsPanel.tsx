@@ -3,8 +3,9 @@ import { getFileDetails, getFolderDetails } from "../api";
 import { exportRow } from "../details/exportRow";
 import { isDeclarationFile } from "../details/pathSuffix";
 import { roleColorVar, roleName } from "../map/roleColors";
-import type { FileDetails, FolderDetails } from "../types/structure";
+import type { ExportEntry, FileDetails, FolderDetails, ReExportEntry } from "../types/structure";
 import { MiniSymbolRow } from "./MiniSymbolRow";
+import { ReExportRow } from "./StaticDeclarationsRail";
 
 export type MapSelection = { kind: "file"; path: string } | { kind: "folder"; path: string };
 
@@ -14,10 +15,13 @@ interface Props {
   onOpenView: (selection: MapSelection, focusNodeId?: string) => void;
   onOpenInEditor: (path: string) => void;
   onReveal: (path: string) => void;
+  isProjectFile: (path: string) => boolean;
 }
 
+const isReExport = (entry: ExportEntry): entry is ReExportEntry => entry.fromPath !== undefined;
+
 /** Details of a file or folder node: path, role, exports and counts, with the ways onward. */
-export function MapDetailsPanel({ selection, onClose, onOpenView, onOpenInEditor, onReveal }: Props) {
+export function MapDetailsPanel({ selection, onClose, onOpenView, onOpenInEditor, onReveal, isProjectFile }: Props) {
   const [loaded, setLoaded] = useState<{ key: string; file?: FileDetails; folder?: FolderDetails; error?: string } | null>(
     null,
   );
@@ -92,30 +96,28 @@ export function MapDetailsPanel({ selection, onClose, onOpenView, onOpenInEditor
             <div className="details-muted">Nothing exported that the graph knows.</div>
           ) : (
             <ul className="entry-list">
-              {current.file.exports.map((e) => {
-                const row = exportRow(e);
-                return (
-                  <li key={`${e.label}:${e.line ?? e.fromPath ?? ""}`}>
+              {current.file.exports.map((e, i) => (
+                <li key={`${e.fromPath ?? ""}:${e.label}:${i}`}>
+                  {isReExport(e) ? (
+                    <ReExportRow
+                      entry={e}
+                      filePath={selection.path}
+                      isProjectFile={isProjectFile}
+                      onOpenFile={(path) => onOpenView({ kind: "file", path })}
+                    />
+                  ) : (
                     <MiniSymbolRow
-                      label={row.label}
+                      {...exportRow(e)}
                       kind={e.kind}
                       archetype={e.archetype}
                       archetypeConfidence={e.archetypeConfidence}
                       isAmbient={e.isAmbient}
-                      detail={row.detail}
-                      chips={row.chips}
-                      title={e.fromPath ? `${e.label} ← ${e.fromPath}` : e.line ? `${selection.path}:${e.line}` : e.label}
-                      onClick={
-                        e.fromPath
-                          ? () => onOpenView({ kind: "file", path: e.fromPath! })
-                          : e.nodeId
-                            ? () => onOpenView(selection, e.nodeId)
-                            : undefined
-                      }
+                      title={e.line ? `${selection.path}:${e.line}` : e.label}
+                      onClick={e.nodeId ? () => onOpenView(selection, e.nodeId) : undefined}
                     />
-                  </li>
-                );
-              })}
+                  )}
+                </li>
+              ))}
             </ul>
           )}
           <div className="map-details-actions">

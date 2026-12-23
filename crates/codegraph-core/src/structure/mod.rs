@@ -16,7 +16,8 @@ pub use tree::TreeEntry;
 use crate::Analysis;
 use crate::analyzers::{DefinedSymbol, ExportSpec, FileAnalysis, FileShape, ImportBinding};
 use crate::model::{
-    Archetype, ArchetypeConfidence, CallEdge, CodeNode, EntryKind, ImportMode, Language, NodeKind,
+    Archetype, ArchetypeConfidence, CallEdge, CodeNode, Directive, EntryKind, ImportMode, Language,
+    NodeKind,
 };
 use crate::resolve::{BindingKind, SymbolIndex, classify_binding, resolve_specifier};
 use serde::{Deserialize, Serialize};
@@ -55,6 +56,18 @@ pub struct MapNode {
     pub parent_id: Option<String>,
     /// A node beyond the folder in focus (folder view only).
     pub outside: bool,
+    /// Only type-only imports bring it into the view: hidden while "Types" is
+    /// off. Never set on the members of a folder view.
+    pub type_only: bool,
+    /// Folder view: a member no entry reaches; for a folder, none of its files.
+    /// Ambient declaration and test files are not expected to be reached.
+    pub unreached: bool,
+    /// Files: the `"use client"` / `"use server"` the file opens with.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub directive: Option<Directive>,
+    /// One line on what is inside, counting value imports only.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub summary: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -157,7 +170,7 @@ struct Structure<'a> {
     analysis: &'a Analysis,
     /// Source files, sorted.
     files: Vec<&'a str>,
-    file_shapes: HashMap<&'a str, FileShape>,
+    analyses: HashMap<&'a str, &'a FileAnalysis>,
     edges: Vec<ImportEdge>,
     roles: HashMap<&'a str, Role>,
     reachability_roots: BTreeSet<String>,
@@ -178,6 +191,12 @@ pub(crate) fn is_test_file(path: &str) -> bool {
 
 fn is_declaration_file(path: &str) -> bool {
     path.ends_with(".d.ts") || path.ends_with(".d.mts") || path.ends_with(".d.cts")
+}
+
+/// Whether an entry is meant to reach `path`, so that not being reached says
+/// something about it.
+fn expects_entry(path: &str) -> bool {
+    !is_test_file(path) && !is_declaration_file(path)
 }
 
 fn parent_dir(path: &str) -> &str {
@@ -231,18 +250,18 @@ impl<'a> Structure<'a> {
             .iter()
             .map(|f| f.file_path.as_str())
             .collect();
-        let file_shapes: HashMap<&str, FileShape> = analysis
+        let analyses: HashMap<&str, &FileAnalysis> = analysis
             .project
             .files
             .iter()
-            .map(|f| (f.file_path.as_str(), f.file_shape))
+            .map(|f| (f.file_path.as_str(), f))
             .collect();
         let mut edges: Vec<ImportEdge> = analysis.imports.edges.clone();
         edges.extend(call_edges(&analysis.graph));
         let mut this = Self {
             analysis,
             files,
-            file_shapes,
+            analyses,
             edges,
             roles: HashMap::new(),
             reachability_roots: BTreeSet::new(),
@@ -269,7 +288,7 @@ impl<'a> Structure<'a> {
     }
 
     fn file_shape(&self, file: &str) -> FileShape {
-        self.file_shapes.get(file).copied().unwrap_or(FileShape::Normal)
+        self.analyses.get(file).map_or(FileShape::Normal, |f| f.file_shape)
     }
 
     fn non_entry_role(&self, file: &str) -> Role {
@@ -415,7 +434,70 @@ impl<'a> Structure<'a> {
             expanded,
             parent_id: None,
             outside: false,
+            type_only: false,
+            unreached: false,
+            directive: self.analyses.get(file).and_then(|f| f.directive),
+            summary: self.file_summary(file),
         }
+    }
+
+    fn file_summary(&self, file: &str) -> Option<String> {
+        if is_declaration_file(file) {
+            return Some("ambient declarations".to_string());
+        }
+        let analysis = self.analyses.get(file)?;
+        let exports = collect_exports(analysis, &self.analysis.index);
+        if analysis.file_shape == FileShape::Barrel {
+            let modules: BTreeSet<&str> =
+                exports.iter().filter_map(|e| e.from_path.as_deref()).collect();
+            return Some(format!("re-export barrel · {}", counted(modules.len(), "module")));
+        }
+        let is_type = |e: &ExportEntry| {
+            e.is_type_only || matches!(e.kind, NodeKind::Interface | NodeKind::TypeAlias)
+        };
+        let deps = self
+            .edges
+            .iter()
+            .filter(|e| e.source == file && !e.is_type_only)
+            .count();
+        let mut parts = Vec::new();
+        if !exports.is_empty() {
+            let noun = if exports.iter().all(is_type) { "type" } else { "export" };
+            parts.push(counted(exports.len(), noun));
+        }
+        if deps > 0 {
+            parts.push(counted(deps, "dep"));
+        }
+        (!parts.is_empty()).then(|| parts.join(" · "))
+    }
+
+    /// How many of `files` have each role, most common first.
+    fn role_counts(&self, files: &[&str]) -> Vec<(Role, usize)> {
+        let mut counts: BTreeMap<Role, usize> = BTreeMap::new();
+        for f in files {
+            *counts.entry(self.role(f)).or_default() += 1;
+        }
+        let mut roles: Vec<(Role, usize)> = counts.into_iter().collect();
+        roles.sort_by(|a, b| b.1.cmp(&a.1).then(a.0.cmp(&b.0)));
+        roles
+    }
+
+    /// The file count, and the two commonest roles when they add to the
+    /// folder's own `role`.
+    fn folder_summary(&self, role: Role, files: &[&str]) -> String {
+        let count = counted(files.len(), "file");
+        let roles = self.role_counts(files);
+        if let [(only, _)] = roles[..]
+            && (only == role || only == Role::Other)
+        {
+            return count;
+        }
+        let top: Vec<String> = roles
+            .iter()
+            .take(2)
+            .map(|(role, n)| format!("{n} {}", role.name()))
+            .collect();
+        format!("{count} · {}", top.join(", "))
     }
 
     fn dir_node(&self, dir: &str, expanded: bool) -> MapNode {
@@ -435,12 +517,21 @@ impl<'a> Structure<'a> {
             expanded,
             parent_id: None,
             outside: false,
+            type_only: false,
+            unreached: false,
+            directive: None,
+            summary: Some(self.folder_summary(role, &inside)),
         }
     }
 
     fn has_outgoing(&self, file: &str) -> bool {
         self.edges.iter().any(|e| e.source == file)
     }
+}
+
+/// `1 file`, `2 files`.
+fn counted(n: usize, noun: &str) -> String {
+    format!("{n} {noun}{}", if n == 1 { "" } else { "s" })
 }
 
 /// The folder (or file) that stands in for `target` when `source` imports
@@ -532,58 +623,38 @@ impl Analysis {
             .union(&expanded_root_files)
             .cloned()
             .collect();
-        let mut sources = base_sources.clone();
-        for _ in 0..32 {
-            let (file_nodes, _, _) = s.overview_pass(&sources, &expanded_dirs);
-            let next: BTreeSet<String> = base_sources
-                .iter()
-                .cloned()
-                .chain(
-                    expanded_files
-                        .iter()
-                        .filter(|f| file_nodes.contains(**f))
-                        .map(|f| f.to_string()),
-                )
-                .collect();
-            if next == sources {
-                break;
-            }
-            sources = next;
-        }
-        let (file_nodes, dir_nodes, edges) = s.overview_pass(&sources, &expanded_dirs);
+        let layer = |types| s.overview_layer(&base_sources, &expanded_files, &expanded_dirs, types);
+        // Type-only imports add to what value imports draw and change none of it.
+        let (values, all) = (layer(false), layer(true));
 
         let mut nodes = Vec::new();
-        let mut shown_dirs: BTreeSet<&str> = dir_nodes.iter().map(String::as_str).collect();
-        shown_dirs.extend(
-            s.overview_root_dirs
-                .iter()
-                .map(String::as_str),
-        );
-        shown_dirs.extend(
-            expanded_dirs
-                .iter()
-                .copied()
-                .filter(|d| file_nodes.iter().any(|f| under(f, d))),
-        );
-        for dir in &shown_dirs {
-            nodes.push(s.dir_node(dir, expanded_dirs.contains(dir)));
+        for dir in all.dirs.union(&values.dirs) {
+            let mut node = s.dir_node(dir, expanded_dirs.contains(dir.as_str()));
+            node.type_only = !values.dirs.contains(dir);
+            nodes.push(node);
         }
-        for file in &file_nodes {
-            let is_source = sources.contains(file);
+        let shown_expanded: Vec<&str> = expanded_dirs
+            .iter()
+            .copied()
+            .filter(|d| all.dirs.contains(*d))
+            .collect();
+        for file in &all.files {
+            let is_source = all.sources.contains(file);
             // Entries always show their imports; any other file can be opened or closed.
             let expandable = !s.overview_roots.contains(file.as_str())
                 && !expanded_root_files.contains(file.as_str())
                 && s.has_outgoing(file);
             let mut node = s.file_node(file, is_source, expandable);
-            node.parent_id = expanded_dirs
+            node.type_only = !values.files.contains(file);
+            node.parent_id = shown_expanded
                 .iter()
-                .filter(|d| shown_dirs.contains(**d) && under(file, d))
+                .filter(|d| under(file, d))
                 .max_by_key(|d| d.len())
                 .map(|d| format!("dir:{d}"));
             nodes.push(node);
         }
-        for dir in expanded_dirs.iter().filter(|d| shown_dirs.contains(**d)) {
-            let reached = file_nodes.iter().filter(|f| under(f, dir)).count();
+        for dir in shown_expanded {
+            let reached = all.files.iter().filter(|f| under(f, dir)).count();
             let hidden = s.files_under(dir).len().saturating_sub(reached);
             if hidden > 0 {
                 nodes.push(MapNode {
@@ -598,9 +669,24 @@ impl Analysis {
                     expanded: false,
                     parent_id: Some(format!("dir:{dir}")),
                     outside: false,
+                    type_only: !values.dirs.contains(dir),
+                    unreached: false,
+                    directive: None,
+                    summary: None,
                 });
             }
         }
+
+        let mut edges = values.edges;
+        let drawn: HashSet<String> = edges.iter().map(|e| e.source.clone()).collect();
+        edges.extend(
+            all.edges
+                .into_iter()
+                .filter(|e| e.is_type_only || !drawn.contains(&e.source)),
+        );
+        edges.sort_by(|a, b| {
+            (&a.source, &a.target, a.is_type_only).cmp(&(&b.source, &b.target, b.is_type_only))
+        });
         MapView { nodes, edges }
     }
 
@@ -630,6 +716,7 @@ impl Analysis {
                 None => format!("file:{file}"),
             })
         };
+        let reached = s.reached();
         let mut nodes: Vec<MapNode> = Vec::new();
         let mut seen: BTreeSet<String> = BTreeSet::new();
         for file in s.files_under(path) {
@@ -637,17 +724,21 @@ impl Analysis {
             if !seen.insert(id.clone()) {
                 continue;
             }
-            nodes.push(match id.strip_prefix("dir:") {
-                Some(dir) => s.dir_node(dir, false),
-                None => s.file_node(file, false, false),
-            });
+            let (mut node, inside) = match id.strip_prefix("dir:") {
+                Some(dir) => (s.dir_node(dir, false), s.files_under(dir)),
+                None => (s.file_node(file, false, false), vec![file]),
+            };
+            let mut expected = inside.iter().filter(|f| expects_entry(f)).peekable();
+            node.unreached = expected.peek().is_some() && expected.all(|f| !reached.contains(f));
+            nodes.push(node);
         }
         let mut merge = EdgeMerge::default();
-        let mut outside: BTreeSet<String> = BTreeSet::new();
-        for edge in s.edges.iter().filter(|e| !e.is_type_only) {
+        // Neighbouring folders, and whether only type-only imports lead there.
+        let mut outside: BTreeMap<String, bool> = BTreeMap::new();
+        for edge in &s.edges {
             let mut out_node = |file: &str| {
                 let dir = parent_dir(file);
-                outside.insert(dir.to_string());
+                *outside.entry(dir.to_string()).or_insert(true) &= edge.is_type_only;
                 format!("dir:{dir}")
             };
             match (member(&edge.source), member(&edge.target)) {
@@ -661,9 +752,10 @@ impl Analysis {
                 _ => {}
             }
         }
-        for dir in outside {
+        for (dir, type_only) in outside {
             let mut node = s.dir_node(&dir, false);
             node.outside = true;
+            node.type_only = type_only;
             node.expandable = false;
             nodes.push(node);
         }
@@ -774,22 +866,15 @@ impl Analysis {
         let s = Structure::new(self);
         let path = path.trim_matches('/');
         let reached = s.reached();
-        let mut counts: BTreeMap<Role, usize> = BTreeMap::new();
         let inside = s.files_under(path);
-        let mut unreached_count = 0;
-        for f in &inside {
-            *counts.entry(s.role(f)).or_default() += 1;
-            if !reached.contains(f) && !is_test_file(f) && !is_declaration_file(f) {
-                unreached_count += 1;
-            }
-        }
-        let mut roles: Vec<(Role, usize)> = counts.into_iter().collect();
-        roles.sort_by(|a, b| b.1.cmp(&a.1).then(a.0.cmp(&b.0)));
         FolderDetails {
             path: path.to_string(),
             file_count: inside.len(),
-            roles,
-            unreached_count,
+            roles: s.role_counts(&inside),
+            unreached_count: inside
+                .iter()
+                .filter(|f| expects_entry(f) && !reached.contains(*f))
+                .count(),
         }
     }
 
@@ -815,7 +900,60 @@ impl Analysis {
     }
 }
 
+/// What the overview shows, from value imports alone or from every import.
+struct OverviewLayer {
+    /// Files whose imports are drawn: the entries, and the files the user opened.
+    sources: BTreeSet<String>,
+    files: BTreeSet<String>,
+    /// Folders, whether they stand in for their files or are open around them.
+    dirs: BTreeSet<String>,
+    edges: Vec<MapEdge>,
+}
+
 impl<'a> Structure<'a> {
+    /// The overview grown from `base_sources` and those of `expanded_files`
+    /// it comes to show. Type-only imports count only with `types`.
+    fn overview_layer(
+        &self,
+        base_sources: &BTreeSet<String>,
+        expanded_files: &BTreeSet<&str>,
+        expanded_dirs: &BTreeSet<&str>,
+        types: bool,
+    ) -> OverviewLayer {
+        let mut sources = base_sources.clone();
+        for _ in 0..32 {
+            let (files, _, _) = self.overview_pass(&sources, expanded_dirs, types);
+            let next: BTreeSet<String> = base_sources
+                .iter()
+                .cloned()
+                .chain(
+                    expanded_files
+                        .iter()
+                        .filter(|f| files.contains(**f))
+                        .map(|f| f.to_string()),
+                )
+                .collect();
+            if next == sources {
+                break;
+            }
+            sources = next;
+        }
+        let (files, mut dirs, edges) = self.overview_pass(&sources, expanded_dirs, types);
+        dirs.extend(self.overview_root_dirs.iter().cloned());
+        dirs.extend(
+            expanded_dirs
+                .iter()
+                .filter(|d| files.iter().any(|f| under(f, d)))
+                .map(|d| d.to_string()),
+        );
+        OverviewLayer {
+            sources,
+            files,
+            dirs,
+            edges,
+        }
+    }
+
     /// One round of the overview: the file nodes, folder nodes and edges
     /// that follow from `sources` (and collapsed route/page root folders)
     /// importing their targets.
@@ -823,6 +961,7 @@ impl<'a> Structure<'a> {
         &self,
         sources: &BTreeSet<String>,
         expanded_dirs: &BTreeSet<&str>,
+        types: bool,
     ) -> (BTreeSet<String>, BTreeSet<String>, Vec<MapEdge>) {
         let mut file_nodes: BTreeSet<String> = self
             .overview_roots
@@ -843,7 +982,7 @@ impl<'a> Structure<'a> {
         for edge in self
             .edges
             .iter()
-            .filter(|e| !e.is_type_only && sources.contains(&e.source))
+            .filter(|e| (types || !e.is_type_only) && sources.contains(&e.source))
         {
             if !self.files.contains(&edge.target.as_str()) {
                 continue;
@@ -876,7 +1015,7 @@ impl<'a> Structure<'a> {
         {
             dir_nodes.insert(dir.clone());
             for edge in self.edges.iter().filter(|e| {
-                !e.is_type_only
+                (types || !e.is_type_only)
                     && self.reachability_roots.contains(&e.source)
                     && collapsed_root_dir_of(&e.source) == Some(dir.as_str())
             }) {

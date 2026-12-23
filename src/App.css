@@ -1202,6 +1202,11 @@ body,
   white-space: nowrap;
 }
 
+.group-node-count {
+  flex-shrink: 0;
+  margin-left: -4px;
+}
+
 /* Size comes from SUMMARY_WIDTH × SUMMARY_HEIGHT in layout/elkLayout.ts. */
 .summary-node {
   display: flex;
