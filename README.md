@@ -36,7 +36,7 @@ It reads your source without running it, and the analysis happens on your machin
 
 <table>
   <tr>
-    <td width="50%"><img src="docs/images/overview.png" alt="Overview of the Maintrail repository with App.tsx and lib.rs expanded"><br><b>Overview.</b> Entry files and what they depend on.</td>
+    <td width="50%"><img src="docs/images/overview.png" alt="Overview of the Maintrail repository with App.tsx and the map folder expanded"><br><b>Overview.</b> Entry files and what they depend on.</td>
     <td width="50%"><img src="docs/images/file-view.png" alt="File view of LegendPopover.tsx: its symbols in compartments, its caller on the left, what it calls on the right, and unconnected declarations in the Static declarations rail"><br><b>File view.</b> One file sorted into compartments, its callers and what it calls.</td>
   </tr>
   <tr>
