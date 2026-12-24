@@ -10,6 +10,60 @@ fn fixture(name: &str) -> std::path::PathBuf {
 }
 
 #[test]
+fn typescript_views_agree_on_fixture_symbols_and_trace_roots() {
+    let state = AppState::default();
+    let root =
+        Path::new(env!("CARGO_MANIFEST_DIR")).join("../crates/maintrail-core/tests/fixtures/ts");
+    commands::analyze_project(&state, &root).unwrap();
+    let tree = commands::get_project_tree(&state).unwrap();
+    let overview = commands::get_overview(&state, &[]).unwrap();
+    assert!(!overview.nodes.is_empty());
+    for path in [
+        "UserCard.tsx",
+        "useAuth.ts",
+        "server.ts",
+        "app/(admin)/users/[id]/route.ts",
+        "pages/api/items/[id].ts",
+        "contracts.ts",
+        "pure_barrel.ts",
+        "mixed_barrel.ts",
+    ] {
+        let entry = tree.iter().find(|e| e.path == path).unwrap();
+        let parent = path.rsplit_once('/').map_or("", |(dir, _)| dir);
+        let folder = commands::get_folder_view(&state, parent).unwrap();
+        assert!(folder.nodes.iter().any(|n| n.path == path), "{path}");
+        let file = commands::get_file_view(&state, path).unwrap();
+        let details = commands::get_file_details(&state, path).unwrap();
+        assert_eq!(entry.role, Some(details.role));
+        assert_eq!(file.is_barrel, path == "pure_barrel.ts");
+        if file.is_barrel {
+            assert!(!file.re_exports.is_empty());
+            continue;
+        }
+        assert!(!file.nodes.is_empty());
+        for node in &file.nodes {
+            let label = node.display_label.as_deref().unwrap_or(&node.label);
+            let hits = commands::search_nodes(&state, label, None).unwrap();
+            let found = hits.iter().find(|hit| hit.id == node.id);
+            assert_eq!(
+                found.is_some(),
+                maintrail_core::graph::is_traceable_root(node),
+                "{}",
+                node.id
+            );
+            if let Some(hit) = found {
+                assert_eq!(hit, node);
+                let trace = commands::get_workflow(&state, &node.id, Some(7)).unwrap();
+                assert!(trace.nodes.contains(node));
+                for id in trace.cycles.iter().flatten() {
+                    assert!(trace.nodes.iter().any(|n| &n.id == id));
+                }
+            }
+        }
+    }
+}
+
+#[test]
 fn analyze_then_follow_main_through_the_command_layer() {
     let state = AppState::default();
     assert!(

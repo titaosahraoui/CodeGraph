@@ -11,6 +11,8 @@
 </p>
 
 <p align="center">
+  <a href="https://github.com/titaosahraoui/Maintrail/releases/latest/download/Maintrail-setup.exe">Download</a> ·
+  <a href="https://maintrail.vercel.app">Website</a> ·
   <a href="#install">Install</a> ·
   <a href="#use-maintrail">Use it</a> ·
   <a href="#read-the-graph">Read the graph</a> ·
@@ -47,7 +49,13 @@ It reads your source without running it, and the analysis happens on your machin
 
 ## Install
 
-There are no prebuilt downloads yet, so you build Maintrail from source. Windows is the only platform it is built and tested on today.
+**[Download Maintrail for Windows](https://github.com/titaosahraoui/Maintrail/releases/latest/download/Maintrail-setup.exe)** and run the installer. 64-bit Windows is the only platform it is built and tested on today.
+
+The installer isn't code-signed, so Windows SmartScreen may say "Windows protected your PC". To continue, choose **More info**, then **Run anyway**. The [release notes](https://github.com/titaosahraoui/Maintrail/releases/latest) show how to check your download first.
+
+To see what it does before installing, try the Demo on the [website](https://maintrail.vercel.app).
+
+## Build from source
 
 ### Prerequisites
 
@@ -70,7 +78,7 @@ pnpm install
 pnpm tauri build
 ```
 
-Then run the installer from `target\release\bundle\nsis\`. It isn't code-signed, so Windows SmartScreen may ask you to confirm.
+Then run the installer from `target\release\bundle\nsis\`.
 
 ### Or run it in development mode
 
@@ -84,9 +92,10 @@ The first run compiles the Rust code and takes a few minutes. `pnpm dev` on its 
 
 ### Try it on the sample project
 
-1. Choose **Open Folder** and select `crates/maintrail-core/tests/fixtures/rust_project` in your clone.
-2. Open the **Entry points & search** tab (the magnifier) and select `main`.
-3. Select `login` in the graph to see its source, callers and calls.
+1. [Download the source](https://github.com/titaosahraoui/Maintrail/archive/refs/heads/main.zip) and extract it, or use your clone.
+2. Choose **Open Folder** and select `crates/maintrail-core/tests/fixtures/rust_project` inside it.
+3. Open the **Entry points & search** tab (the magnifier) and select `main`.
+4. Select `login` in the graph to see its source, callers and calls.
 
 You should see the graph from the screenshot at the top of this page.
 
@@ -154,7 +163,9 @@ The **Language servers** tab shows which servers you have and installs missing o
 
 ### Restricted Mode
 
-Projects open in **Restricted Mode**, where language servers don't run the project's own code. Trusting a project, from the status bar, lets them run its build scripts, procedural macros and TypeScript plugins, which can improve results. Trust only code you would be willing to run.
+For TypeScript, opening a file or a symbol's details requests inferred return types on demand. Maintrail adds them after `→` and keeps documented summaries intact. If a server stops responding, **Language Servers** shows how many calls it answered. Verified results stay visible and the remaining calls use name matching.
+
+Projects open in **Restricted Mode**, where language servers don't run the project's own code. Without a bundled TypeScript 6 installation, untrusted projects keep all views available using static analysis. Trusting a project, from the status bar, lets servers run its build scripts, procedural macros and TypeScript plugins, which can improve results. Trust only code you would be willing to run.
 
 ## How it works
 

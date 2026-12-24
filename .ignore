@@ -1,0 +1,2 @@
+# A nested checkout duplicates this project's Tauri commands during self-analysis.
+/.claude/worktrees/

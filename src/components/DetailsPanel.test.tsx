@@ -27,6 +27,16 @@ function render(props: Partial<PanelProps> = {}): string {
   );
 }
 
+test("adds an inferred return type while preserving documented signatures", () => {
+  const panel = (summary?: string) => render({
+    details: { node: { ...node, language: "typescript", summary }, incoming: [], outgoing: [] },
+    inferred: "→ string",
+  });
+  expect(panel()).toContain("→ string");
+  expect(panel("Loads users")).toContain("Loads users");
+  expect(panel("Loads users")).not.toContain("→ string");
+});
+
 test("offers the editor when it can open one", () => {
   expect(render({ openInEditor: () => Promise.resolve() })).toContain("Open in VS Code");
 });

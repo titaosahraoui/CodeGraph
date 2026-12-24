@@ -2,7 +2,7 @@
 
 ## Supported versions
 
-Maintrail is in early development and has no stable release yet. Security fixes land on `main` only.
+Maintrail is in early development. Security fixes go into a new version, so only the [latest release](https://github.com/titaosahraoui/Maintrail/releases/latest) is supported. Update to it before you report a problem, if you can.
 
 ## Report a vulnerability
 
@@ -15,7 +15,7 @@ Include what you can of the following:
 
 - what an attacker could do
 - steps to reproduce it, ideally with a small sample project
-- the commit you tested and your operating system
+- the version or commit you tested and your operating system
 - the language servers involved, if any
 
 You'll be credited in the fix unless you'd rather not be.

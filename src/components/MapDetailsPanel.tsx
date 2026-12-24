@@ -10,6 +10,7 @@ import { ReExportRow } from "./StaticDeclarationsRail";
 export type MapSelection = { kind: "file"; path: string } | { kind: "folder"; path: string };
 
 interface Props {
+  revision?: number;
   selection: MapSelection;
   onClose: () => void;
   onOpenView: (selection: MapSelection, focusNodeId?: string) => void;
@@ -21,7 +22,7 @@ interface Props {
 const isReExport = (entry: ExportEntry): entry is ReExportEntry => entry.fromPath !== undefined;
 
 /** Details of a file or folder node: path, role, exports and counts, with the ways onward. */
-export function MapDetailsPanel({ selection, onClose, onOpenView, onOpenInEditor, onReveal, isProjectFile }: Props) {
+export function MapDetailsPanel({ selection, revision, onClose, onOpenView, onOpenInEditor, onReveal, isProjectFile }: Props) {
   const [loaded, setLoaded] = useState<{ key: string; file?: FileDetails; folder?: FolderDetails; error?: string } | null>(
     null,
   );
@@ -44,7 +45,7 @@ export function MapDetailsPanel({ selection, onClose, onOpenView, onOpenInEditor
     return () => {
       cancelled = true;
     };
-  }, [key, selection.kind, selection.path]);
+  }, [key, selection.kind, selection.path, revision]);
 
   const current = loaded?.key === key ? loaded : null;
   const name = selection.path.slice(selection.path.lastIndexOf("/") + 1) || selection.path;
