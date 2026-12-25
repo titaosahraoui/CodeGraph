@@ -2,7 +2,7 @@
 
 mod heuristic;
 mod index;
-mod python;
+pub(crate) mod python;
 mod tsconfig;
 mod typescript;
 

@@ -76,6 +76,19 @@ export interface CodeNode {
   deprecated?: string;
   signature?: string;
   ownerLabel?: OwnerLabel;
+  python?: {
+    specialization?: "dataclass" | "enum" | "abc" | "protocol" | "typedDict" | "pydantic";
+    binding?: "instance" | "class" | "static";
+    accessor?: "get" | "set" | "delete";
+    nonPublic: boolean;
+    isGenerator: boolean;
+    isAbstract: boolean;
+    isFinal: boolean;
+    isOverload: boolean;
+    isProperty: boolean;
+    decorators?: string[];
+    rows?: { name: string; line: number; id?: string }[];
+  };
   overloadCount?: number;
   hooks?: HookEntry[];
   returns?: string;

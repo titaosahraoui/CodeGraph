@@ -7,6 +7,46 @@ use crate::model::{EdgeKind, FlowContext};
 use std::collections::HashSet;
 use tree_sitter::Node;
 
+fn startup_statement(source: &str, statement: Node) -> bool {
+    match statement.kind() {
+        "comment"
+        | "import_statement"
+        | "import_from_statement"
+        | "future_import_statement"
+        | "function_definition"
+        | "class_definition"
+        | "decorated_definition"
+        | "type_alias_statement" => false,
+        "expression_statement" => match statement.named_child(0) {
+            Some(expr)
+                if matches!(
+                    expr.kind(),
+                    "assignment" | "augmented_assignment" | "string" | "concatenated_string"
+                ) =>
+            {
+                false
+            }
+            Some(expr) if expr.kind() == "call" => {
+                !expr.child_by_field_name("function").is_some_and(|f| {
+                    matches!(
+                        text(source, f).rsplit('.').next(),
+                        Some(
+                            "include_router"
+                                | "register_blueprint"
+                                | "add_url_rule"
+                                | "add_api_route"
+                                | "mount"
+                                | "add_route"
+                        )
+                    )
+                })
+            }
+            _ => true,
+        },
+        _ => true,
+    }
+}
+
 pub(super) struct Collector<'a> {
     source: &'a str,
     boundaries: &'a HashSet<usize>,
@@ -29,25 +69,27 @@ impl<'a> Collector<'a> {
         }
     }
 
-    /// Records a file's top-level calls. The `__main__` block's come last,
-    /// in source order, and are as sequential as the rest.
-    pub fn module(&mut self, caller_id: &str, root: Node) {
+    /// Keep a separate evaluation order for the guard and for import time.
+    pub fn module(&mut self, caller_id: &str, root: Node, main: bool) -> bool {
         let source = self.source;
         let mut walker = self.walker(caller_id);
-        let mut cursor = root.walk();
-        let mut mains = Vec::new();
-        for statement in root.named_children(&mut cursor) {
+        let mut executable = false;
+        for statement in root.named_children(&mut root.walk()) {
             if is_main_guard(source, statement) {
-                mains.push(statement);
-            } else {
-                walker.visit(statement);
+                if main {
+                    if let Some(body) = statement.child_by_field_name("consequence") {
+                        walker.visit(body);
+                    }
+                } else if let Some(other) = statement.child_by_field_name("alternative") {
+                    executable = true;
+                    walker.visit(other);
+                }
+            } else if !main {
+                executable |= startup_statement(source, statement);
+                walker.visit_startup(statement);
             }
         }
-        for guard in mains {
-            if let Some(consequence) = guard.child_by_field_name("consequence") {
-                walker.visit(consequence);
-            }
-        }
+        executable
     }
 
     pub fn finish(self) -> Vec<CallSite> {
@@ -85,6 +127,31 @@ impl<'a> Walker<'_, 'a> {
                 self.contexts.pop();
             }
             None => self.visit(child),
+        }
+    }
+
+    // Executing a definition evaluates defaults and class bodies at import
+    // time. Skip decorators and never descend into a function body here.
+    fn visit_startup(&mut self, node: Node) {
+        match node.kind() {
+            "decorated_definition" => {
+                if let Some(def) = node.child_by_field_name("definition") {
+                    self.visit_startup(def);
+                }
+            }
+            "class_definition" => {
+                if let Some(body) = node.child_by_field_name("body") {
+                    for child in body.named_children(&mut body.walk()) {
+                        self.visit_startup(child);
+                    }
+                }
+            }
+            "function_definition" => {
+                if let Some(params) = node.child_by_field_name("parameters") {
+                    self.visit(params);
+                }
+            }
+            _ => self.visit(node),
         }
     }
 

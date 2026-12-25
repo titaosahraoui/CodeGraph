@@ -202,6 +202,9 @@ pub struct FileAnalysis {
     /// (`withAuth(Card)`), rather than data (ADR 0004).
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub wiring_values: Vec<String>,
+    /// Assignment-only startup candidate retained for incremental resolution.
+    #[serde(skip)]
+    pub pending_python_init: Option<(DefinedSymbol, Vec<CallSite>)>,
 }
 
 /// Call site `site_idx` (into `call_sites`) makes its target an entry point.
