@@ -104,7 +104,7 @@ function compartmentOf(node: CodeNode, hasMembers: boolean, wiring: ReadonlySet<
 }
 
 /** Rows a rail compartment shows before "Show N more". */
-const RAIL_LIMIT = 12;
+export const RAIL_LIMIT = 12;
 
 /** The rows of `section` to list, and how many "Show N more" would add. */
 export function railRows(

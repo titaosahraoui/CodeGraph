@@ -36,4 +36,12 @@ describe("exportRow", () => {
       chips: ["default", "type"],
     });
   });
+
+  it("omits the arrow for library re-exports", () => {
+    expect(exportRow({ ...entry, fromPath: "react" }, null)).toEqual({
+      label: "Bar",
+      detail: undefined,
+      chips: [],
+    });
+  });
 });

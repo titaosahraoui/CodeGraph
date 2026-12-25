@@ -315,7 +315,7 @@ fn workflow_and_truncations_share_is_traceable_root_and_handle_plain_class_insta
 }
 
 #[test]
-fn search_nodes_uses_is_traceable_root_and_matches_display_label_and_owner_label() {
+fn search_nodes_finds_all_non_external_symbols_and_matches_display_label_and_owner_label() {
     let mut mod_init = node("src/app.ts::<module>", "<module>", NodeKind::Module);
     mod_init.display_label = Some("module init".into());
     let mut handler = node("src/app.ts::Comp.handleClick", "handleClick", NodeKind::Function);
@@ -337,6 +337,7 @@ fn search_nodes_uses_is_traceable_root_and_matches_display_label_and_owner_label
             schema,
             node("src/app.ts::EmptyPanel", "EmptyPanel", NodeKind::Class),
             node("src/app.ts::PanelType", "PanelType", NodeKind::TypeAlias),
+            node("src/app.ts::PanelExternal", "PanelExternal", NodeKind::External),
         ],
         &[],
     );
@@ -352,7 +353,15 @@ fn search_nodes_uses_is_traceable_root_and_matches_display_label_and_owner_label
     assert!(ids("<module>").is_empty());
     assert_eq!(ids("dashboard"), ["src/app.ts::Comp.handleClick"]);
     assert_eq!(ids("dashboard.handleclick"), ["src/app.ts::Comp.handleClick"]);
-    assert_eq!(ids("panel"), ["src/app.ts::LazyPanel"]);
+    assert_eq!(
+        ids("panel"),
+        [
+            "src/app.ts::PanelSchema",
+            "src/app.ts::PanelType",
+            "src/app.ts::EmptyPanel",
+            "src/app.ts::LazyPanel",
+        ]
+    );
 }
 
 #[test]

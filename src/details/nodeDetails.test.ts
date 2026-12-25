@@ -112,6 +112,15 @@ describe("nodeDetails", () => {
   it("is undefined for a node that is not in the graph", () => {
     expect(nodeDetails(graph, "src/main.rs::nope")).toBeUndefined();
   });
+
+  it("lists owned methods separately from variant rows, sorted by file then line", () => {
+    const owner: CodeNode = { ...codeNode("src/repo.rs::Repo", 1), kind: "struct" };
+    const m2: CodeNode = { ...codeNode("src/b.rs::Repo.save", 4), kind: "method", parentId: owner.id };
+    const m1: CodeNode = { ...codeNode("src/a.rs::Repo.load", 2), kind: "method", parentId: owner.id };
+    const details = nodeDetails({ nodes: [owner, m2, m1], edges: [], cycles: [] }, owner.id)!;
+    expect(details.methods?.map((m) => m.id)).toEqual([m1.id, m2.id]);
+    expect(details.rows).toBeUndefined();
+  });
 });
 
 describe("panelNodeIn", () => {

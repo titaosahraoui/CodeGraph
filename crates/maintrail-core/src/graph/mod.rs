@@ -23,6 +23,11 @@ fn is_excluded_archetype(archetype: Option<Archetype>) -> bool {
 /// - Included: `function`, `method`, `module`, the 7 included archetypes, and
 ///   `value` nodes with at least one outgoing Workflow-traversable edge.
 pub fn is_traceable_root(node: &CodeNode) -> bool {
+    if node.rust.as_ref().is_some_and(|r| r.row.is_some())
+        || node.python.as_ref().is_some_and(|p| p.is_property)
+    {
+        return false;
+    }
     if matches!(
         node.kind,
         NodeKind::TypeAlias
@@ -58,6 +63,12 @@ pub fn is_traceable_root(node: &CodeNode) -> bool {
         return true;
     }
     node.kind == NodeKind::Value && node.has_outgoing_traversable_edge == Some(true)
+}
+
+/// Whether a symbol can be found in search (spec §8.1): every project symbol
+/// except libraries (`NodeKind::External`).
+pub fn is_findable_node(node: &CodeNode) -> bool {
+    node.kind != NodeKind::External
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -282,9 +293,9 @@ impl CodeGraph {
         entries
     }
 
-    /// Traceable roots whose display label (or owning `ownerLabel.label`)
-    /// contains `query` (case ignored), at most `limit` of them: exact matches
-    /// first, then prefix matches, then the rest; ties by file, line and id.
+    /// Symbols whose display label (or owning `ownerLabel.label`) contains
+    /// `query` (case ignored), at most `limit` of them: exact matches first,
+    /// then prefix matches, then the rest; ties by file, line and id.
     pub fn search_nodes(&self, query: &str, limit: usize) -> Vec<&CodeNode> {
         let query = query.trim().to_lowercase();
         if query.is_empty() {
@@ -293,7 +304,7 @@ impl CodeGraph {
         let mut hits: Vec<(u8, &CodeNode)> = self
             .graph
             .node_weights()
-            .filter(|n| is_traceable_root(n))
+            .filter(|n| is_findable_node(n))
             .filter_map(|n| {
                 let label = n.display_label.as_deref().unwrap_or(&n.label).to_lowercase();
                 let owner = n.owner_label.as_ref().map(|o| o.label.to_lowercase());
@@ -388,12 +399,12 @@ impl CodeGraph {
                 edges.push(edge.weight().clone());
             }
         }
-        // Rows belong to their owner without an edge.
-        for row in self.graph.node_indices() {
-            let node = &self.graph[row];
-            if node.parent_id.as_deref() == Some(id)
-                && node.rust.as_ref().is_some_and(|facts| facts.row.is_some())
-                && seen.insert(row)
+        // Rows and owned methods belong to their owner without an edge.
+        for child in self.graph.node_indices() {
+            let node = &self.graph[child];
+            let is_row = node.rust.as_ref().is_some_and(|facts| facts.row.is_some());
+            let is_method = node.kind == NodeKind::Method;
+            if node.parent_id.as_deref() == Some(id) && (is_row || is_method) && seen.insert(child)
             {
                 nodes.push(node.clone());
             }

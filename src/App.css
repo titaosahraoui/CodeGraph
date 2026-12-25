@@ -144,6 +144,17 @@ body,
   min-height: 0;
 }
 
+.main-area {
+  display: flex;
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+}
+
+.details-sheet-mode .main-area {
+  flex-direction: column;
+}
+
 .sidebar {
   display: flex;
   width: 320px;
@@ -1389,7 +1400,86 @@ body,
 
 .react-flow__node.selected .flow-node {
   border-color: var(--accent);
+  background: color-mix(in srgb, var(--accent) 10%, var(--panel));
   box-shadow: 0 0 0 2px color-mix(in srgb, var(--accent) 35%, transparent);
+}
+
+.react-flow__node.selected .summary-node {
+  border-color: var(--accent);
+  background: color-mix(in srgb, var(--accent) 10%, var(--panel));
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--accent) 35%, transparent);
+}
+
+.flow-node.same-name-sibling,
+.mini-symbol-row.same-name-sibling {
+  outline: 1.5px dashed var(--accent);
+  outline-offset: -1.5px;
+}
+
+.same-name-tag {
+  border-color: var(--accent);
+  color: var(--text-strong);
+}
+
+.react-flow__edge.selection-edge-dimmed {
+  opacity: 0.25;
+}
+
+.details-sheet-mode .details-panel {
+  width: 100%;
+  max-height: 45%;
+  border-left: none;
+  border-top: 1px solid var(--border);
+  box-shadow: 0 -6px 20px rgba(0, 0, 0, 0.25);
+}
+
+.details-notice {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-top: 8px;
+  padding: 6px 8px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--info-bg);
+  font-size: 12px;
+}
+
+.sidebar-symbol-item {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  border-radius: 4px;
+}
+
+.sidebar-symbol-item > .mini-symbol-row {
+  flex: 1;
+  min-width: 0;
+}
+
+.sidebar-symbol-item.keyboard-active {
+  outline: 1px solid var(--accent);
+  outline-offset: -1px;
+  background: var(--hover);
+}
+
+.row-trace-button {
+  flex-shrink: 0;
+  height: 22px;
+  padding: 0 6px;
+  border: 1px solid var(--input-border);
+  border-radius: 4px;
+  background: var(--input-bg);
+  color: var(--link);
+  font: inherit;
+  font-size: 11px;
+  cursor: pointer;
+}
+
+.row-trace-button:hover {
+  background: var(--hover);
+  border-color: var(--accent);
 }
 
 /* Status bar, as VS Code's: project facts on the left, trust and theme on the right. */

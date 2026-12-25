@@ -63,7 +63,18 @@ describe("manual overrides", () => {
     expect(fileDisclosure(state, "a.tsx").hooksOpen).toEqual({ "a.tsx::A": true, "a.tsx::New": false });
   });
 
-  it("remember which rail compartments show every row", () => {
+  it("opens a folded rail or Internal idempotently", () => {
+    const folded = run([open("big.ts", 20), { type: "toggleRail" }]);
+    expect(folded.railOpen).toBe(false);
+    expect(fileDisclosure(folded, "big.ts").internalOpen).toBe(false);
+    const revealed = run([{ type: "openRail" }, { type: "openInternal", path: "big.ts" }], folded);
+    expect(revealed.railOpen).toBe(true);
+    expect(fileDisclosure(revealed, "big.ts").internalOpen).toBe(true);
+    expect(disclosureReducer(revealed, { type: "openRail" })).toBe(revealed);
+    expect(disclosureReducer(revealed, { type: "openInternal", path: "big.ts" })).toBe(revealed);
+  });
+
+  it("remembers which rail compartments show every row", () => {
     const state = run([open("a.ts"), { type: "showAllRows", path: "a.ts", compartment: "types" }, open("a.ts")]);
     expect(fileDisclosure(state, "a.ts").showAll).toEqual(["types"]);
     expect(fileDisclosure(state, "b.ts").showAll).toEqual([]);

@@ -31,9 +31,11 @@ export interface Disclosure {
 export type DisclosureAction =
   | { type: "toggleTypes" }
   | { type: "toggleRail" }
+  | { type: "openRail" }
   /** A file view is shown: the thresholds decide whatever is still undecided about it. */
   | { type: "openFile"; path: string; internalCount: number; hookRows: Readonly<Record<string, number>> }
   | { type: "toggleInternal"; path: string }
+  | { type: "openInternal"; path: string }
   | { type: "toggleHooks"; path: string; nodeId: string }
   | { type: "showAllRows"; path: string; compartment: RailCompartment }
   | { type: "newProject" };
@@ -56,6 +58,8 @@ export function disclosureReducer(state: Disclosure, action: DisclosureAction): 
       return { ...state, showTypes: !state.showTypes };
     case "toggleRail":
       return { ...state, railOpen: !state.railOpen };
+    case "openRail":
+      return state.railOpen ? state : { ...state, railOpen: true };
     case "openFile": {
       const { path, internalCount, hookRows } = action;
       const known = state.files[path];
@@ -69,6 +73,8 @@ export function disclosureReducer(state: Disclosure, action: DisclosureAction): 
     }
     case "toggleInternal":
       return change(action.path, { internalOpen: !fileDisclosure(state, action.path).internalOpen });
+    case "openInternal":
+      return fileDisclosure(state, action.path).internalOpen ? state : change(action.path, { internalOpen: true });
     case "toggleHooks": {
       const { hooksOpen } = fileDisclosure(state, action.path);
       return change(action.path, {

@@ -8,8 +8,8 @@ export interface ExportRow {
   chips: string[];
 }
 
-/** `source` replaces the path a re-export comes from. */
-export function exportRow(entry: ExportEntry, source = entry.fromPath): ExportRow {
+/** `source` replaces the path a re-export comes from; pass `null` for a library re-export (no arrow). */
+export function exportRow(entry: ExportEntry, source: string | null = entry.fromPath ?? null): ExportRow {
   const renamed = entry.fromPath && entry.originalName && entry.originalName !== entry.label;
   const label =
     entry.originalName === "*"
@@ -21,7 +21,7 @@ export function exportRow(entry: ExportEntry, source = entry.fromPath): ExportRo
   const chips = [entry.isDefault && "default", entry.isTypeOnly && "type", entry.isAmbient && "ambient"];
   return {
     label,
-    detail: entry.fromPath ? `← ${source}` : line,
+    detail: entry.fromPath ? (source !== null ? `← ${source}` : undefined) : line,
     chips: chips.filter((c): c is string => Boolean(c)),
   };
 }

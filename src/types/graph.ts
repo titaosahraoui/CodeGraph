@@ -155,6 +155,7 @@ const INCLUDED_ROOT_ARCHETYPES = new Set<Archetype>([
 
 /** Shared Workflow root / `wire` target / search eligibility predicate (ADR 0009). */
 export function isTraceableRoot(node: CodeNode): boolean {
+  if (node.rust?.row || node.python?.isProperty) return false;
   if (EXCLUDED_ROOT_KINDS.has(node.kind)) return false;
   if (node.archetype && EXCLUDED_ROOT_ARCHETYPES.has(node.archetype)) return false;
   if (INCLUDED_ROOT_KINDS.has(node.kind)) return true;

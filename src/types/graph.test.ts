@@ -30,5 +30,40 @@ describe("isTraceableRoot", () => {
     expect(isTraceableRoot(node("value"))).toBe(false);
     expect(isTraceableRoot(node("value", { hasOutgoingTraversableEdge: false }))).toBe(false);
     expect(isTraceableRoot(node("value", { hasOutgoingTraversableEdge: true }))).toBe(true);
+    expect(
+      isTraceableRoot(
+        node("value", {
+          hasOutgoingTraversableEdge: true,
+          rust: {
+            visibility: null,
+            receiver: null,
+            isUnsafe: false,
+            isConst: false,
+            abi: null,
+            cfg: [],
+            derives: [],
+            traitName: null,
+            implType: null,
+            row: "variant",
+            fields: [],
+          },
+        }),
+      ),
+    ).toBe(false);
+    expect(
+      isTraceableRoot(
+        node("value", {
+          hasOutgoingTraversableEdge: true,
+          python: {
+            nonPublic: false,
+            isGenerator: false,
+            isAbstract: false,
+            isFinal: false,
+            isOverload: false,
+            isProperty: true,
+          },
+        }),
+      ),
+    ).toBe(false);
   });
 });

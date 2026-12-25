@@ -4,13 +4,13 @@ import type { NeighbourCall, NodeDetails } from "../details/nodeDetails";
 import { formatScopedPath, shortestUniqueSuffixes } from "../details/pathSuffix";
 import { signatureOf } from "../details/signature";
 import { inferredReturn } from "../jobs/hover";
-import { isTraceableRoot } from "../types/graph";
+import { isTraceableRoot, type CodeNode } from "../types/graph";
 import { MiniSymbolRow } from "./MiniSymbolRow";
 
 interface Props {
   inferred?: string;
   details: NodeDetails;
-  onSelect: (nodeId: string) => void;
+  onSelect: (nodeId: string, node?: CodeNode) => void;
   onClose: () => void;
   readSnippet: (filePath: string, lineRange: [number, number]) => Promise<string>;
   /** Left out where there is no editor to open. */
@@ -19,6 +19,10 @@ interface Props {
   onTrace?: (nodeId: string) => void;
   /** Open the file view of the symbol's file; left out where it is open already. */
   onOpenFile?: (filePath: string) => void;
+  /** True when the selected symbol is absent from the current view (spec §8.3). */
+  notShownInView?: boolean;
+  /** Other symbols in the same file sharing this symbol's name (spec §8.3, non-Workflow only). */
+  sameName?: { name: string; others: CodeNode[] };
   /** Show step numbers (Workflow only, ADR 0009) instead of how often and what for. */
   showOrder?: boolean;
   /** The project's short paths; without them, those that tell the files in the panel apart. */
@@ -42,6 +46,8 @@ export function DetailsPanel({
   openInEditor,
   onTrace,
   onOpenFile,
+  notShownInView = false,
+  sameName,
   showOrder = false,
   pathSuffixes,
   inferred,
@@ -130,11 +136,21 @@ export function DetailsPanel({
           chips={row.rust?.cfg}
           detail={`Line ${row.lineRange[0]}`}
           title={qualifiedLabel(row)}
-          onClick={() => onSelect(row.id)}
+          onClick={() => onSelect(row.id, row)}
         />
       ))}
       {node.rust?.fields.map((field, i) => <div key={i}><code>{field}</code></div>)}
       {node.summary && <p>{node.summary}</p>}
+      {notShownInView && (
+        <div className="details-notice" role="status">
+          <span>Not shown in this view</span>
+          {onOpenFile && (
+            <button type="button" className="toolbar-button" onClick={() => onOpenFile(node.filePath)}>
+              Open file view
+            </button>
+          )}
+        </div>
+      )}
       <div className="details-location">
         <span title={node.rust ? label : node.id}>
           {node.filePath}:{startLine}
@@ -146,19 +162,76 @@ export function DetailsPanel({
         )}
       </div>
       {editorError && <div className="details-error">{editorError}</div>}
-      {(canTrace || onOpenFile) && (
+      {(canTrace || (onOpenFile && !notShownInView)) && (
         <div className="map-details-actions">
           {canTrace && (
             <button type="button" className="toolbar-button" onClick={() => onTrace(node.id)}>
               Trace from here
             </button>
           )}
-          {onOpenFile && (
+          {onOpenFile && !notShownInView && (
             <button type="button" className="toolbar-button" onClick={() => onOpenFile(node.filePath)}>
               Open file view
             </button>
           )}
         </div>
+      )}
+
+      {!canTrace && details.methods && details.methods.length > 0 && (
+        <>
+          <h2>
+            Methods <span className="details-count">{details.methods.length}</span>
+          </h2>
+          <ul className="entry-list">
+            {details.methods.map((method) => (
+              <li key={method.id} className="sidebar-symbol-item">
+                <MiniSymbolRow
+                  label={qualifiedLabel(method)}
+                  kind={method.kind}
+                  archetype={method.archetype}
+                  archetypeConfidence={method.archetypeConfidence}
+                  isAmbient={method.isAmbient}
+                  detail={formatScopedPath(method.filePath, suffixMap, method.lineRange[0])}
+                  title={`${method.filePath}:${method.lineRange[0]}\n${qualifiedLabel(method)}`}
+                  onClick={() => onSelect(method.id, method)}
+                />
+                {onTrace && isTraceableRoot(method) && (
+                  <button
+                    type="button"
+                    className="row-trace-button"
+                    onClick={() => onTrace(method.id)}
+                  >
+                    Trace
+                  </button>
+                )}
+              </li>
+            ))}
+          </ul>
+        </>
+      )}
+
+      {sameName && sameName.others.length > 0 && (
+        <>
+          <h2>
+            Also named {sameName.name} <span className="details-count">{sameName.others.length}</span>
+          </h2>
+          <ul className="entry-list">
+            {sameName.others.map((other) => (
+              <li key={other.id}>
+                <MiniSymbolRow
+                  label={qualifiedLabel(other)}
+                  kind={other.kind}
+                  archetype={other.archetype}
+                  archetypeConfidence={other.archetypeConfidence}
+                  chips={other.rust?.cfg}
+                  detail={formatScopedPath(other.filePath, suffixMap, other.lineRange[0])}
+                  title={`${other.filePath}:${other.lineRange[0]}\n${qualifiedLabel(other)}`}
+                  onClick={() => onSelect(other.id, other)}
+                />
+              </li>
+            ))}
+          </ul>
+        </>
       )}
 
       <h2>Source</h2>
@@ -240,7 +313,7 @@ function CallRows({ calls, suffixMap, numbered, onSelect }: {
   calls: NeighbourCall[];
   suffixMap: ReadonlyMap<string, string>;
   numbered?: boolean;
-  onSelect: (nodeId: string) => void;
+  onSelect: (nodeId: string, node?: CodeNode) => void;
 }) {
   if (!calls.length) return null;
   return (
@@ -263,7 +336,7 @@ function CallRows({ calls, suffixMap, numbered, onSelect }: {
             ]}
             detail={formatScopedPath(node.filePath, suffixMap, node.lineRange[0])}
             title={[`${node.filePath}:${node.lineRange[0]}`, node.rust ? qualifiedLabel(node) : node.id, details.join(", ")].filter(Boolean).join("\n")}
-            onClick={() => onSelect(node.id)}
+            onClick={() => onSelect(node.id, node)}
           />
         </li>
       ))}
