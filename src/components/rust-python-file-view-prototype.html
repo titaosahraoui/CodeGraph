@@ -1,0 +1,432 @@
+<!doctype html>
+<!--
+  PROTOTYPE, THROWAWAY (wayfinder ticket #107). Do not ship; lives on prototype/rust-python-file-view only.
+  Question: which layout makes lookalike Rust and Python symbols easy to tell apart and select?
+  Three variants of File view, switchable via ?variant= and the bottom bar:
+    A  Chip cards    full cards in source order, trait shown as a chip, docked details panel
+    B  Impl lanes    owner frame split into labelled lanes of compact cards, details as panel or bottom sheet
+    C  Member table  one dense row per member with name and origin columns, details open inline
+  Standalone: open in a browser. The app itself needs Tauri IPC, so the shell is mocked with the App.css tokens.
+  Placement follows #106, labels #103, edges #104, live updates #105. Data is hand-written, not analyzed.
+-->
+<html lang="en" data-theme="dark">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>PROTOTYPE · Rust and Python File view (#107)</title>
+<style>
+:root{color-scheme:dark;--bg:#1f1f1f;--panel:#181818;--border:#2b2b2b;--line:#3c3c3c;--text:#ccc;--strong:#e7e7e7;--muted:#9d9d9d;--accent:#0078d4;--link:#4daafc;
+--entry:#f59e0b;--logic:#58a6ff;--data:#34d399;--contract:#94a3b8;--test:#f472b6;--module:#c8a951;
+--call:#7fb3ff;--instantiate:#34d399;--dispatch:#facc15;--wire:#2dd4bf;--typeRef:#8b94a7;--hover:#2a2d2e;--active:#37373d;--input:#313131;
+font:13px -apple-system,"Segoe UI",system-ui,sans-serif;color:var(--text)}
+:root[data-theme=light]{color-scheme:light;--bg:#fff;--panel:#f8f8f8;--border:#e5e5e5;--line:#cecece;--text:#3b3b3b;--strong:#1f1f1f;--muted:#696969;--accent:#005fb8;--link:#005fb8;
+--entry:#b45309;--logic:#0369a1;--data:#047857;--contract:#475569;--test:#be185d;--module:#8a6406;
+--call:#1d4ed8;--instantiate:#047857;--dispatch:#a16207;--wire:#0f766e;--typeRef:#596579;--hover:#f2f2f2;--active:#e4e6f1;--input:#fff}
+*{box-sizing:border-box}html,body{margin:0;height:100%}body{background:#0b0b0e;display:flex;flex-direction:column;overflow:hidden}
+button{font:inherit;color:inherit;background:none;border:0;cursor:pointer;text-align:left}
+button:focus-visible,input:focus-visible{outline:2px solid var(--link);outline-offset:-1px}
+svg.i{width:14px;height:14px;fill:currentColor;flex:none}
+code,pre,.sig{font-family:Consolas,"SF Mono",monospace;font-size:11.5px}
+
+/* Prototype chrome, deliberately unlike the app */
+.proto{background:#2a1a4a;color:#eee;display:flex;gap:6px;align-items:center;padding:6px 10px;flex-wrap:wrap;font-size:12px}
+.proto b{color:#d6bcff}.proto button{border:1px solid #6b4fa8;border-radius:5px;padding:3px 8px;color:#eee}
+.proto button.on{background:#7c4dff;border-color:#7c4dff}.proto .gap{width:10px}
+.note{background:#1c1233;color:#d9cdf2;padding:5px 12px;font-size:12px;min-height:27px}
+.switch{position:fixed;bottom:34px;left:50%;transform:translateX(-50%);background:#7c4dff;color:#fff;border-radius:99px;display:flex;align-items:center;box-shadow:0 4px 18px #0009;z-index:99;font-weight:600}
+.switch button{padding:8px 14px;font-size:15px}.switch span{min-width:140px;text-align:center}
+
+.app{flex:1;min-height:0;width:100%;margin:0 auto;display:flex;flex-direction:column;background:var(--bg);position:relative;overflow:hidden}
+.app.narrow{width:820px;max-width:100%;border-inline:2px solid #6b4fa8}
+.bench{flex:1;display:flex;min-height:0;position:relative}
+.act{width:44px;background:var(--panel);border-right:1px solid var(--border);padding-top:6px;flex:none}
+.act button{display:grid;place-items:center;width:43px;height:42px;color:var(--muted);border-left:2px solid transparent}.act button.on{color:var(--strong);border-color:var(--accent)}.act svg.i{width:22px;height:22px}
+.side{width:290px;background:var(--panel);border-right:1px solid var(--border);padding:10px;overflow:auto;flex:none}
+.narrow .side{position:absolute;left:44px;top:0;bottom:0;z-index:20;box-shadow:8px 0 24px #0008}
+.side h2,.rail h2{font-size:11px;text-transform:uppercase;font-weight:500;margin:0 0 8px}
+.side input{width:100%;padding:5px 8px;background:var(--input);color:var(--strong);border:1px solid var(--line);border-radius:3px}
+.count{color:var(--muted);font-size:11px;margin:8px 0}
+.main{flex:1;min-width:0;display:flex;flex-direction:column}
+.bar{height:35px;display:flex;align-items:center;gap:8px;padding:0 10px;background:var(--panel);border-bottom:1px solid var(--border);font-size:12px;flex:none}
+.bar button.tb,.det button.tb,.inline button.tb{border:1px solid var(--line);border-radius:4px;padding:3px 8px;background:var(--input)}
+.bar button.on{border-color:var(--link);color:var(--link)}button:disabled{opacity:.4;cursor:default}
+.crumbs{padding:5px 12px;font-size:12px;color:var(--muted);border-bottom:1px solid var(--border);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;flex:none}.crumbs b{color:var(--strong);font-weight:500}
+.body{flex:1;display:flex;min-height:0;position:relative}
+.canvas{flex:1;overflow:auto;position:relative;background:radial-gradient(var(--border) 1px,transparent 1px) 0 0/18px 18px,var(--bg)}
+.sizer{position:relative}
+.stage{position:absolute;left:0;top:0;transform-origin:0 0;display:flex;align-items:center;gap:76px;padding:24px 28px 70px;width:max-content}
+.stage>svg{position:absolute;inset:0;width:100%;height:100%;pointer-events:none;overflow:visible;z-index:2}
+.col{display:flex;flex-direction:column;gap:10px}.colh{font-size:11px;color:var(--muted)}
+.fbox{border:1px dashed var(--line);border-radius:8px;padding:7px;display:flex;flex-direction:column;gap:7px;background:color-mix(in srgb,var(--panel) 60%,transparent)}.fbox>header{font-size:11px;color:var(--muted)}
+.fbox.me{border:1.5px solid var(--accent);padding:10px;gap:10px}
+.comp{background:color-mix(in srgb,var(--strong) 4%,transparent);border-radius:6px;padding:8px;display:flex;flex-direction:column;gap:8px}
+.comp>h3{margin:0;font-size:10px;text-transform:uppercase;letter-spacing:.03em;color:var(--strong)}.comp>h3 span{color:var(--muted);font-weight:400}
+
+/* Labels: owner trims first, name never does */
+.lab{display:flex;min-width:0;color:var(--strong);font-weight:600;white-space:nowrap}
+.lab .o{overflow:hidden;text-overflow:ellipsis;color:var(--muted);font-weight:500;flex:0 1 auto;min-width:0}.lab .n{flex:none}
+.chip{font-size:10px;border:1px solid var(--line);border-radius:3px;padding:0 5px;color:var(--text);white-space:nowrap;line-height:15px;overflow:hidden;text-overflow:ellipsis}
+.chip.trait{border-color:var(--contract);color:var(--contract)}.chip.route{border-color:var(--entry);color:var(--entry)}.chip.ring{border-style:dotted}
+.play{color:var(--entry);display:flex}.play svg.i{width:11px}
+
+.card{--f:var(--logic);position:relative;width:240px;background:var(--panel);border:1px solid var(--line);border-left:3px solid var(--f);border-radius:6px;padding:6px 9px;display:flex;flex-direction:column;gap:2px;font-size:12px}
+.card .b1,.card .b2{display:flex;gap:6px;align-items:center;min-width:0}.card .b1>svg.i{color:var(--f)}
+.b2{font-size:10.5px;color:var(--muted)}.b2 .loc{margin-left:auto;white-space:nowrap}.b3{font-size:10.5px;color:var(--muted);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.card.entry{box-shadow:0 0 0 1px var(--entry)}
+.card:hover,.row:hover{background:var(--hover)}
+.frame{--f:var(--logic);border:1px solid var(--f);border-radius:10px;background:var(--panel);overflow:hidden}
+.fh{width:100%;display:flex;gap:6px;align-items:center;padding:6px 10px;background:color-mix(in srgb,var(--f) 18%,var(--panel));font-size:12px}
+.fh .loc{margin-left:auto;font-size:10.5px;color:var(--muted)}.fh>svg.i{color:var(--f)}
+.strip{display:flex;align-items:center;gap:4px;width:100%;font-size:11px;padding:4px 10px;color:var(--muted);border-top:1px solid var(--border)}.strip:hover{background:var(--hover)}
+.fields{padding:2px 10px 6px 28px;font:11px Consolas,monospace;color:var(--muted)}
+.more{font-size:11px;color:var(--link);padding:5px 10px;width:100%}.more:hover{background:var(--hover)}
+.members{padding:9px;display:grid;gap:9px;grid-template-columns:auto}.members.two{grid-template-columns:auto auto}
+
+/* Selection cues */
+.A .sel{outline:2px solid var(--link);outline-offset:1px;background:color-mix(in srgb,var(--link) 16%,var(--panel))!important}
+.A.has .card:not(.sel):not(.near),.B.has .lane:not(:has(.sel,.near)),.C.has .row.x:not(.sel):not(.near){opacity:.5}
+.B .sel{outline:2px solid var(--link);outline-offset:1px;background:color-mix(in srgb,var(--link) 12%,var(--panel))!important}
+.B .lane:has(.sel){--l:var(--link)}.B .lane:has(.sel)>h4{color:var(--link)}
+.B .peer{outline:1.5px dashed var(--dispatch);outline-offset:1px}
+.C .sel{background:color-mix(in srgb,var(--link) 24%,var(--panel))!important;box-shadow:inset 4px 0 0 var(--link)}
+.C .peer .lab .n{text-decoration:underline dotted var(--dispatch) 2px;text-underline-offset:3px}
+
+/* B */
+.lane{--l:var(--line);border-left:3px solid var(--l);margin:9px;display:flex;flex-direction:column;gap:6px;padding-left:8px}
+.lane>h4{margin:0;font:600 11px Consolas,monospace;color:var(--text)}.lane>h4 em{font-style:normal;color:var(--muted);font-weight:400}
+.lane .g{display:grid;grid-template-columns:auto auto;gap:7px;justify-content:start}
+.B .card{width:178px;padding:5px 8px}.B .comp .g2{display:grid;grid-template-columns:auto auto;gap:8px;justify-content:start}
+.ghost{border:1px dashed var(--line);border-radius:6px;padding:5px 9px;font-size:11px;color:var(--muted);width:178px;opacity:.85}
+
+/* C */
+.C .table{border:1px solid var(--line);border-radius:6px;background:var(--panel);overflow:hidden;width:510px}.C .side-t{width:235px}
+.C .frame{width:510px;border-radius:6px}
+.row{--f:var(--logic);display:grid;grid-template-columns:14px 14px minmax(0,1.15fr) minmax(0,1fr) 40px;gap:7px;align-items:center;width:100%;height:27px;padding:0 9px;font-size:12px;border-top:1px solid var(--border);position:relative}
+.row>svg.i{color:var(--f)}.row .org{font-size:11px;color:var(--muted);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.row .org.t{color:var(--contract)}.row .org.r{color:var(--entry)}
+.row .ln{font-size:10.5px;color:var(--muted);text-align:right}.side-t .row{grid-template-columns:14px minmax(0,1fr) auto}
+.th{display:grid;grid-template-columns:14px 14px minmax(0,1.15fr) minmax(0,1fr) 40px;gap:7px;padding:3px 9px;font-size:10px;color:var(--muted);text-transform:uppercase}
+.inline{border-top:1px solid var(--border);border-left:4px solid var(--link);padding:8px 12px;background:var(--bg);position:relative;z-index:3}
+
+.rail{width:252px;background:var(--panel);border-left:1px solid var(--border);padding:12px 10px;overflow:auto;flex:none}
+.rail h3{font-size:10.5px;text-transform:uppercase;margin:12px 0 5px}
+.rr{--f:var(--contract);display:block;width:100%;border-left:2.5px solid var(--f);padding:4px 8px;margin-bottom:4px;border-radius:2px;min-width:0}.rr:hover{background:var(--hover)}
+.rr .t{display:flex;gap:6px;align-items:center;min-width:0}.rr small{display:block;color:var(--muted);font-size:11px;padding-left:20px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.rr.sel{background:color-mix(in srgb,var(--link) 22%,var(--panel))!important;outline:1.5px solid var(--link)}
+.narrow .rail{position:absolute;right:0;top:0;bottom:0;z-index:12;box-shadow:-8px 0 24px #0008}
+.decl{position:absolute;right:0;top:40%;writing-mode:vertical-rl;background:var(--panel);border:1px solid var(--line);border-right:0;padding:9px 5px;border-radius:5px 0 0 5px;z-index:11;font-size:11px}
+.det{width:330px;background:var(--panel);border-left:1px solid var(--border);padding:12px;overflow:auto;flex:none}
+.narrow .A-d{position:absolute;right:0;top:0;bottom:0;z-index:15;box-shadow:-8px 0 24px #0008}
+.A.narrow .body:has(.det) .rail{right:330px}.narrow .canvas.under{scroll-padding-right:350px}.narrow .sheet .det{position:relative;z-index:14}
+.narrow .body.sheet{flex-direction:column}.narrow .sheet .det{width:auto;height:44%;border-left:0;border-top:2px solid var(--link)}
+.det h2,.inline h2{font-size:11px;margin:13px 0 5px;text-transform:uppercase}.det .hd{display:flex;align-items:flex-start;gap:8px}.det .hd>div{flex:1;min-width:0}
+.dl{font-size:14px;color:var(--strong);font-weight:600;word-break:break-word}.dk{font-size:11px;color:var(--muted)}
+.det pre,.inline pre{background:var(--bg);border:1px solid var(--border);border-radius:4px;padding:7px;overflow:auto;margin:6px 0}
+.kv{font-size:12px;color:var(--muted);margin:3px 0}.kv b{color:var(--text);font-weight:500}.acts{display:flex;gap:6px;margin:8px 0;flex-wrap:wrap}
+.nb{display:flex;gap:7px;align-items:center;width:100%;padding:3px 5px;font-size:12px;min-width:0;border-radius:3px}.nb:hover{background:var(--hover)}.nb small{margin-left:auto;color:var(--muted);white-space:nowrap}.nb.on{background:var(--active)}.ek{font-size:10px;flex:none}
+.res{display:block;width:100%;padding:5px 6px;border-radius:4px;margin-bottom:2px}.res:hover,.res.cur{background:var(--hover)}.res.cur{outline:1px solid var(--accent)}.res.on{background:var(--active)}
+.res .t{display:flex;gap:6px;align-items:center;min-width:0}.res small{display:block;color:var(--muted);font-size:11px;padding-left:20px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.rg{font-size:11px;color:var(--muted);margin:10px 0 3px;display:flex;gap:6px;align-items:center}.rg b{color:var(--strong)}
+.C .res{display:grid;grid-template-columns:14px minmax(0,1fr) minmax(0,1.2fr);gap:6px;align-items:center;font-size:12px}.C .res small{padding:0;grid-column:2/4}.C .res .org{font-size:11px;color:var(--contract);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.status{height:23px;background:var(--panel);border-top:1px solid var(--border);display:flex;gap:16px;align-items:center;padding:0 10px;font-size:11.5px;white-space:nowrap;overflow:hidden;flex:none}.status .id{color:var(--muted);overflow:hidden;text-overflow:ellipsis}
+.tr{display:flex;gap:70px;align-items:center}.step{font-size:10px;color:var(--muted)}
+.zoom{position:absolute;left:10px;bottom:10px;z-index:10;display:flex;background:var(--panel);border:1px solid var(--line);border-radius:4px;font-size:11px}.zoom button{padding:4px 9px}
+</style>
+</head>
+<body>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true"><defs><symbol viewBox="0 0 24 24" id="files"><path d="M7.5 22.5h10.095C17.07 23.4 16.11 24 15 24H7.5c-3.315 0-6-2.685-6-6V6c0-1.11.6-2.07 1.5-2.595V18c0 2.475 2.025 4.5 4.5 4.5ZM21 8.121V18c0 1.654-1.346 3-3 3H7.5c-1.654 0-3-1.346-3-3V3c0-1.655 1.346-3 3-3h5.379c.593 0 1.171.24 1.591.658l5.871 5.871c.425.425.659.99.659 1.592ZM13.5 6.75c0 .414.338.75.75.75h4.94L13.5 1.81v4.94Zm6 11.25V9h-5.25C13.01 9 12 7.99 12 6.75V1.5H7.5C6.672 1.5 6 2.174 6 3v15c0 .826.672 1.5 1.5 1.5H18c.828 0 1.5-.674 1.5-1.5Z"/></symbol><symbol viewBox="0 0 16 16" id="symbol-constant"><path fill-rule="evenodd" clip-rule="evenodd" d="M4.5 2A2.5 2.5 0 0 0 2 4.5v7A2.5 2.5 0 0 0 4.5 14h7a2.5 2.5 0 0 0 2.5-2.5v-7A2.5 2.5 0 0 0 11.5 2h-7ZM3 4.5A1.5 1.5 0 0 1 4.5 3h7A1.5 1.5 0 0 1 13 4.5v7a1.5 1.5 0 0 1-1.5 1.5h-7A1.5 1.5 0 0 1 3 11.5v-7Z"/><path d="M5 6.5a.5.5 0 0 1 .5-.5h5a.5.5 0 0 1 0 1h-5a.5.5 0 0 1-.5-.5ZM10.5 9h-5a.5.5 0 1 0 0 1h5a.5.5 0 0 0 0-1Z"/></symbol><symbol viewBox="0 0 16 16" id="search"><path d="M10.02 10.727a5.5 5.5 0 1 1 .707-.707l3.127 3.126a.5.5 0 0 1-.708.708l-3.127-3.127ZM11 6.5a4.5 4.5 0 1 0-9 0 4.5 4.5 0 0 0 9 0Z"/></symbol><symbol viewBox="0 0 16 16" id="symbol-method"><path d="M4.697 5.04a.5.5 0 0 0-.394.92L7.5 7.33v3.17a.5.5 0 0 0 1 0V7.33l3.197-1.37a.5.5 0 1 0-.394-.92L8 6.456 4.697 5.04Zm4.38-3.661a3 3 0 0 0-2.154 0L1.962 3.287A1.5 1.5 0 0 0 1 4.687v6.626a1.5 1.5 0 0 0 .962 1.4l4.961 1.909a3 3 0 0 0 2.154 0l4.962-1.909a1.5 1.5 0 0 0 .961-1.4V4.687a1.5 1.5 0 0 0-.961-1.4L9.077 1.379Zm-1.795.933a2 2 0 0 1 1.436 0L13.68 4.22a.5.5 0 0 1 .32.467v6.626a.5.5 0 0 1-.32.467l-4.962 1.908a2 2 0 0 1-1.436 0L2.321 11.78A.5.5 0 0 1 2 11.313V4.687a.5.5 0 0 1 .32-.467l4.962-1.908Z"/></symbol><symbol viewBox="0 0 16 16" id="symbol-class"><path d="M13.207 10.5a1 1 0 0 0-1.414 0l-.5.5H9V7h1.363a.987.987 0 0 0 .137 1.207l.793.793a1 1 0 0 0 1.414 0L14 7.707a1 1 0 0 0 0-1.414l-.793-.793a1 1 0 0 0-1.414 0l-.5.5H6.707l.793-.793a1 1 0 0 0 0-1.414L6.207 2.5a1 1 0 0 0-1.414 0L1.5 5.793a1 1 0 0 0 0 1.414L2.793 8.5a1 1 0 0 0 1.414 0l1.5-1.5H8v4.5a.5.5 0 0 0 .5.5h1.863a.987.987 0 0 0 .137 1.207l.793.793a1 1 0 0 0 1.414 0L14 12.707a1 1 0 0 0 0-1.414l-.793-.793ZM3.5 7.793 2.207 6.5 5.5 3.207 6.793 4.5 3.5 7.793ZM13.293 7 12 8.293l-.793-.793L12.5 6.207l.793.793ZM12 13.293l-.793-.793 1.293-1.293.793.793L12 13.293Z"/></symbol><symbol viewBox="0 0 16 16" id="symbol-structure"><path fill-rule="evenodd" clip-rule="evenodd" d="M1 3a1 1 0 0 1 1-1h12a1 1 0 0 1 1 1v3a1 1 0 0 1-1 1H2a1 1 0 0 1-1-1V3Zm1 0h12v3H2V3ZM2 9a1 1 0 0 0-1 1v3a1 1 0 0 0 1 1h3a1 1 0 0 0 1-1v-3a1 1 0 0 0-1-1H2Zm3 1H2v3h3v-3ZM11 9a1 1 0 0 0-1 1v3a1 1 0 0 0 1 1h3a1 1 0 0 0 1-1v-3a1 1 0 0 0-1-1h-3Zm3 1h-3v3h3v-3Z"/></symbol><symbol viewBox="0 0 16 16" id="symbol-interface"><path d="M11.5 4.5c-1.758 0-3.204 1.308-3.449 3H4.929C4.705 6.64 3.929 6 3 6c-1.103 0-2 .897-2 2s.897 2 2 2c.929 0 1.705-.64 1.929-1.5h3.122c.245 1.692 1.691 3 3.449 3 1.93 0 3.5-1.57 3.5-3.5s-1.57-3.5-3.5-3.5ZM3 9a1.001 1.001 0 0 1 0-2 1.001 1.001 0 0 1 0 2Zm8.5 1.5A2.503 2.503 0 0 1 9 8c0-1.378 1.121-2.5 2.5-2.5S14 6.622 14 8s-1.121 2.5-2.5 2.5Z"/></symbol><symbol viewBox="0 0 16 16" id="symbol-enum"><path d="M15 3.5v4c0 .4-.15.78-.44 1.06-.28.28-.66.44-1.06.44H11v-.5c0-.17-.02-.34-.05-.5h2.55c.13 0 .26-.05.35-.15.1-.09.15-.22.15-.35v-4a.47.47 0 0 0-.15-.35.47.47 0 0 0-.35-.15h-6a.47.47 0 0 0-.35.15.47.47 0 0 0-.15.35V6H6V3.5A1.499 1.499 0 0 1 7.5 2h6A1.499 1.499 0 0 1 15 3.5ZM12.5 5a.5.5 0 0 0 0-1h-4a.5.5 0 0 0 0 1h4Zm.5 1.5c0-.28-.22-.5-.5-.5h-4c.82 0 1.54.39 2 1h2c.28 0 .5-.22.5-.5ZM7.5 9h-4a.5.5 0 0 0 0 1h4a.5.5 0 0 0 0-1Zm0 2h-4a.5.5 0 0 0 0 1h4a.5.5 0 0 0 0-1ZM10 8.5v4c0 .827-.673 1.5-1.5 1.5h-6c-.827 0-1.5-.673-1.5-1.5v-4C1 7.673 1.673 7 2.5 7h6c.827 0 1.5.673 1.5 1.5Zm-1 0c0-.275-.225-.5-.5-.5h-6c-.275 0-.5.225-.5.5v4c0 .275.225.5.5.5h6c.275 0 .5-.225.5-.5v-4Z"/></symbol><symbol viewBox="0 0 16 16" id="symbol-property"><path d="M7 5a4 4 0 0 1 5.445-3.73.5.5 0 0 1 .173.819L10.708 4 12 5.293l1.911-1.91a.5.5 0 0 1 .82.172 4 4 0 0 1-4.829 5.292L4.896 13.92a1.986 1.986 0 0 1-2.843-2.774l5.051-5.234A4.01 4.01 0 0 1 7 5Zm4-3a3 3 0 0 0-2.862 3.903.5.5 0 0 1-.117.498L2.773 11.84a.986.986 0 0 0 1.411 1.377l5.224-5.293a.5.5 0 0 1 .533-.116 3 3 0 0 0 4.046-3.088l-1.633 1.634a.5.5 0 0 1-.707 0l-2-2a.5.5 0 0 1 0-.707l1.633-1.634A3.042 3.042 0 0 0 11 2Z"/></symbol><symbol viewBox="0 0 16 16" id="globe"><path d="M8 1C4.141 1 1 4.141 1 8s3.141 7 7 7 7-3.141 7-7-3.141-7-7-7Zm0 13c-.578 0-1.314-1.094-1.712-3h3.425c-.398 1.906-1.134 3-1.712 3H8Zm-1.879-4A15.957 15.957 0 0 1 6 8c0-.723.044-1.392.121-2h3.757c.077.608.121 1.277.121 2 0 .723-.044 1.392-.121 2H6.121ZM2 8c0-.701.121-1.374.343-2h2.778a16.623 16.623 0 0 0 0 4H2.343A5.972 5.972 0 0 1 2 8Zm6-6c.578 0 1.314 1.094 1.712 3H6.287C6.685 3.094 7.422 2 8 2Zm2.879 4h2.778c.222.626.343 1.299.343 2 0 .701-.121 1.374-.343 2h-2.778a16.623 16.623 0 0 0 0-4Zm2.316-1h-2.473c-.206-1.062-.523-2.02-.947-2.732A6.026 6.026 0 0 1 13.195 5ZM6.226 2.268c-.424.712-.742 1.67-.947 2.732H2.806a6.029 6.029 0 0 1 3.42-2.732ZM2.805 11h2.473c.206 1.062.523 2.02.947 2.732A6.026 6.026 0 0 1 2.805 11Zm6.969 2.732c.424-.712.742-1.67.947-2.732h2.473a6.029 6.029 0 0 1-3.42 2.732Z"/></symbol><symbol viewBox="0 0 16 16" id="database"><path d="M8 1C5.149 1 3 2.075 3 3.5v9C3 13.925 5.149 15 8 15s5-1.075 5-2.5v-9C13 2.075 10.851 1 8 1Zm0 1c2.441 0 4 .888 4 1.5S10.441 5 8 5s-4-.888-4-1.5S5.558 2 8 2Zm0 12c-2.442 0-4-.889-4-1.5V5.021A7.41 7.41 0 0 0 8 6a7.41 7.41 0 0 0 4-.979V12.5c0 .611-1.559 1.5-4 1.5Z"/></symbol><symbol viewBox="0 0 16 16" id="play"><path d="M4.745 3.064A.5.5 0 0 0 4 3.5v9a.5.5 0 0 0 .745.436l8-4.5a.5.5 0 0 0 0-.872l-8-4.5ZM3 3.5a1.5 1.5 0 0 1 2.235-1.307l8 4.5a1.5 1.5 0 0 1 0 2.615l-8 4.5A1.5 1.5 0 0 1 3 12.5v-9Z"/></symbol><symbol viewBox="0 0 16 16" id="chevron-right"><path d="M6.146 3.146a.5.5 0 0 0 0 .707l4.146 4.146-4.146 4.146a.5.5 0 0 0 .707.707l4.5-4.5a.5.5 0 0 0 0-.707l-4.5-4.5a.5.5 0 0 0-.707 0Z"/></symbol><symbol viewBox="0 0 16 16" id="chevron-down"><path d="m3.146 5.854 4.5 4.5a.5.5 0 0 0 .707 0l4.5-4.5a.5.5 0 0 0-.707-.707L8 9.293 3.854 5.147a.5.5 0 0 0-.708.707Z"/></symbol><symbol viewBox="0 0 16 16" id="close"><path d="m8.707 8 3.646-3.646a.5.5 0 0 0-.707-.707L8 7.293 4.354 3.647a.5.5 0 0 0-.707.707L7.293 8l-3.646 3.646a.5.5 0 0 0 .708.707l3.646-3.646 3.646 3.646a.498.498 0 0 0 .708 0 .5.5 0 0 0 0-.707L8.709 8h-.002Z"/></symbol><symbol viewBox="0 0 16 16" id="arrow-left"><path d="M13.5 8H3.707l4.146-4.146a.5.5 0 0 0-.707-.707l-5 5a.5.5 0 0 0 0 .707l5 5a.498.498 0 0 0 .708 0 .5.5 0 0 0 0-.707L3.708 9.001h9.793a.5.5 0 0 0 0-1H13.5Z"/></symbol><symbol viewBox="0 0 16 16" id="beaker"><path d="M12 .999a.5.5 0 0 1 0 1h-.996v4.684c0 .58.144 1.15.419 1.66l2.396 4.446a1.5 1.5 0 0 1-1.32 2.212H3.501a1.5 1.5 0 0 1-1.32-2.212l2.394-4.444a3.5 3.5 0 0 0 .419-1.66V1.999H4a.5.5 0 0 1 0-1h8Zm-6.006 1v4.687c0 .745-.185 1.478-.538 2.134l-.635 1.179h6.359l-.637-1.182a4.504 4.504 0 0 1-.538-2.135V1.999H5.994Zm5.724 9H4.282l-1.22 2.264a.5.5 0 0 0 .44.737h8.997a.5.5 0 0 0 .44-.737l-1.221-2.264Z"/></symbol></defs></svg>
+<div class="proto" id="proto"></div><div class="note" id="note"></div>
+<div class="app" id="app"></div>
+<div class="switch"><button id="prev" aria-label="Previous variant">←</button><span id="vn"></span><button id="next" aria-label="Next variant">→</button></div>
+<script>
+/* ---------- data ---------- */
+const S = (id, o) => ({ id, ...o });
+const RUST = {
+  name: "Rust", file: "src/report.rs", server: "rust-analyzer", q: "fmt",
+  syms: [
+    S("Report", { n: "Report", kind: "struct", frame: 1, comp: "entry", line: 12, sig: "pub struct Report { … }", fields: ["title: String", "rows: Vec<Row>"], src: "pub struct Report {\n    title: String,\n    rows: Vec<Row>,\n}" }),
+    S("Report.new", { own: "Report", n: "new", kind: "method", impl: "impl Report", line: 20, sig: "(title: &str) -> Self", src: "pub fn new(title: &str) -> Self {\n    Self { title: title.into(), rows: vec![] }\n}" }),
+    S("Report.fmt", { own: "Report", n: "fmt", kind: "method", impl: "impl Report", line: 26, sig: "(&self, width: usize) -> String", src: "pub fn fmt(&self, width: usize) -> String {\n    pad(&self.title, width)\n}" }),
+    S("Report.render", { own: "Report", n: "render", kind: "method", impl: "impl Report", line: 31, sig: "(&self) -> String", src: "pub fn render(&self) -> String {\n    self.fmt(MAX_WIDTH)\n}" }),
+    ...["with_title", "with_width", "with_theme", "with_footer", "with_locale", "columns", "is_empty", "len", "clear"].map((n, i) =>
+      S("Report." + n, { own: "Report", n, kind: "method", impl: "impl Report", line: 36 + i * 4, sig: n.startsWith("with") ? "(mut self, …) -> Self" : "(&self)" })),
+    S("Report.Display.fmt", { own: "Report", n: "fmt", trait: "Display", kind: "method", impl: "impl Display for Report", line: 78, sig: "(&self, f: &mut Formatter) -> Result", src: "fn fmt(&self, f: &mut Formatter<'_>) -> fmt::Result {\n    f.write_str(&Report::fmt(self, 80))\n}" }),
+    S("Report.Debug.fmt", { own: "Report", n: "fmt", trait: "Debug", kind: "method", impl: "impl Debug for Report", line: 84, sig: "(&self, f: &mut Formatter) -> Result", src: "fn fmt(&self, f: &mut Formatter<'_>) -> fmt::Result {\n    f.debug_struct(\"Report\").finish()\n}" }),
+    S("Report.FromRow.from", { own: "Report", n: "from", trait: "From<Row>", kind: "method", impl: "impl From<Row> for Report", line: 90, sig: "(row: Row) -> Self" }),
+    S("Report.FromCsv.from", { own: "Report", n: "from", trait: "From<Csv>", kind: "method", impl: "impl From<Csv> for Report", line: 96, sig: "(csv: Csv) -> Self" }),
+    S("print_report", { n: "print_report", kind: "function", comp: "entry", line: 104, sig: "(report: &Report)", src: "pub fn print_report(report: &Report) {\n    let term = terminal();\n    term.measure();\n    println!(\"{}\", report.render());\n}" }),
+    S("pad", { n: "pad", kind: "function", comp: "internal", line: 114, sig: "(text: &str, width: usize) -> String", src: "fn pad(text: &str, width: usize) -> String {\n    format!(\"{text:width$}\")\n}" }),
+    S("Measure", { n: "Measure", kind: "trait", frame: 1, rail: 1, comp: "types", line: 5, sig: "pub trait Measure", src: "pub trait Measure {\n    fn measure(&self) -> usize { 0 }\n}" }),
+    S("Measure.measure", { own: "Measure", n: "measure", kind: "method", impl: "trait Measure", line: 6, sig: "(&self) -> usize", src: "fn measure(&self) -> usize { 0 }" }),
+    S("Align", { n: "Align", kind: "enum", rail: 1, comp: "types", line: 9, sig: "3 variants" }),
+    S("MAX_WIDTH", { n: "MAX_WIDTH", kind: "value", rail: 1, comp: "config", line: 3, sig: ": usize = 120" }),
+    S("main", { n: "main", kind: "function", file: "src/main.rs", line: 8, entry: 1, sig: "()" }),
+    S("write_html", { n: "write_html", kind: "function", file: "src/export.rs", line: 14, sig: "(report: &Report) -> String" }),
+    S("log_line", { n: "log_line", kind: "function", file: "src/log.rs", line: 22, sig: "(report: &Report, f: &mut Formatter)" }),
+  ],
+  tests: 4,
+  edges: [
+    ["main", "Report.new", "call"], ["main", "print_report", "call"], ["write_html", "Report.fmt", "call"], ["log_line", "Report.Display.fmt", "call"],
+    ["Report.new", "Report", "instantiate"], ["Report.render", "Report.fmt", "call"], ["Report.Display.fmt", "Report.fmt", "call"], ["Report.fmt", "pad", "call"],
+    ["print_report", "Report.render", "call"], ["print_report", "Measure.measure", "call", "guess"], ["print_report", "Report", "typeRef"], ["write_html", "Report", "typeRef"],
+  ],
+  update(d) { d.edges = d.edges.filter((e) => e[3] !== "guess"); return "rust-analyzer: term.measure() is a library method. Guess removed, Measure is back in the rail."; },
+  pair: ["Report.Display.fmt", "Report.fmt"], upd: "Measure", hidden: "Report.Debug.fmt", hiddenNote: "It sat behind “Show 12 more”. The frame unfolds, nothing else changes.",
+};
+const PY = {
+  name: "Python", file: "app/api/users.py", server: "Pyright", q: "create",
+  syms: [
+    S("router", { n: "router", kind: "value", comp: "entry", line: 9, sig: '= APIRouter(prefix="/users")', src: 'router = APIRouter(prefix="/users")' }),
+    S("create", { n: "create", kind: "function", arch: "route", entry: 1, comp: "entry", routes: ["POST /users", "PUT /users"], line: 58, async: 1, sig: "(payload: UserIn, service=Depends(get_service))", src: '@router.post("")\n@router.put("")\nasync def create(\n    payload: UserIn,\n    service: UserService = Depends(get_service),\n):\n    return await service.create(payload)' }),
+    S("get_service", { n: "get_service", kind: "function", comp: "entry", line: 52, sig: "() -> UserService", src: "def get_service() -> UserService:\n    return UserService.from_env()" }),
+    S("UserService", { n: "UserService", kind: "class", frame: 1, comp: "entry", line: 18, sig: "class UserService", fields: ["db: Database"], src: "class UserService:\n    db: Database" }),
+    S("UserService.__init__", { own: "UserService", n: "__init__", kind: "method", impl: "Instance methods", line: 21, sig: "(self, db: Database)", src: "def __init__(self, db: Database):\n    self.db = db" }),
+    S("UserService.from_env", { own: "UserService", n: "from_env", kind: "method", tag: "classmethod", impl: "Class & static methods", line: 25, sig: "(cls) -> UserService", src: "@classmethod\ndef from_env(cls) -> UserService:\n    return cls(Database())" }),
+    S("UserService.create", { own: "UserService", n: "create", kind: "method", async: 1, impl: "Instance methods", line: 30, sig: "(self, payload: UserIn) -> User", src: "async def create(self, payload: UserIn) -> User:\n    return await self.db.insert(_normalize(payload))" }),
+    S("UserService.email", { own: "UserService", n: "email", kind: "property", tag: "get · set", impl: "Properties", line: 35, sig: "str", src: "@property\ndef email(self) -> str: …\n\n@email.setter\ndef email(self, value: str) -> None: …" }),
+    S("UserService.email.get", { own: "UserService", within: "UserService.email", n: "email (get)", kind: "method", impl: "Properties", line: 35, sig: "(self) -> str", src: "@property\ndef email(self) -> str:\n    return self._email" }),
+    S("UserService.email.set", { own: "UserService", within: "UserService.email", n: "email (set)", kind: "method", impl: "Properties", line: 39, sig: "(self, value: str) -> None", src: "@email.setter\ndef email(self, value: str) -> None:\n    self._email = value" }),
+    S("UserService.find", { own: "UserService", n: "find", kind: "method", async: 1, impl: "Instance methods", line: 44, sig: "(self, user_id: int) -> User | None" }),
+    S("_audit", { n: "_audit", kind: "function", comp: "entry", arch: "route", entry: 1, guess: 1, routes: ["POST audit"], line: 68, sig: "(event)", src: '@bus.post("audit")\ndef _audit(event):\n    _normalize(event)' }),
+    S("_normalize", { n: "_normalize", kind: "function", comp: "internal", line: 74, sig: "(payload)", src: "def _normalize(payload):\n    return payload" }),
+    S("UserIn", { n: "UserIn", kind: "class", arch: "schema", rail: 1, comp: "config", line: 13, sig: "BaseModel · 2 fields", src: "class UserIn(BaseModel):\n    name: str\n    email: str" }),
+    S("MAX_PAGE", { n: "MAX_PAGE", kind: "value", rail: 1, comp: "config", line: 11, sig: "= 50" }),
+    S("bus", { n: "bus", kind: "value", file: "app/events.py", line: 4, sig: "= EventBus()" }),
+    S("app", { n: "app", kind: "value", file: "app/main.py", line: 6, sig: "= FastAPI()" }),
+    S("import_users", { n: "import_users", kind: "function", file: "app/jobs/sync.py", line: 12, async: 1, sig: "(service: UserService)" }),
+    S("Database.insert", { own: "Database", n: "insert", kind: "method", file: "app/db.py", line: 31, async: 1, sig: "(self, row)" }),
+    S("Database.__init__", { own: "Database", n: "__init__", kind: "method", file: "app/db.py", line: 9, sig: "(self)" }),
+  ],
+  edges: [
+    ["app", "router", "wire"], ["router", "create", "wire"], ["create", "get_service", "wire"], ["create", "UserService.create", "call"], ["get_service", "UserService.from_env", "call"],
+    ["UserService.from_env", "Database.__init__", "instantiate"], ["UserService.from_env", "UserService.__init__", "instantiate"], ["import_users", "UserService.create", "call"],
+    ["UserService.create", "_normalize", "call"], ["UserService.create", "Database.insert", "call"], ["bus", "_audit", "wire", "guess"], ["_audit", "_normalize", "call"],
+    ["create", "UserIn", "typeRef"], ["UserService.create", "UserIn", "typeRef"],
+  ],
+  update(d) { d.edges = d.edges.filter((e) => e[3] !== "guess"); Object.assign(d.by._audit, { comp: "internal", arch: 0, entry: 0, guess: 0, routes: null, moved: "Entry & Public API" }); return "Pyright: bus is an EventBus, not a router. _audit moved to Internal, same ID."; },
+  pair: ["create", "UserService.create"], upd: "_audit", hidden: "UserService.email.set", hiddenNote: "A property is one card. The card is highlighted and the setter’s details open.",
+};
+
+/* ---------- state ---------- */
+const NAMES = { A: "Chip cards", B: "Impl lanes", C: "Member table" };
+const COMPS = { entry: "Entry & Public API", internal: "Internal", types: "Types & Contracts", config: "Schemas, Contexts & Config" };
+const url = new URLSearchParams(location.search);
+let st, data;
+const base = { variant: NAMES[url.get("variant")] ? url.get("variant") : "A", lang: url.get("lang") === "python" ? "python" : "rust", narrow: url.has("narrow") };
+function reset() {
+  const src = base.lang === "rust" ? RUST : PY;
+  data = { ...src, syms: src.syms.map((s) => ({ ...s })), edges: src.edges.map((e) => [...e]) };
+  data.by = Object.fromEntries(data.syms.map((s) => [s.id, s]));
+  for (const s of data.syms) s.file ??= data.file;
+  st = { sel: null, det: false, q: "", cur: 0, side: !base.narrow, rail: !base.narrow, types: false, open: {}, fields: {}, tests: false, trace: null, hist: [], updated: false, msg: "", step: 0, zoom: 0 };
+}
+const $ = (q, r = document) => r.querySelector(q);
+const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]);
+const ic = (n) => `<svg class="i" viewBox="0 0 16 16"><use href="#${n}"/></svg>`;
+const KIND = { method: "symbol-method", function: "symbol-method", class: "symbol-class", struct: "symbol-structure", trait: "symbol-interface", enum: "symbol-enum", value: "symbol-constant", property: "symbol-property" };
+const glyph = (s) => ic(s.arch === "route" ? "globe" : s.arch === "schema" ? "database" : KIND[s.kind]);
+const fam = (s) => `--f:var(--${s.arch === "route" ? "entry" : s.arch === "schema" ? "data" : ["trait", "enum", "struct"].includes(s.kind) && s.rail ? "contract" : s.kind === "value" ? "module" : "logic"})`;
+const sep = () => (data.name === "Rust" ? "::" : ".");
+const owner = (s) => (!s.own ? "" : s.trait ? `<${s.own} as ${s.trait}>::` : s.own + sep());
+const qual = (s) => owner(s) + s.n;
+const lab = (s, short) => `<span class="lab">${short || !s.own ? "" : `<span class="o">${esc(owner(s))}</span>`}<span class="n">${esc(s.n)}</span></span>`;
+const short = (f) => f.split("/").pop();
+const here = (s) => s.file === data.file;
+const anchor = (id) => data.by[id]?.within || id;
+const drawn = () => data.edges.filter((e) => st.types || e[2] !== "typeRef");
+const touched = () => new Set(drawn().flatMap((e) => [e[0], e[1]]));
+const members = (id) => data.syms.filter((s) => s.own === id && here(s) && !s.within);
+const inRail = (s, t) => s.rail && !t.has(s.id) && !members(s.id).some((m) => t.has(m.id));
+const peers = () => { const s = data.by[anchor(st.sel)]; return s ? data.syms.filter((x) => x.n === s.n && !x.within && here(x)) : []; };
+const kindOf = (s) => (s.arch || s.kind);
+const routeText = (s) => s.routes ? s.routes[0] + (s.routes.length > 1 ? ` +${s.routes.length - 1}` : "") : "";
+
+/* ---------- search ---------- */
+function results() {
+  const norm = (x) => x.toLowerCase().replace(/::|\s›\s/g, ".");
+  const q = norm(st.q.trim()); if (!q) return [];
+  return data.syms.map((s) => {
+    const names = [norm(s.n), norm(qual(s))];
+    if (s.within) names[0] = norm(s.n.split(" ")[0]);
+    let r = names.includes(q) ? 0 : s.trait && [norm(s.own + "." + s.n), norm(s.trait + "." + s.n)].includes(q) ? 1 : (s.routes || []).some((x) => x.toLowerCase().includes(q)) ? 2 : names[0].startsWith(q) ? 3 : names.some((n) => n.includes(q)) ? 4 : 9;
+    return { s, r, why: r === 2 ? "matches " + s.routes.join(", ") : r === 1 ? `matches ${st.q}` : "" };
+  }).filter((x) => x.r < 9).sort((a, b) => a.r - b.r || a.s.file.localeCompare(b.s.file) || a.s.line - b.s.line);
+}
+const resBtn = (x, i, inner) => `<button class="res ${i === st.cur ? "cur" : ""} ${x.s.id === st.sel ? "on" : ""}" data-sel="${x.s.id}" title="${esc(qual(x.s))}">${inner}</button>`;
+function searchHtml() {
+  let rs = results(), out = "";
+  if (base.variant === "B") { // grouped under the owner, groups in order of their best hit
+    const g = new Map(); rs.forEach((x) => { const k = x.s.own || "\0" + x.s.file; g.has(k) || g.set(k, []); g.get(k).push(x); });
+    rs = [...g.values()].flat(); let last;
+    rs.forEach((x, i) => { const k = x.s.own || "\0" + x.s.file; if (k !== last) out += `<div class="rg">${x.s.own ? `<b>${esc(x.s.own)}</b>` : "Not in a type"} <span>${short(x.s.file)}</span></div>`; last = k;
+      out += resBtn(x, i, `<span class="t">${glyph(x.s)}${lab(x.s, true)}<span class="chip ${x.s.trait ? "trait" : x.s.routes ? "route" : ""}">${esc(x.s.routes ? routeText(x.s) : x.s.own ? x.s.impl : x.s.kind)}</span></span><small>:${x.s.line} ${esc(x.s.sig)}</small>`); });
+  } else rs.forEach((x, i) => {
+    out += base.variant === "A" ? resBtn(x, i, `<span class="t">${glyph(x.s)}${lab(x.s)}${x.s.routes ? `<span class="chip route">${routeText(x.s)}</span>` : ""}</span><small>${kindOf(x.s)} · ${short(x.s.file)}:${x.s.line}${x.why ? " · " + esc(x.why) : ""}</small>`)
+      : resBtn(x, i, `${glyph(x.s)}${lab(x.s, true)}<span class="org">${esc(origin(x.s))}</span><small>${short(x.s.file)}:${x.s.line} ${esc(x.s.sig)}</small>`);
+  });
+  st.order = rs.map((x) => x.s.id);
+  return `<h2>Search</h2><input id="q" aria-label="Search symbols" placeholder="Search symbols" value="${esc(st.q)}">${st.q ? `<div class="count">${rs.length} result${rs.length === 1 ? "" : "s"}</div>` : `<div class="count">Try ${data.name === "Rust" ? "fmt, Report::fmt, from" : "create, email, /users"}</div>`}${out}`;
+}
+function origin(s) { return s.routes ? routeText(s) : s.trait ? `${s.trait} for ${s.own}` : s.own ? (s.tag ? `${s.own} · ${s.tag}` : data.name === "Rust" && data.by[s.own]?.kind !== "trait" ? `${s.own} (own method)` : s.own) : !here(s) ? short(s.file) : s.kind === "function" ? "function" : s.kind; }
+
+/* ---------- cards ---------- */
+const cls = (s) => { const n = near(); return [anchor(st.sel) === s.id && "sel", n.has(s.id) && "near", !st.trace && st.sel && anchor(st.sel) !== s.id && peers().length > 1 && peers().includes(s) && "peer"].filter(Boolean).join(" "); };
+const near = () => { const a = anchor(st.sel); return new Set(drawn().filter((e) => e[0] === a || e[1] === a).flatMap((e) => [e[0], e[1]])); };
+const peerTag = (s) => { const p = peers(); return st.sel && !st.trace && base.variant === "B" && p.length > 1 && p.includes(s) ? `<span class="chip" style="margin-left:auto;border-color:var(--dispatch);color:var(--dispatch)">${p.indexOf(s) + 1} of ${p.length}</span>` : ""; };
+function card(s, inFrame, step) {
+  const b = base.variant === "B", chip = inFrame && s.trait && !b ? `<span class="chip trait">${esc(s.trait)}</span>` : s.tag && !b ? `<span class="chip">${s.tag}</span>` : "";
+  return `<button class="card ${s.entry ? "entry" : ""} ${cls(s)}" style="${fam(s)}" data-node="${s.id}" data-sel="${s.id}" title="${esc(qual(s))}\n${kindOf(s)} · ${s.file}:${s.line}" aria-label="${esc(qual(s))}">
+    <span class="b1">${step ? `<span class="step">${step}</span>` : ""}${s.entry ? `<span class="play">${ic("play")}</span>` : ""}${glyph(s)}${lab(s, inFrame)}${chip}${b ? peerTag(s) : s.async ? '<span class="chip">async</span>' : ""}</span>
+    ${b && !s.routes ? "" : `<span class="b2">${b ? "" : `<span>${kindOf(s)}</span>`}${s.routes ? `<span class="chip route ${s.guess ? "ring" : ""}">${routeText(s)}${s.guess ? " ?" : ""}</span>` : ""}<span class="loc">:${s.line}</span></span>`}
+    <span class="b3 sig">${esc(s.sig)}</span></button>`;
+}
+function row(s, side) {
+  const o = origin(s);
+  const main = side ? `${glyph(s)}${lab(s)}<span class="ln">:${s.line}</span>` : `<span class="play">${s.entry ? ic("play") : ""}</span>${glyph(s)}${lab(s, true)}<span class="org ${s.trait ? "t" : s.routes ? "r" : ""}">${esc(s.trait ? s.trait : s.own ? s.tag || "—" : o)}${s.guess ? " ?" : ""}</span><span class="ln">:${s.line}</span>`;
+  return `<button class="row x ${cls(s)}" style="${fam(s)}" data-node="${s.id}" data-sel="${s.id}" title="${esc(qual(s))}\n${s.file}:${s.line}" aria-label="${esc(qual(s))}">${main}</button>${st.det && anchor(st.sel) === s.id && !st.trace ? `<div class="inline" ${side ? 'style="width:330px"' : ""}>${details(true)}</div>` : ""}`;
+}
+function frame(s, t) {
+  let ms = members(s.id); const v = base.variant, idle = ms.filter((m) => !t.has(m.id)); let more = "";
+  if (idle.length > 8 && !st.open[s.id]) { ms = ms.filter((m) => t.has(m.id)); more = `<button class="more" data-open="${s.id}">Show ${idle.length} more</button>`; }
+  else if (idle.length > 8) more = `<button class="more" data-open="${s.id}">Show fewer</button>`;
+  const f = s.fields ? `<button class="strip" data-fields="${s.id}">${ic(st.fields[s.id] ? "chevron-down" : "chevron-right")}${s.fields.length} field${s.fields.length > 1 ? "s" : ""}</button>${st.fields[s.id] ? `<div class="fields">${s.fields.map(esc).join("<br>")}</div>` : ""}` : "";
+  let inner;
+  if (v === "A") inner = `<div class="members ${ms.length > 8 ? "two" : ""}">${ms.map((m) => card(m, true)).join("")}</div>`;
+  else if (v === "B") {
+    const g = new Map(); ms.forEach((m) => { g.has(m.impl) || g.set(m.impl, []); g.get(m.impl).push(m); });
+    inner = [...g].map(([k, a]) => `<div class="lane"><h4>${esc(k)}${a[0].trait ? "" : data.name === "Rust" && k.startsWith("impl") ? " <em>own methods</em>" : ""}</h4><div class="g">${a.map((m) => card(m, true)).join("")}</div></div>`).join("");
+  } else inner = `<div class="th"><span></span><span></span><span>Name</span><span>${data.name === "Rust" ? "From trait" : "Binding"}</span><span>Line</span></div>` + ms.map((m) => row(m)).join("");
+  return `<div class="frame" style="${fam(s)}"><button class="fh ${cls(s)}" data-node="${s.id}" data-sel="${s.id}" title="${esc(s.sig)}">${glyph(s)}${lab(s)}<span class="b2">${s.kind}</span><span class="loc">:${s.line}</span></button>${v === "C" && st.det && st.sel === s.id ? `<div class="inline">${details(true)}</div>` : ""}${f}${inner}${more}</div>`;
+}
+function group(list, t) {
+  const v = base.variant, fr = list.filter((s) => s.frame), leaf = list.filter((s) => !s.frame).sort((a, b) => a.line - b.line);
+  const ghosts = v === "B" && st.updated ? data.syms.filter((s) => s.moved && list.compId === "entry") : [];
+  let l = v === "C" ? (leaf.length ? `<div class="table">${leaf.map((s) => row(s)).join("")}</div>` : "") : v === "B" ? (leaf.length || ghosts.length ? `<div class="g2">${leaf.map((s) => card(s)).join("")}${ghosts.map((s) => `<button class="ghost" data-sel="${s.id}">${esc(s.n)} moved to Internal ↓</button>`).join("")}</div>` : "") : leaf.map((s) => card(s)).join("");
+  return l + fr.map((s) => frame(s, t)).join("");
+}
+
+/* ---------- details ---------- */
+function details(inline) {
+  const s = data.by[st.sel]; if (!s) return ""; const v = base.variant, a = anchor(s.id);
+  const list = (dir) => data.edges.filter((e) => e[dir ? 0 : 1] === a && e[2] !== "typeRef").map((e) => { const o = data.by[e[dir ? 1 : 0]]; return `<button class="nb" data-sel="${o.id}"><span class="ek" style="color:var(--${e[2]})">${e[2]}${e[3] ? " ?" : ""}</span>${lab(o)}<small>${here(o) ? "" : short(o.file)}:${o.line}</small></button>`; });
+  const inc = list(0), out = list(1), p = peers(), canTrace = out.length > 0;
+  const same = p.length > 1 ? (v === "A" ? "" : `<h2>Also named ${esc(data.by[a].n)}</h2>${p.map((x) => `<button class="nb ${x.id === a ? "on" : ""}" data-sel="${x.id}">${glyph(x)}${lab(x)}<small>${x.id === a ? "this one" : ":" + x.line}</small></button>`).join("")}`) : "";
+  const acts = `<div class="acts"><button class="tb" data-trace="${a}" ${canTrace ? "" : 'disabled title="Nothing to trace: it calls no project code"'}>Trace from here</button><button class="tb" disabled>Open in VS Code</button></div>`;
+  const from = s.impl && data.name === "Rust" ? `<div class="kv">Defined in <b><code>${esc(s.impl)}</code></b></div>` : s.own ? `<div class="kv">Member of <b>${esc(s.own)}</b>${s.tag ? ` · ${s.tag}` : ""}</div>` : "";
+  const rts = s.routes ? `<div class="kv">Routes <b>${s.routes.join(", ")}</b>${s.guess ? " · guessed" : ""}</div>` : "";
+  const src = `<pre>${esc(s.src || s.n + s.sig)}</pre>`;
+  if (inline) return `<div style="display:flex;gap:8px"><b class="dl" style="flex:1;font-size:12.5px">${esc(qual(s))}</b><button data-close aria-label="Close details">${ic("close")}</button></div>${from}${rts}${src}${acts}<h2 class="dk" style="margin:4px 0">Called by ${inc.length} · Calls ${out.length}</h2>${inc.concat(out).join("") || '<div class="kv">No callers found</div>'}${same}`;
+  return `<div class="hd"><div><div class="dk">${kindOf(s)}</div><div class="dl">${esc(qual(s))}</div></div><button data-close aria-label="Close details">${ic("close")}</button></div>${from}${rts}<div class="kv">${s.file}:${s.line}</div>${acts}${v === "B" ? same : ""}<h2>Source</h2>${src}<h2>Called by ${inc.length}</h2>${inc.join("") || '<div class="kv">No callers found</div>'}<h2>Calls ${out.length}</h2>${out.join("") || '<div class="kv">No project calls</div>'}`;
+}
+
+/* ---------- views ---------- */
+function fileView() {
+  const t = touched(), v = base.variant, ed = drawn(), mine = data.syms.filter((s) => here(s) && !s.own);
+  const side = (caller) => { const g = {}; data.syms.filter((s) => !here(s) && ed.some((e) => e[caller ? 0 : 1] === s.id)).forEach((s) => (g[s.file] ??= []).push(s)); return Object.entries(g).map(([f, a]) => `<div class="fbox"><header>${f}</header>${v === "C" ? `<div class="table side-t">${a.map((s) => row(s, true)).join("")}</div>` : a.map((s) => card(s)).join("")}</div>`).join(""); };
+  let comps = "";
+  for (const [k, title] of Object.entries(COMPS)) {
+    const list = mine.filter((s) => s.comp === k && !inRail(s, t)); list.compId = k; if (!list.length) continue;
+    const tests = k === "internal" && data.tests ? `<div class="frame" style="--f:var(--test)"><button class="fh" data-tests>${ic(st.tests ? "chevron-down" : "chevron-right")}${ic("beaker")}<span class="lab"><span class="n">tests</span></span><span class="b2">${data.tests}</span></button>${st.tests ? '<div class="fields">pads_title · renders_empty<br>display_uses_80 · from_row</div>' : ""}</div>` : "";
+    comps += `<section class="comp"><h3>${title} <span>${list.length}</span></h3>${group(list, t)}${tests}</section>`;
+  }
+  const L = side(true), R = side(false);
+  return `${L ? `<div class="col"><div class="colh">Used by</div>${L}</div>` : ""}<div class="fbox me"><header>${data.file} (this file)</header>${comps}</div>${R ? `<div class="col"><div class="colh">Callees</div>${R}</div>` : ""}`;
+}
+function traceView() {
+  const seen = new Set([st.trace]), cols = [[st.trace]]; let n = 0; const steps = {};
+  while (cols.at(-1).length) { const next = []; for (const id of cols.at(-1)) for (const e of data.edges) if (e[0] === id && e[2] !== "typeRef" && !seen.has(e[1])) { seen.add(e[1]); steps[e[1]] = ++n; next.push(e[1]); } cols.push(next); }
+  cols.pop();
+  return `<div class="tr">${cols.map((c) => `<div class="col">${c.map((id) => { const s = data.by[id]; return base.variant === "C" ? `<div class="table" style="width:270px">${row(s, true)}</div>` : card(s, false, steps[id]); }).join("")}</div>`).join("")}</div>`;
+}
+function railHtml(t) {
+  const rows = data.syms.filter((s) => here(s) && !s.own && inRail(s, t)); if (!rows.length) return ["", 0];
+  let h = ""; for (const k of ["types", "config"]) { const a = rows.filter((s) => s.comp === k); if (a.length) h += `<h3>${COMPS[k]} ${a.length}</h3>` + a.map((s) => `<button class="rr ${st.sel === s.id || data.by[st.sel]?.own === s.id ? "sel" : ""}" style="${fam(s)}" data-sel="${s.id}"><span class="t">${glyph(s)}${lab(s)}</span><small>${esc(s.sig)}</small></button>${base.variant === "C" && st.det && st.sel === s.id ? `<div class="inline">${details(true)}</div>` : ""}`).join(""); }
+  return [`<aside class="rail"><h2>Static declarations ${rows.length}</h2>${h}</aside>`, rows.length];
+}
+function render() {
+  const app = $("#app"), old = $(".canvas"), scroll = old ? [old.scrollLeft, old.scrollTop] : [0, 0], v = base.variant;
+  const focus = document.activeElement?.id === "q" ? document.activeElement.selectionStart : null, dScroll = $(".det")?.scrollTop;
+  app.className = `app ${v} ${base.narrow ? "narrow" : ""} ${st.sel ? "has" : ""}`;
+  const [rail, rn] = st.trace ? ["", 0] : railHtml(touched());
+  const showDet = st.det && st.sel && (v !== "C" || st.trace), tr = st.trace && data.by[st.trace], sel = data.by[st.sel];
+  app.innerHTML = `<div class="bench"><nav class="act"><button aria-label="Explorer">${ic("files")}</button><button data-side class="${st.side ? "on" : ""}" aria-label="Search">${ic("search")}</button></nav>
+  ${st.side ? `<aside class="side">${searchHtml()}</aside>` : ""}<div class="main"><div class="bar"><button data-back ${st.hist.length ? "" : "disabled"} aria-label="Back">${ic("arrow-left")}</button><button class="tb ${st.types ? "on" : ""}" data-types ${tr ? "disabled" : ""}>Types</button><span style="flex:1"></span><button class="tb" data-theme>Theme</button></div>
+  <div class="crumbs">${tr ? `${data.file} › Workflow › <b>${esc(qual(tr))}</b>` : `Overview › ${data.file.split("/").slice(0, -1).join(" › ")} › <b>${short(data.file)}</b>${v !== "A" && sel && here(sel) ? ` › <b>${esc(qual(sel))}</b>` : ""}`}</div>
+  <div class="body ${v === "B" ? "sheet" : ""}"><div class="canvas ${v === "A" && showDet ? "under" : ""}"><div class="sizer"><div class="stage">${tr ? traceView() : fileView()}<svg class="edges"></svg></div></div></div>
+  ${rn && st.rail ? rail : ""}${rn && !st.rail ? `<button class="decl" data-rail>Decl · ${rn}</button>` : ""}${showDet ? `<aside class="det ${v === "B" ? "" : "A-d"}">${details()}</aside>` : ""}<div class="zoom"><button data-zoom="0">Fit</button><button data-zoom="1">100%</button></div></div></div></div>
+  <div class="status"><span>${data.server}: ${st.updated ? "done" : "analyzing…"}</span><span>${esc(st.msg)}</span><span class="id">${sel ? "selected id: " + esc(data.file.split("/").pop() + "::" + sel.id) : "nothing selected"}</span></div>`;
+  layout(); const c = $(".canvas"); c.scrollLeft = scroll[0]; c.scrollTop = scroll[1]; if (dScroll && $(".det")) $(".det").scrollTop = dScroll;
+  if (focus !== null && $("#q")) { $("#q").focus(); $("#q").setSelectionRange(focus, focus); }
+  chrome();
+}
+function layout() {
+  const c = $(".canvas"), stage = $(".stage"), w = stage.offsetWidth, h = stage.offsetHeight;
+  const z = st.zoom || Math.max(0.72, Math.min(1, c.clientWidth / w)); stage.style.transform = `scale(${z})`;
+  const under = base.narrow && c.classList.contains("under") ? 340 : 0;
+  $(".sizer").style.cssText = `width:${w * z + under}px;height:${h * z}px;min-height:100%`; stage.style.top = Math.max(0, (c.clientHeight - h * z) / 2) + "px"; stage.style.left = Math.max(0, (c.clientWidth - under - w * z) / 2) + "px";
+  const o = stage.getBoundingClientRect(), box = (id) => { const e = stage.querySelector(`[data-node="${CSS.escape(id)}"]`); if (!e) return; const r = e.getBoundingClientRect(); return { l: (r.left - o.left) / z, r: (r.right - o.left) / z, y: (r.top - o.top + r.height / 2) / z }; };
+  const DASH = { wire: "4 3", dispatch: "1.5 4", typeRef: "3 4" }, a = anchor(st.sel); let p = "";
+  for (const [f, t, k, g] of drawn()) {
+    const s = box(f), d = box(t); if (!s || !d) continue; let path, mx, my;
+    if (d.l > s.r - 4) { const m = Math.max(30, (d.l - s.r) / 2); path = `M${s.r} ${s.y}C${s.r + m} ${s.y} ${d.l - m} ${d.y} ${d.l} ${d.y}`; mx = (s.r + d.l) / 2; my = (s.y + d.y) / 2; }
+    else { const x = Math.max(s.r, d.r) + 16 + Math.min(34, Math.abs(d.y - s.y) / 12); path = `M${s.r} ${s.y}C${x} ${s.y} ${x} ${d.y} ${d.r} ${d.y}`; mx = x - 8; my = (s.y + d.y) / 2; }
+    const hot = f === a || t === a, op = st.sel && !st.trace ? (hot ? 1 : 0.18) : g ? 0.6 : 0.85;
+    p += `<g opacity="${op}"><path d="${path}" fill="none" stroke="var(--${k})" stroke-width="${hot ? 2.4 : 1.6}" stroke-dasharray="${DASH[k] || ""}" marker-end="url(#m-${k})"/>${g ? `<circle cx="${mx}" cy="${my}" r="8" fill="var(--bg)" stroke="var(--${k})" stroke-dasharray="2 2"/><text x="${mx}" y="${my + 4}" text-anchor="middle" font-size="11" fill="var(--text)">?</text>` : ""}</g>`;
+  }
+  $("svg.edges", stage).innerHTML = `<defs>${["call", "instantiate", "dispatch", "wire", "typeRef"].map((k) => `<marker id="m-${k}" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="7" markerHeight="7" markerUnits="userSpaceOnUse" orient="auto"><path d="M0 0L8 4L0 8z" fill="var(--${k})"/></marker>`).join("")}</defs>${p}`;
+}
+
+/* ---------- actions ---------- */
+const snap = () => { const c = $(".canvas"); return { sel: st.sel, det: st.det, trace: st.trace, scroll: c ? [c.scrollLeft, c.scrollTop] : [0, 0] }; };
+function select(id, scroll = true) {
+  const s = data.by[id]; if (!s) return; st.sel = id; st.det = true; st.cur = Math.max(0, results().findIndex((x) => x.s.id === id));
+  if (st.trace) { render(); return; }
+  const t = touched(), root = data.by[s.own] || s;
+  if (here(s) && root.rail && inRail(root, t)) { st.rail = true; }
+  else if (s.own && here(s) && !t.has(anchor(id)) && members(s.own).filter((m) => !t.has(m.id)).length > 8) st.open[s.own] = true;
+  if (base.narrow) { st.side = false; if (base.variant !== "C" && !(root.rail && inRail(root, t))) st.rail = false; }
+  render(); if (scroll) reveal();
+}
+function reveal() { const e = $(".stage .sel") || $(".rail .sel"); e?.scrollIntoView({ block: "center", inline: "nearest" }); $("html").scrollTop = 0; }
+function trace(id) { st.hist.push(snap()); st.trace = id; st.sel = id; if (base.variant === "C") st.det = false; const c = $(".canvas"); c.scrollLeft = c.scrollTop = 0; render(); }
+function back() { const h = st.hist.pop(); if (!h) return; Object.assign(st, { sel: h.sel, det: h.det, trace: h.trace }); render(); [$(".canvas").scrollLeft, $(".canvas").scrollTop] = h.scroll; }
+function update() { if (st.updated) return; st.updated = true; st.msg = data.update(data); if (base.narrow) { const s = data.by[st.sel]; if (s?.rail) st.rail = true; } render(); }
+const JOURNEY = [
+  ["Search", () => { st.q = data.q; st.side = true; }, () => `Searching “${data.q}”. Can you tell the results apart before clicking?`],
+  ["Select", () => { st.q = data.q; select(data.pair[0]); }, () => `Selected ${qual(data.by[data.pair[0]])}. Is it obvious which one is selected, and who owns it?`],
+  ["Lookalike", () => { st.q = data.q; select(data.pair[1]); }, () => `Selected ${qual(data.by[data.pair[1]])}, the lookalike. Compare it with the previous step.`],
+  ["Trace", () => { select(data.pair[0]); trace(data.pair[0]); }, () => "Traced from the first lookalike. Cards stand alone here, so labels are qualified."],
+  ["Return", () => { select(data.pair[0]); trace(data.pair[0]); back(); }, () => "Back restores selection, details and scroll position."],
+  ["Before update", () => select(data.upd), () => `${data.upd} is selected while ${data.server} is still working. Its “?” edge is a guess. Press the next step.`],
+  ["Live update", () => { select(data.upd); update(); }, () => st.msg + " Selection stays and the view does not recenter. Can you still find it?"],
+  ["Hidden symbol", () => { st.q = data.q === "fmt" ? "fmt" : "email"; select(data.hidden); }, () => `Search picked ${qual(data.by[data.hidden])}. ${data.hiddenNote}`],
+];
+function go(i) { reset(); render(); st.step = i; if (i) { JOURNEY[i - 1][1](); st.step = i; render(); if (i !== 4) reveal(); } }
+function chrome() {
+  const b = (on, attr, txt) => `<button class="${on ? "on" : ""}" ${attr}>${txt}</button>`;
+  $("#proto").innerHTML = `<b>PROTOTYPE</b>${b(base.lang === "rust", 'data-lang="rust"', "Rust")}${b(base.lang === "python", 'data-lang="python"', "Python")}<span class="gap"></span>${b(!base.narrow, "data-w=wide", "Wide")}${b(base.narrow, "data-w=narrow", "Narrow")}<span class="gap"></span>${b(!st.step, "data-step=0", "Free play")}${JOURNEY.map((j, i) => b(st.step === i + 1, `data-step=${i + 1}`, `${i + 1} ${j[0]}`)).join("")}`;
+  $("#note").textContent = st.step ? JOURNEY[st.step - 1][2]() : "Everything in the app below is clickable. Use the numbered steps for the guided journeys, and ← → to switch variants.";
+  $("#vn").textContent = `${base.variant} · ${NAMES[base.variant]}`;
+  const u = new URLSearchParams({ variant: base.variant, lang: base.lang, step: st.step }); if (base.narrow) u.set("narrow", 1); history.replaceState(null, "", "?" + u);
+}
+function vary(d) { const k = Object.keys(NAMES); base.variant = k[(k.indexOf(base.variant) + d + 3) % 3]; if (st.step) go(st.step); else { render(); reveal(); } }
+$("#prev").onclick = () => vary(-1); $("#next").onclick = () => vary(1);
+document.addEventListener("click", (e) => {
+  const h = (a) => e.target.closest(`[data-${a}]`)?.dataset; let d;
+  if ((d = h("lang"))) { base.lang = d.lang; return go(st.step); } if ((d = h("w"))) { base.narrow = d.w === "narrow"; return go(st.step); } if ((d = h("step"))) return go(+d.step);
+  if (h("close")) { st.det = false; return render(); } if ((d = h("trace"))) return trace(d.trace); if ((d = h("sel"))) return select(d.sel, !e.target.closest(".stage"));
+  if ((d = h("open"))) { st.open[d.open] = !st.open[d.open]; return render(); } if ((d = h("fields"))) { st.fields[d.fields] = !st.fields[d.fields]; return render(); }
+  if (h("tests")) { st.tests = !st.tests; return render(); } if (h("side")) { st.side = !st.side; return render(); } if (h("rail")) { st.rail = true; if (base.narrow) st.det = false; return render(); }
+  if (h("types")) { st.types = !st.types; return render(); } if (h("back")) return back(); if ((d = h("zoom"))) { st.zoom = +d.zoom; return render(); }
+  if (e.target.closest(".bar [data-theme]")) { const r = document.documentElement; r.dataset.theme = r.dataset.theme === "dark" ? "light" : "dark"; return; }
+  if (base.narrow && st.rail && e.target.closest(".canvas")) { st.rail = false; render(); }
+});
+document.addEventListener("input", (e) => { if (e.target.id === "q") { st.q = e.target.value; st.cur = 0; render(); } });
+document.addEventListener("keydown", (e) => {
+  if (e.target.id === "q") { const n = st.order?.length || 0; if (e.key === "ArrowDown" || e.key === "ArrowUp") { e.preventDefault(); st.cur = n ? (st.cur + (e.key === "ArrowDown" ? 1 : -1) + n) % n : 0; render(); } if (e.key === "Enter" && st.order?.[st.cur]) select(st.order[st.cur]); return; }
+  if (e.key === "ArrowLeft") vary(-1); if (e.key === "ArrowRight") vary(1); if (e.key === "Escape") { if (base.narrow && st.rail) st.rail = false; else st.det = false; render(); }
+});
+addEventListener("resize", () => layout());
+go(+url.get("step") || 0);
+</script>
+</body>
+</html>
