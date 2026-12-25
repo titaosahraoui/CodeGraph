@@ -27,12 +27,12 @@ import {
 import { BarrelView } from "./components/BarrelView";
 import { DetailsPanel } from "./components/DetailsPanel";
 import type { RevealRequest } from "./components/Explorer";
-import { MapDetailsPanel, type MapSelection } from "./components/MapDetailsPanel";
+import { MapDetailsPanel } from "./components/MapDetailsPanel";
 import { GraphCanvas, type CanvasExporter, type CenterRequest, type CycleFocus } from "./components/GraphCanvas";
 import { Sidebar } from "./components/Sidebar";
 import { StaticDeclarationsRail } from "./components/StaticDeclarationsRail";
 import { qualifiedLabel } from "./details/displayLabel";
-import { nodeDetails, panelNodeIn } from "./details/nodeDetails";
+import { nodeDetails } from "./details/nodeDetails";
 import { exportFileName, graphJson, type ExportFormat } from "./export/exportGraph";
 import { IDLE, jobReducer, type JobKind } from "./jobs/analysisJob";
 import { fallbackMessage, resolutionReducer } from "./jobs/serverResolution";
@@ -41,7 +41,7 @@ import { INITIAL_DISCLOSURE, disclosureReducer, fileDisclosure, railMode } from 
 import { layoutLeftToRight } from "./layout/elkLayout";
 import { fileFolds, fileViewModel, type FileViewModel } from "./layout/fileView";
 import { layoutFileView } from "./layout/fileViewLayout";
-import { collapsedGroupOf, fullGraphGrouping, groupElements, type GroupedNode, type GroupMode } from "./layout/grouping";
+import { fullGraphGrouping, groupElements, type GroupedNode, type GroupMode } from "./layout/grouping";
 import { locateNodes, projectFiles } from "./layout/locate";
 import { useElementWidth } from "./layout/useElementWidth";
 import { toFlowElements, traceGraph } from "./layout/viewModel";
@@ -58,6 +58,13 @@ import {
   viewKey,
   type View,
 } from "./nav/history";
+import {
+  selectAndCenterState,
+  selectMapNodeState,
+  selectSymbolState,
+  structuralSelectionState,
+  type MapSelection,
+} from "./nav/selection";
 import { DEFAULT_DEPTH, toolbarFor } from "./nav/toolbar";
 import { cycleRows } from "./sidebar/cycleRows";
 import { browserStorage, loadTheme, saveTheme, type Theme } from "./theme/theme";
@@ -442,18 +449,26 @@ export default function App() {
       setView(null);
       const focusNodeId = target.kind === "file" ? pendingFocusNodeId.current : null;
       pendingFocusNodeId.current = null;
-      setSelectedId(focusNodeId);
+      const nextSelection = structuralSelectionState(
+        next.kind,
+        next.kind === "file" ? next.view.nodes : null,
+        filePath,
+        next.kind === "file" ? next.view.filePath : null,
+        latestPanelNodeId.current,
+        focusNodeId,
+        refreshingMap,
+      );
+      setSelectedId(nextSelection.selectedId);
       setFocusedCycle(null);
-      // The same file from a newer analysis keeps its panel, on a neighbour too, and its viewport.
-      const reloaded = next.kind === "file" && next.view.filePath === filePath && !focusNodeId;
-      if (!reloaded) {
-        const kept = next.kind === "file" ? panelNodeIn(next.view, latestPanelNodeId.current, focusNodeId) : null;
-        setPanelNodeId(kept);
-        if (kept && next.kind === "file") centerOn(kept, fileViewId(next.view.filePath));
-        else setCenterRequest(null);
+      if (!nextSelection.keepPanel) {
+        setPanelNodeId(nextSelection.panelNodeId);
+        if (nextSelection.centerOnId && next.kind === "file") {
+          centerOn(nextSelection.centerOnId, fileViewId(next.view.filePath));
+        } else {
+          setCenterRequest(null);
+        }
       }
-      // Expanding a node keeps the details of the node open.
-      if (!refreshingMap && target.kind !== "overview") setMapPanel(null);
+      if (nextSelection.clearMapPanel) setMapPanel(null);
       if (next.kind === "file") {
         dispatchDisclosure({ type: "openFile", path: next.view.filePath, ...fileFolds(next.view) });
       }
@@ -518,11 +533,11 @@ export default function App() {
   }, []);
 
   function selectMapNode(node: MapNode) {
-    if (node.kind === "more") return;
-    const kind = node.kind === "folder" ? "folder" : "file";
-    setPanelNodeId(null);
-    setMapPanel({ kind, path: node.path });
-    setReveal((prev) => ({ path: node.path, trigger: (prev?.trigger ?? 0) + 1 }));
+    const next = selectMapNodeState(node);
+    if (!next) return;
+    setPanelNodeId(next.panelNodeId);
+    setMapPanel(next.mapPanel);
+    setReveal((prev) => ({ path: next.revealPath, trigger: (prev?.trigger ?? 0) + 1 }));
   }
 
   function openMapNode(node: MapNode) {
@@ -614,10 +629,10 @@ export default function App() {
 
   /** From the details panel: show `nodeId`, expanding its collapsed group first. */
   function selectAndCenter(nodeId: string) {
-    setPanelNodeId(nodeId);
-    const groupId = collapsedGroupOf(flow.nodes, nodeId);
+    const next = selectAndCenterState(flow.nodes, nodeId);
+    setPanelNodeId(next.panelNodeId);
     setMapPanel(null);
-    if (groupId) toggleGroup(groupId);
+    if (next.groupId) toggleGroup(next.groupId);
     centerOn(nodeId, shownFile && fileViewId(shownFile.view.filePath));
   }
 
@@ -628,11 +643,10 @@ export default function App() {
 
   /** A symbol was clicked, on the canvas or in the rail: show its details. */
   function selectNode(nodeId: string) {
-    setMapPanel(null);
-    setPanelNodeId(nodeId);
-    // Ids are `path::Qualified.Name`: show the file in the Explorer.
-    const file = nodeId.split("::")[0];
-    if (isProjectFile(file)) revealInExplorer(file);
+    const next = selectSymbolState(nodeId, tree);
+    setMapPanel(next.mapPanel);
+    setPanelNodeId(next.panelNodeId);
+    if (next.revealPath) revealInExplorer(next.revealPath);
   }
 
   function isProjectFile(path: string): boolean {
