@@ -5,7 +5,9 @@
 
 use super::index::ModuleKey;
 use super::{CallResolver, ResolvedCall, SymbolIndex};
-use crate::analyzers::{CallSite, CalleeExpr, DefinedSymbol, Receiver};
+use crate::analyzers::{
+    CallSite, CalleeExpr, DefinedSymbol, Receiver, unwrap_rust_type_path,
+};
 use crate::model::{Language, NodeKind, Resolution};
 use crate::walk::ProjectAnalysis;
 
@@ -15,18 +17,20 @@ impl CallResolver for HeuristicResolver {
     fn resolve(&self, project: &ProjectAnalysis, index: &SymbolIndex) -> Vec<ResolvedCall> {
         let mut out = Vec::new();
         for (file_idx, file) in project.files.iter().enumerate() {
-            let resolve = match file.language {
-                Language::Typescript => super::typescript::resolve_site,
-                Language::Python => super::python::resolve_site,
-                _ => resolve_site,
+            let resolved = |site: &CallSite| match file.language {
+                Language::Typescript => super::typescript::resolve_site(site, index)
+                    .map(|id| (id, Resolution::Heuristic)),
+                Language::Python => super::python::resolve_site(site, index)
+                    .map(|id| (id, Resolution::Heuristic)),
+                Language::Rust => resolve_site(site, index),
             };
             for (site_idx, site) in file.call_sites.iter().enumerate() {
-                if let Some(target_id) = resolve(site, index) {
+                if let Some((target_id, resolution)) = resolved(site) {
                     out.push(ResolvedCall {
                         file_idx,
                         site_idx,
                         target_id,
-                        resolution: Resolution::Heuristic,
+                        resolution,
                         dispatch: false,
                     });
                 }
@@ -36,34 +40,61 @@ impl CallResolver for HeuristicResolver {
     }
 }
 
-fn resolve_site(site: &CallSite, index: &SymbolIndex) -> Option<String> {
+fn is_variant(s: &DefinedSymbol) -> bool {
+    s.node.is_rust_variant()
+}
+
+fn is_plain_target(s: &DefinedSymbol) -> bool {
+    matches!(s.node.kind, NodeKind::Function | NodeKind::Struct) || is_variant(s)
+}
+
+fn is_struct_literal_target(s: &DefinedSymbol) -> bool {
+    s.node.kind == NodeKind::Struct || is_variant(s)
+}
+
+fn is_macro(s: &DefinedSymbol) -> bool {
+    s.node.kind == NodeKind::Macro
+}
+
+fn resolve_site(site: &CallSite, index: &SymbolIndex) -> Option<(String, Resolution)> {
     let caller = Caller::new(index, index.get(&site.caller_id)?);
     let target = match &site.callee {
         // `Self(..)`: the caller's own tuple struct.
-        CalleeExpr::Plain { name } if name == "Self" => caller.own_type(),
-        // A plain call names a function or a tuple struct.
-        CalleeExpr::Plain { name } => caller.plain(name, |s| {
-            matches!(s.node.kind, NodeKind::Function | NodeKind::Struct)
-        }),
+        CalleeExpr::Plain { name } if name == "Self" => caller.own_type_with_confidence(),
+        // A plain call names a function, a tuple struct, or an imported enum variant.
+        CalleeExpr::Plain { name } => caller.plain(name, is_plain_target),
         CalleeExpr::Path { segments } => caller.path(segments),
+        CalleeExpr::Macro { segments } => caller.macro_call(segments),
         CalleeExpr::Method {
             receiver: Receiver::SelfValue,
             name,
         } => caller.own_method(name),
         CalleeExpr::Method {
+            receiver: Receiver::SelfField { field },
+            name,
+        } => caller.self_field_method(field, name),
+        CalleeExpr::Method {
+            receiver:
+                Receiver::Typed {
+                    path,
+                    only_if_struct,
+                },
+            name,
+        } => caller.typed_method(path, *only_if_struct, name),
+        CalleeExpr::Method {
             receiver: Receiver::Other,
             name,
-        } => caller.any_method(name),
-        CalleeExpr::StructLiteral { type_name } if type_name == "Self" => caller.own_type(),
-        CalleeExpr::StructLiteral { type_name } => {
-            caller.plain(type_name, |s| s.node.kind == NodeKind::Struct)
+        } => caller.any_method(name).map(|t| (t, Resolution::Heuristic)),
+        CalleeExpr::StructLiteral { type_name } if type_name == "Self" => {
+            caller.own_type_with_confidence()
         }
+        CalleeExpr::StructLiteral { type_name } => caller.plain(type_name, is_struct_literal_target),
         // Only front-end code invokes commands or uses TS syntactic/module targets.
         CalleeExpr::Command { .. } | CalleeExpr::Node { .. } | CalleeExpr::ModuleExport { .. } => {
             None
         }
     };
-    target.map(|t| t.node.id.clone())
+    target.map(|(t, resolution)| (t.node.id.clone(), resolution))
 }
 
 /// Functions and constructors the std prelude puts in scope everywhere: a
@@ -257,17 +288,21 @@ impl<'a> Caller<'a> {
     }
 
     /// `foo()` (or `Foo { .. }`), considering only symbols `accept` allows:
-    /// same file → import binding → unique global match.
-    fn plain(&self, name: &str, accept: fn(&DefinedSymbol) -> bool) -> Option<&'a DefinedSymbol> {
+    /// same file / import binding (`syntax`) → unique global match (`heuristic`).
+    fn plain(
+        &self,
+        name: &str,
+        accept: fn(&DefinedSymbol) -> bool,
+    ) -> Option<(&'a DefinedSymbol, Resolution)> {
         let accepted = |found: Vec<&'a DefinedSymbol>| -> Vec<&'a DefinedSymbol> {
             found.into_iter().filter(|s| accept(s)).collect()
         };
         let local = accepted(self.same_file(name));
         if !local.is_empty() {
-            return self.pick(local);
+            return self.pick(local).map(|t| (t, Resolution::Syntax));
         }
         if let Some(found) = self.paths().imported(&self.scope(), name, &[], 0) {
-            return self.pick(accepted(found));
+            return self.pick(accepted(found)).map(|t| (t, Resolution::Syntax));
         }
         if PRELUDE_FNS.contains(&name) {
             return None;
@@ -283,6 +318,22 @@ impl<'a> Caller<'a> {
             .filter(|s| s.node.file_path != self.file())
             .collect();
         self.pick(accepted(global))
+            .map(|t| (t, Resolution::Heuristic))
+    }
+
+    fn macro_call(&self, segments: &[String]) -> Option<(&'a DefinedSymbol, Resolution)> {
+        match segments {
+            [name] => self.plain(name, is_macro),
+            _ => {
+                let found = self
+                    .paths()
+                    .lookup(&self.scope(), segments, 0)?
+                    .into_iter()
+                    .filter(|s| is_macro(s))
+                    .collect();
+                self.pick(found).map(|t| (t, Resolution::Syntax))
+            }
+        }
     }
 
     /// `x.name()` on a receiver of unknown type: the only method with that
@@ -352,68 +403,223 @@ impl<'a> Caller<'a> {
             .collect()
     }
 
-    /// `a::b::foo()`, `Type::assoc()` and `Self::assoc()`. `Type::new()`
-    /// with no project `new` (e.g. one from `#[derive(new)]` or a macro)
-    /// constructs the struct itself.
-    fn path(&self, segments: &[String]) -> Option<&'a DefinedSymbol> {
-        let target = if let [first, name] = segments
+    /// `a::b::foo()`, `Type::assoc()`, `Enum::Variant(..)` and `Self::assoc()`.
+    /// `Type::new()` is strictly a call to `new`, never synthetic construction.
+    fn path(&self, segments: &[String]) -> Option<(&'a DefinedSymbol, Resolution)> {
+        if let [first, name] = segments
             && first == "Self"
         {
-            self.own_method(name)
+            return self.own_method(name);
+        }
+        let found = self.paths().lookup(&self.scope(), segments, 0)?;
+        let target = self.pick(found)?;
+        let resolution = if target.owner.is_some()
+            && !is_variant(target)
+            && target.node.parent_id.is_none()
+        {
+            Resolution::Heuristic
         } else {
-            self.paths()
-                .lookup(&self.scope(), segments, 0)
-                .and_then(|found| self.pick(found))
+            Resolution::Syntax
         };
-        match segments.split_last() {
-            Some((last, type_path)) if target.is_none() && last == "new" => {
-                self.constructed_struct(type_path)
+        Some((target, resolution))
+    }
+
+    /// `self.field.method()`: follow one explicit field annotation on the
+    /// caller's owning struct.
+    fn self_field_method(
+        &self,
+        field: &str,
+        name: &str,
+    ) -> Option<(&'a DefinedSymbol, Resolution)> {
+        let (owner, owner_conf) = self.own_type_with_confidence()?;
+        let field_path = field_type_of(owner, field)?;
+        let owner_scope = Scope {
+            module: self.index.module_of(owner),
+            file: &owner.node.file_path,
+        };
+        self.method_on_type_path(&field_path, false, name, &owner_scope, owner_conf)
+    }
+
+    /// `x.method()` where `x` has an explicit one-step type annotation or
+    /// direct construction.
+    fn typed_method(
+        &self,
+        path: &[String],
+        only_if_struct: bool,
+        name: &str,
+    ) -> Option<(&'a DefinedSymbol, Resolution)> {
+        self.method_on_type_path(path, only_if_struct, name, &self.scope(), Resolution::Syntax)
+    }
+
+    fn method_on_type_path(
+        &self,
+        path: &[String],
+        only_if_struct: bool,
+        name: &str,
+        scope: &Scope,
+        base_conf: Resolution,
+    ) -> Option<(&'a DefinedSymbol, Resolution)> {
+        if path.len() == 1 && path[0] == "Self" {
+            return self.own_method(name);
+        }
+        if let Some(found) = self.paths().lookup(scope, path, 0) {
+            let types: Vec<&'a DefinedSymbol> = if only_if_struct {
+                found
+                    .into_iter()
+                    .filter_map(|s| {
+                        if s.node.kind == NodeKind::Struct {
+                            Some(s)
+                        } else if is_variant(s) {
+                            s.node
+                                .parent_id
+                                .as_deref()
+                                .and_then(|id| self.index.get(id))
+                        } else {
+                            None
+                        }
+                    })
+                    .collect()
+            } else {
+                found.into_iter().filter(|s| is_type(s)).collect()
+            };
+            if only_if_struct && types.is_empty() {
+                // `let x = make_foo();` — not a struct or variant constructor;
+                // never infer from a return value.
+                return self.any_method(name).map(|t| (t, Resolution::Heuristic));
             }
-            _ => target,
+            let ty = self.pick(types)?;
+            return self.lookup_method_on_owner(
+                &ty.name,
+                Some(ty.node.id.as_str()),
+                name,
+                base_conf,
+            );
         }
+        if is_std_type_path(path) {
+            return None;
+        }
+        if !only_if_struct
+            && let [type_name] = path
+        {
+            let global_types: Vec<_> = self
+                .index
+                .by_name(type_name)
+                .into_iter()
+                .filter(|s| is_type(s) && s.node.language == Language::Rust)
+                .collect();
+            if !global_types.is_empty() {
+                let ty = self.pick(global_types)?;
+                return self.lookup_method_on_owner(
+                    &ty.name,
+                    Some(ty.node.id.as_str()),
+                    name,
+                    Resolution::Heuristic,
+                );
+            }
+            return self.any_method(name).map(|t| (t, Resolution::Heuristic));
+        }
+        if only_if_struct {
+            return self.any_method(name).map(|t| (t, Resolution::Heuristic));
+        }
+        None
     }
 
-    /// The struct a `type_path::new()` call constructs.
-    fn constructed_struct(&self, type_path: &[String]) -> Option<&'a DefinedSymbol> {
-        let found = match type_path {
-            [only] if only == "Self" => vec![self.own_type()?],
-            _ => self.paths().lookup(&self.scope(), type_path, 0)?,
-        };
-        let structs = found
-            .into_iter()
-            .filter(|s| s.node.kind == NodeKind::Struct)
-            .collect();
-        self.pick(structs)
-    }
-
-    /// `self.name()` / `Self::name()`: a method of the caller's own type,
-    /// inherent methods first, else a method of a trait the type implements.
-    fn own_method(&self, name: &str) -> Option<&'a DefinedSymbol> {
-        let owner = self.symbol.owner.as_deref()?;
-        let methods = methods_of_type(self.index, owner, self.own_type_id(), name);
+    fn lookup_method_on_owner(
+        &self,
+        owner: &str,
+        owner_id: Option<&str>,
+        name: &str,
+        type_conf: Resolution,
+    ) -> Option<(&'a DefinedSymbol, Resolution)> {
+        let methods = methods_of_type(self.index, owner, owner_id, name);
         if !methods.is_empty() {
-            return self.pick(prefer_inherent(methods));
+            let chosen = self.pick(prefer_inherent(methods))?;
+            let owner_matches = owner_id.is_some() && chosen.node.parent_id.as_deref() == owner_id;
+            let trait_ok = chosen
+                .trait_name
+                .as_deref()
+                .is_none_or(|tr| self.trait_name_in_scope(tr));
+            let conf = if type_conf == Resolution::Syntax && owner_matches && trait_ok {
+                Resolution::Syntax
+            } else {
+                Resolution::Heuristic
+            };
+            return Some((chosen, conf));
         }
-        let from_traits = self
+        let from_traits: Vec<_> = self
             .index
             .traits_of(owner)
             .flat_map(|t| self.index.methods_of(t, name))
             .filter(|m| m.trait_name.is_none() && m.node.language == Language::Rust)
             .collect();
-        self.pick(from_traits)
+        let chosen = self.pick(from_traits)?;
+        let conf = if type_conf == Resolution::Syntax && owner_id.is_some() && self.trait_in_scope(chosen) {
+            Resolution::Syntax
+        } else {
+            Resolution::Heuristic
+        };
+        Some((chosen, conf))
     }
 
-    /// The node of the caller's own type, when its `impl` is in the same
-    /// file as the type (only then are methods linked to their type).
+    fn trait_name_in_scope(&self, trait_label: &str) -> bool {
+        let raw = trait_label
+            .split('<')
+            .next()
+            .unwrap_or(trait_label)
+            .trim();
+        let name = raw.rsplit("::").next().unwrap_or(raw);
+        let in_file = self
+            .same_file(name)
+            .into_iter()
+            .any(|s| s.node.kind == NodeKind::Trait);
+        in_file
+            || self
+                .paths()
+                .imported(&self.scope(), name, &[], 0)
+                .is_some_and(|found| found.iter().any(|s| s.node.kind == NodeKind::Trait))
+    }
+
+    fn trait_in_scope(&self, method: &DefinedSymbol) -> bool {
+        let Some(parent_id) = method.node.parent_id.as_deref() else {
+            return false;
+        };
+        let Some(tr) = self.index.get(parent_id) else {
+            return false;
+        };
+        tr.node.file_path == self.file()
+            || self
+                .paths()
+                .imported(&self.scope(), &tr.name, &[], 0)
+                .is_some_and(|found| found.iter().any(|s| s.node.id == tr.node.id))
+    }
+
+    /// `self.name()` / `Self::name()`: a method of the caller's own type,
+    /// inherent methods first, else a method of a trait the type implements,
+    /// else an enum variant for `Self::Variant(..)`.
+    fn own_method(&self, name: &str) -> Option<(&'a DefinedSymbol, Resolution)> {
+        let owner = self.symbol.owner.as_deref()?;
+        let own_type_id = self.own_type_id();
+        if let Some(found) =
+            self.lookup_method_on_owner(owner, own_type_id, name, Resolution::Syntax)
+        {
+            return Some(found);
+        }
+        own_type_id
+            .and_then(|id| self.index.get(id))
+            .and_then(|ty| enum_variant(self.index, ty, name))
+            .map(|variant| (variant, Resolution::Syntax))
+    }
+
+    /// The node of the caller's own type, when its `impl` is linked to it.
     fn own_type_id(&self) -> Option<&'a str> {
         let parent = self.index.get(self.symbol.node.parent_id.as_deref()?)?;
         is_type(parent).then_some(parent.node.id.as_str())
     }
 
-    /// `Self { .. }` / `Self(..)`: the caller's own type.
-    fn own_type(&self) -> Option<&'a DefinedSymbol> {
+    /// `Self { .. }` / `Self(..)`: the caller's own type with confidence.
+    fn own_type_with_confidence(&self) -> Option<(&'a DefinedSymbol, Resolution)> {
         if let Some(id) = self.own_type_id() {
-            return self.index.get(id);
+            return self.index.get(id).map(|t| (t, Resolution::Syntax));
         }
         let owner = self.symbol.owner.as_deref()?;
         let types = self
@@ -422,7 +628,7 @@ impl<'a> Caller<'a> {
             .into_iter()
             .filter(|s| is_type(s) && s.node.language == Language::Rust)
             .collect();
-        self.pick(types)
+        self.pick(types).map(|t| (t, Resolution::Heuristic))
     }
 
     /// The only candidate, else the only one in the caller's file; `None`
@@ -575,8 +781,8 @@ impl<'a> Paths<'a> {
             .collect()
     }
 
-    /// `T::name` where `type_path` is `[.., T]`: a method or associated
-    /// function of the type `T` declared in module `..`.
+    /// `T::name` where `type_path` is `[.., T]`: a method, associated
+    /// function, or enum variant of the type `T` declared in module `..`.
     fn type_member(
         &self,
         (krate, type_path): &ModuleKey,
@@ -593,8 +799,25 @@ impl<'a> Paths<'a> {
             return (!types.is_empty()).then(Vec::new);
         };
         let methods = methods_of_type(self.index, type_name, Some(&ty.node.id), name);
-        Some(prefer_inherent(methods))
+        if !methods.is_empty() {
+            return Some(prefer_inherent(methods));
+        }
+        if let Some(variant) = enum_variant(self.index, ty, name) {
+            return Some(vec![variant]);
+        }
+        Some(Vec::new())
     }
+}
+
+fn enum_variant<'a>(
+    index: &'a SymbolIndex,
+    ty: &DefinedSymbol,
+    name: &str,
+) -> Option<&'a DefinedSymbol> {
+    (ty.node.kind == NodeKind::Enum)
+        .then(|| index.member(&ty.node.id, name))
+        .flatten()
+        .filter(|s| is_variant(s))
 }
 
 /// Methods named `name` of the type called `type_name`. When the type's node
@@ -624,6 +847,89 @@ fn methods_of_type<'a>(
                 .is_none_or(|p| p == type_id || index.get(p).is_none_or(|parent| !is_type(parent)))
         })
         .collect()
+}
+
+const STD_BUILTIN_TYPES: &[&str] = &[
+    "std",
+    "core",
+    "alloc",
+    "Vec",
+    "String",
+    "Option",
+    "Result",
+    "Box",
+    "Arc",
+    "Rc",
+    "Cow",
+    "Pin",
+    "RefCell",
+    "Cell",
+    "Mutex",
+    "RwLock",
+    "HashMap",
+    "BTreeMap",
+    "HashSet",
+    "BTreeSet",
+    "VecDeque",
+    "Path",
+    "PathBuf",
+    "OsStr",
+    "OsString",
+    "u8",
+    "u16",
+    "u32",
+    "u64",
+    "u128",
+    "usize",
+    "i8",
+    "i16",
+    "i32",
+    "i64",
+    "i128",
+    "isize",
+    "str",
+    "char",
+    "bool",
+    "f32",
+    "f64",
+];
+
+fn is_std_type_path(path: &[String]) -> bool {
+    path.first()
+        .is_some_and(|first| STD_BUILTIN_TYPES.contains(&first.as_str()))
+}
+
+fn strip_visibility(entry: &str) -> &str {
+    let s = entry.trim();
+    if let Some(after_pub) = s.strip_prefix("pub") {
+        let rest = after_pub.trim_start();
+        if let Some(after_paren) = rest.strip_prefix('(')
+            && let Some(close) = after_paren.find(')')
+        {
+            return after_paren[close + 1..].trim_start();
+        }
+        if after_pub.starts_with(char::is_whitespace) {
+            return rest;
+        }
+    }
+    s
+}
+
+fn field_type_of(owner: &DefinedSymbol, field: &str) -> Option<Vec<String>> {
+    let facts = owner.node.rust.as_deref()?;
+    if let Ok(idx) = field.parse::<usize>() {
+        let entry = facts.fields.get(idx)?;
+        return unwrap_rust_type_path(strip_visibility(entry));
+    }
+    for entry in &facts.fields {
+        let rest = strip_visibility(entry);
+        if let Some((name, ty)) = rest.split_once(':')
+            && name.trim() == field
+        {
+            return unwrap_rust_type_path(ty);
+        }
+    }
+    None
 }
 
 /// Type declarations that a path segment before

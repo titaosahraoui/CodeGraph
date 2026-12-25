@@ -101,6 +101,7 @@ pub enum FlowContext {
 #[serde(rename_all = "camelCase")]
 pub enum Resolution {
     Lsp,
+    Syntax,
     Heuristic,
 }
 
@@ -317,6 +318,15 @@ pub struct CodeNode {
     pub has_outgoing_traversable_edge: Option<bool>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub python: Option<PythonFacts>,
+}
+
+impl CodeNode {
+    /// True when this node represents a Rust enum variant row.
+    pub fn is_rust_variant(&self) -> bool {
+        self.rust
+            .as_ref()
+            .is_some_and(|r| r.row == Some(RustRow::Variant))
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

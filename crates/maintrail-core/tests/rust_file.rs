@@ -93,9 +93,13 @@ fn position_column_counts_utf16_code_units() {
 }
 
 #[test]
-fn macro_invocations_are_ignored() {
-    let fa = RustAnalyzer.analyze_file("src/c.rs", "fn f() { println!(\"{}\", a()); }");
-    assert!(fa.call_sites.is_empty());
+fn calls_inside_listed_library_macros_are_extracted() {
+    let fa = analyze("fn f() { println!(\"{}\", a()); }");
+    assert_eq!(plain_calls(&fa, "src/c.rs::f"), vec![("a".into(), 1)]);
+}
+
+fn analyze(src: &str) -> FileAnalysis {
+    RustAnalyzer.analyze_file("src/c.rs", src)
 }
 
 #[test]

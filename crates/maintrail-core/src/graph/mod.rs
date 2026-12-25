@@ -35,6 +35,7 @@ pub fn is_traceable_root(node: &CodeNode) -> bool {
             | NodeKind::Enum
             | NodeKind::Struct
             | NodeKind::Trait
+            | NodeKind::Macro
             | NodeKind::External
     ) {
         return false;
@@ -206,22 +207,39 @@ impl CodeGraph {
                 graph[to].is_entry_point = true;
                 graph[to].entry_kind = Some(target.kind);
             }
-            // Calling a struct (`T(..)`, or `T::new()` with no project `new`)
-            // constructs it, whatever the call looked like. Calling a trait
+            // Calling a struct (`T(..)`) constructs it, whatever the call
+            // looked like. Constructing an enum variant with a payload targets
+            // the enum and names the variant in `detail`. Calling a trait
             // method declaration, or one of its implementations reached
             // through it, is a dynamic dispatch.
-            let edge_kind = if graph[to].kind == NodeKind::Struct {
-                EdgeKind::Instantiate
-            } else if site.edge_kind == EdgeKind::Instantiate
-                && graph[from].language == Language::Python
-                && !(graph[to].kind == NodeKind::Class || graph[to].label == "__init__")
+            let (to_idx, to_id, edge_kind, detail) = if matches!(
+                site.edge_kind,
+                EdgeKind::Call | EdgeKind::Instantiate
+            ) && graph[to].is_rust_variant()
+                && let Some(enum_id) = graph[to].parent_id.clone()
+                && let Some(&enum_idx) = index_of.get(&enum_id)
             {
-                // A capitalized name that is no class: a plain call.
-                EdgeKind::Call
-            } else if call.dispatch || is_trait_method(&graph, &index_of, to) {
-                EdgeKind::Dispatch
+                (
+                    enum_idx,
+                    enum_id,
+                    EdgeKind::Instantiate,
+                    Some(graph[to].label.clone()),
+                )
             } else {
-                site.edge_kind
+                let edge_kind = if graph[to].kind == NodeKind::Struct {
+                    EdgeKind::Instantiate
+                } else if site.edge_kind == EdgeKind::Instantiate
+                    && graph[from].language == Language::Python
+                    && !(graph[to].kind == NodeKind::Class || graph[to].label == "__init__")
+                {
+                    // A capitalized name that is no class: a plain call.
+                    EdgeKind::Call
+                } else if call.dispatch || is_trait_method(&graph, &index_of, to) {
+                    EdgeKind::Dispatch
+                } else {
+                    site.edge_kind
+                };
+                (to, call.target_id.clone(), edge_kind, site.detail.clone())
             };
             // `wire` and `typeRef` always have empty contexts and `is_awaited: false` (ADR 0005).
             let (contexts, is_awaited) = if matches!(edge_kind, EdgeKind::Wire | EdgeKind::TypeRef)
@@ -232,18 +250,18 @@ impl CodeGraph {
             };
             graph.add_edge(
                 from,
-                to,
+                to_idx,
                 CallEdge {
-                    id: format!("{}->{}#{}", site.caller_id, call.target_id, site.order),
+                    id: format!("{}->{}#{}", site.caller_id, to_id, site.order),
                     source: site.caller_id.clone(),
-                    target: call.target_id.clone(),
+                    target: to_id,
                     order: site.order,
                     edge_kind,
                     contexts,
                     is_awaited,
                     resolution: call.resolution,
                     is_back_edge: false,
-                    detail: site.detail.clone(),
+                    detail,
                 },
             );
         }
@@ -397,6 +415,25 @@ impl CodeGraph {
                     nodes.push(self.graph[neighbour].clone());
                 }
                 edges.push(edge.weight().clone());
+            }
+        }
+        // Variant construction targets the parent enum with the variant in `detail`.
+        if self.graph[symbol].is_rust_variant()
+            && let Some(parent_id) = self.graph[symbol].parent_id.as_deref()
+            && let Some(&parent) = self.index_of.get(parent_id)
+        {
+            let variant_name = self.graph[symbol].label.as_str();
+            for edge in self.graph.edges_directed(parent, Direction::Incoming) {
+                let weight = edge.weight();
+                if weight.edge_kind == EdgeKind::Instantiate
+                    && weight.detail.as_deref() == Some(variant_name)
+                {
+                    let caller = edge.source();
+                    if seen.insert(caller) {
+                        nodes.push(self.graph[caller].clone());
+                    }
+                    edges.push(weight.clone());
+                }
             }
         }
         // Rows and owned methods belong to their owner without an edge.

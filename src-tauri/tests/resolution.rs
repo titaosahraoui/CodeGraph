@@ -259,7 +259,7 @@ fn symbol_details_follow_the_project_from_snapshot_to_server_answers() {
         snapshot
             .edges
             .iter()
-            .all(|e| e.resolution == Resolution::Heuristic)
+            .all(|e| e.resolution == Resolution::Syntax)
     );
 
     // A depth-zero workflow omits both neighbours. The query still sees both.
@@ -299,8 +299,8 @@ fn server_answers_upgrade_edges_after_the_heuristic_snapshot() {
         .unwrap()
         .1;
     assert_eq!(
-        snapshot["project"]["heuristicEdgeCount"], 3,
-        "the snapshot is the heuristic graph"
+        snapshot["project"]["heuristicEdgeCount"], 0,
+        "the snapshot's local Rust calls are proven by syntax"
     );
     let batches: Vec<&Value> = events
         .iter()
@@ -368,7 +368,7 @@ fn a_language_without_a_server_reports_why_and_keeps_heuristic_edges() {
         graph
             .edges
             .iter()
-            .all(|e| e.resolution == maintrail_core::Resolution::Heuristic)
+            .all(|e| e.resolution == maintrail_core::Resolution::Syntax)
     );
 }
 

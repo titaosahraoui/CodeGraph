@@ -2,10 +2,13 @@
 
 use super::{FileAnalysis, LanguageAnalyzer};
 use crate::model::{Language, NodeKind};
+use std::collections::HashSet;
 
 mod calls;
 mod defs;
 mod imports;
+
+pub(crate) use calls::unwrap_type_path;
 
 pub struct RustAnalyzer;
 
@@ -45,16 +48,45 @@ impl LanguageAnalyzer for RustAnalyzer {
         };
         let (definitions, trait_impls) = defs::collect(rel_path, source, tree.root_node());
         analysis.trait_impls = trait_impls;
-        for (symbol, item) in definitions {
+        analysis.imports = imports::collect(source, tree.root_node());
+        let imported_non_std_names: HashSet<&str> = analysis
+            .imports
+            .iter()
+            .filter(|b| {
+                b.path
+                    .first()
+                    .is_some_and(|first| !matches!(first.as_str(), "std" | "core" | "alloc"))
+            })
+            .map(|b| b.local_name.as_str())
+            .collect();
+        for (symbol, item) in &definitions {
             if matches!(
                 symbol.node.kind,
                 NodeKind::Function | NodeKind::Method | NodeKind::Value
             ) {
-                calls::collect(&symbol.node.id, source, item, &mut analysis.call_sites);
+                let mut local_macros: HashSet<&str> = definitions
+                    .iter()
+                    .filter(|(other, _)| {
+                        other.node.kind == NodeKind::Macro
+                            && other.module == symbol.module
+                            && (other.enclosing_fn.is_none()
+                                || other.enclosing_fn == symbol.enclosing_fn)
+                    })
+                    .map(|(other, _)| other.name.as_str())
+                    .collect();
+                local_macros.extend(imported_non_std_names.iter().copied());
+                calls::collect(
+                    &symbol.node.id,
+                    source,
+                    *item,
+                    &local_macros,
+                    &mut analysis.call_sites,
+                );
             }
+        }
+        for (symbol, _) in definitions {
             analysis.symbols.push(symbol);
         }
-        analysis.imports = imports::collect(source, tree.root_node());
         analysis
     }
 }

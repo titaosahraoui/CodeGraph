@@ -121,6 +121,30 @@ describe("nodeDetails", () => {
     expect(details.methods?.map((m) => m.id)).toEqual([m1.id, m2.id]);
     expect(details.rows).toBeUndefined();
   });
+
+  it("attributes matching enum instantiate edges to the payload variant row", () => {
+    const rustBase = {
+      visibility: "pub", receiver: null, isUnsafe: false, isConst: false, abi: null,
+      cfg: [], derives: [], traitName: null, implType: null, row: null, fields: [],
+    };
+    const mode: CodeNode = { ...codeNode("f5.rs::Mode", 1), kind: "enum", rust: rustBase };
+    const fast: CodeNode = {
+      ...codeNode("f5.rs::Mode.Fast", 1), label: "Fast", kind: "value", parentId: mode.id,
+      rust: { ...rustBase, row: "variant", fields: ["u32"] },
+    };
+    const idle: CodeNode = {
+      ...codeNode("f5.rs::Mode.Idle", 1), label: "Idle", kind: "value", parentId: mode.id,
+      rust: { ...rustBase, row: "variant", fields: [] },
+    };
+    const pick = codeNode("f5.rs::pick", 2);
+    const variantEdge: CallEdge = {
+      ...edge(pick.id, mode.id, 1), edgeKind: "instantiate", resolution: "syntax", detail: "Fast",
+    };
+    const data: GraphData = { nodes: [mode, fast, idle, pick], edges: [variantEdge], cycles: [] };
+    expect(ids(nodeDetails(data, fast.id)!.incoming)).toEqual([pick.id]);
+    expect(nodeDetails(data, fast.id)!.incoming[0].guessed).toBeFalsy();
+    expect(nodeDetails(data, idle.id)!.incoming).toEqual([]);
+  });
 });
 
 describe("panelNodeIn", () => {

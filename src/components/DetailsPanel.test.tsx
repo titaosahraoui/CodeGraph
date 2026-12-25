@@ -161,3 +161,61 @@ test("omits Trace on a type and gives each owned method its own Trace button", (
   expect(html).toContain("Methods");
   expect(html).toContain(">Trace</button>");
 });
+
+test("explains that uses of constants and unit variants are not tracked", () => {
+  const rustBase = {
+    visibility: "pub", receiver: null, isUnsafe: false, isConst: true, abi: null,
+    cfg: [], derives: [], traitName: null, implType: null, row: null, fields: [],
+  };
+  const constant: CodeNode = { ...node, kind: "value", label: "MAX", rust: rustBase };
+  const staticWithCalls: CodeNode = {
+    ...node, kind: "value", label: "POOL", hasOutgoingTraversableEdge: true,
+    rust: { ...rustBase, isConst: false },
+  };
+  const unitVariant: CodeNode = {
+    ...node, kind: "value", label: "Idle",
+    rust: { ...rustBase, isConst: false, row: "variant", fields: [] },
+  };
+  const payloadVariant: CodeNode = {
+    ...node, kind: "value", label: "Fast",
+    rust: { ...rustBase, isConst: false, row: "variant", fields: ["u32"] },
+  };
+  const caller: CodeNode = { ...node, id: "src/main.rs::pick", label: "pick" };
+  for (const sym of [constant, staticWithCalls, unitVariant]) {
+    expect(render({ details: { node: sym, incoming: [], outgoing: [] } }))
+      .toContain("Uses of constants and unit variants are not tracked");
+  }
+  expect(render({ details: { node: payloadVariant, incoming: [], outgoing: [] } }))
+    .toContain("No callers found");
+  const fastHtml = render({
+    details: {
+      node: payloadVariant,
+      incoming: [{ node: caller, edgeKind: "instantiate", orders: [1], details: ["Fast"] }],
+      outgoing: [],
+    },
+  });
+  expect(fastHtml).toContain("pick");
+  expect(fastHtml).not.toContain("Uses of constants and unit variants are not tracked");
+});
+
+test("marks only guesses with ? and not syntax-proven edges", () => {
+  const callee: CodeNode = { ...node, id: "src/main.rs::helper", label: "helper" };
+  const html = render({
+    details: {
+      node,
+      incoming: [],
+      outgoing: [{ node: callee, edgeKind: "call", orders: [1], details: [] }],
+    },
+  });
+  expect(html).not.toContain("guess");
+  expect(html).not.toContain(">?<");
+  const guessed = render({
+    details: {
+      node,
+      incoming: [],
+      outgoing: [{ node: callee, edgeKind: "call", orders: [1], details: [], guessed: true }],
+    },
+  });
+  expect(guessed).toContain("1 guess");
+  expect(guessed).toContain(">?<");
+});

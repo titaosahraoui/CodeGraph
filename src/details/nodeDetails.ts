@@ -37,8 +37,16 @@ export function nodeDetails(graph: GraphData, nodeId: string, workflow?: GraphDa
     byId,
     steps,
   ).sort((a, b) => a.orders[0] - b.orders[0]);
+  const isVariantCall = (e: CallEdge) =>
+    Boolean(
+      node.rust?.row === "variant" &&
+        node.parentId &&
+        e.target === node.parentId &&
+        e.edgeKind === "instantiate" &&
+        e.detail === node.label,
+    );
   const incoming = neighbours(
-    graph.edges.filter((e) => e.target === nodeId),
+    graph.edges.filter((e) => e.target === nodeId || isVariantCall(e)),
     (e) => e.source,
     byId,
     steps,

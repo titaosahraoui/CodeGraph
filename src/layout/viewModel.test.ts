@@ -217,6 +217,10 @@ describe("edge flags and merging", () => {
     expect(guessed.style?.opacity).toBe(0.6);
     const confirmed = flowEdgeFor(edge(A, B, 1, { resolution: "lsp" }));
     expect(confirmed.style?.opacity).toBeUndefined();
+    const syntax = flowEdgeFor(edge(A, B, 1, { resolution: "syntax" }));
+    expect(syntax.data?.heuristic).toBe(false);
+    expect(syntax.data?.heuristicCount).toBe(0);
+    expect(syntax.style?.opacity).toBeUndefined();
   });
 
   it("keeps dashes on de-emphasized conditional edges", () => {

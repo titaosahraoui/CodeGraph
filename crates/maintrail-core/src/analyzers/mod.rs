@@ -8,6 +8,7 @@ mod typescript;
 
 pub use python::PythonAnalyzer;
 pub use rust::RustAnalyzer;
+pub(crate) use rust::unwrap_type_path as unwrap_rust_type_path;
 pub use typescript::TypeScriptAnalyzer;
 
 use crate::model::{CodeNode, Directive, EdgeKind, EntryKind, FlowContext, Language};
@@ -20,9 +21,18 @@ pub struct SourcePos {
     pub column: u32,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub enum Receiver {
     SelfValue,
+    /// `self.field.method()`: explicit one-step field receiver on the owning type.
+    SelfField { field: String },
+    /// `x.method()` where `x` has an explicit one-step receiver type path
+    /// (annotation or direct construction). `only_if_struct` restricts
+    /// `let x = Foo(..)` so function return values never infer a type.
+    Typed {
+        path: Vec<String>,
+        only_if_struct: bool,
+    },
     Other,
 }
 
@@ -37,6 +47,8 @@ pub enum CalleeExpr {
     Method { receiver: Receiver, name: String },
     /// `Foo { .. }`
     StructLiteral { type_name: String },
+    /// `foo!(..)` or `a::b::foo!(..)`: invocation of a macro.
+    Macro { segments: Vec<String> },
     /// `invoke("name", ..)` in a Tauri front end: the Rust command `name`.
     Command { name: String },
     /// Exact intra-file target symbol id known syntactically in Pass 1

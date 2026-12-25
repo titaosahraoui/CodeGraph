@@ -261,17 +261,30 @@ fn std_and_third_party_calls_are_dropped() {
 }
 
 #[test]
-fn every_resolved_edge_is_heuristic() {
+fn imported_and_same_file_calls_are_syntax_while_global_guesses_are_heuristic() {
     let a = analyze_project(&[
         (
             "src/main.rs",
-            "use crate::auth::login;\nfn main() { login(); local(); }\nfn local() {}\n",
+            "use crate::auth::login;\nfn main() { login(); local(); global_fn(); }\nfn local() {}\n",
         ),
         ("src/auth.rs", "pub fn login() {}\n"),
+        ("src/other.rs", "pub fn global_fn() {}\n"),
     ]);
-    let edges = a.graph.full().edges;
-    assert_eq!(edges.len(), 2);
-    assert!(edges.iter().all(|e| e.resolution == Resolution::Heuristic));
+    let by_target: BTreeMap<_, _> = a
+        .graph
+        .full()
+        .edges
+        .into_iter()
+        .map(|e| (e.target, e.resolution))
+        .collect();
+    assert_eq!(
+        by_target,
+        BTreeMap::from([
+            ("src/auth.rs::login".to_string(), Resolution::Syntax),
+            ("src/main.rs::local".to_string(), Resolution::Syntax),
+            ("src/other.rs::global_fn".to_string(), Resolution::Heuristic),
+        ])
+    );
 }
 
 #[test]
@@ -371,7 +384,7 @@ fn kinds_of(analysis: &Analysis, caller: &str) -> BTreeMap<String, EdgeKind> {
 }
 
 #[test]
-fn type_new_without_a_project_new_instantiates_the_struct() {
+fn type_new_without_a_project_new_does_not_invent_construction() {
     let a = analyze_project(&[
         (
             "src/main.rs",
@@ -383,28 +396,19 @@ fn type_new_without_a_project_new_instantiates_the_struct() {
             "pub struct Repo;\nimpl Repo { fn make() -> Self { Self::new() } }\n",
         ),
     ]);
-    assert_eq!(
-        kinds_of(&a, "src/main.rs::main"),
-        BTreeMap::from([
-            ("src/models.rs::Foo".to_string(), EdgeKind::Instantiate),
-            ("src/models.rs::Bar".to_string(), EdgeKind::Instantiate),
-        ])
-    );
-    assert_eq!(
-        kinds_of(&a, "src/repo.rs::Repo.make"),
-        BTreeMap::from([("src/repo.rs::Repo".to_string(), EdgeKind::Instantiate)])
-    );
+    assert_eq!(kinds_of(&a, "src/main.rs::main"), BTreeMap::new());
+    assert_eq!(kinds_of(&a, "src/repo.rs::Repo.make"), BTreeMap::new());
 }
 
 #[test]
-fn a_project_new_still_wins_over_the_struct() {
+fn a_project_new_is_a_call_not_an_instantiation() {
     let a = analyze_project(&[(
         "src/main.rs",
         "struct Foo;\nimpl Foo { fn new() -> Self { Foo } }\nfn main() { Foo::new(); }\n",
     )]);
     assert_eq!(
         kinds_of(&a, "src/main.rs::main"),
-        BTreeMap::from([("src/main.rs::Foo.new".to_string(), EdgeKind::Instantiate)])
+        BTreeMap::from([("src/main.rs::Foo.new".to_string(), EdgeKind::Call)])
     );
 }
 
