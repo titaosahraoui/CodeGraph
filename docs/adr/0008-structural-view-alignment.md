@@ -2,6 +2,8 @@
 
 Maintrail aligns **Overview**, **Folder view**, **Explorer**, and `MapDetailsPanel` with the taxonomy, edge model, and visual encoding from [ADR 0002](./0002-three-layer-node-taxonomy.md)–[ADR 0007](./0007-visual-encoding-layout-and-disclosure.md): theme-paired `ROLE_COLORS` reuse the exact 7 WCAG-AA semantic color families (adding `types`, `schema`, `config`, and `barrel`), structural `MapEdge`s switch to `(source, target, isTypeOnly)` merging with `mode: "static" | "lazy" | "mixed"`, `FileDetails.exports` replaces broken `string[]` with sorted `ExportEntry` mini symbol rows, and `Structure` splits `reachability_roots` from `overview_roots` so framework routes are never falsely flagged unreached without flooding **Overview**.
 
+Extended for Rust and Python by [ADR 0014](0014-rust-python-entries-and-structural-views.md).
+
 ## Considered Options
 
 - **Give all 21 roles distinct shade-tuned hues inside the 7 families:** rejected because it breaks Moody's Graphic Economy budget across the app and drifts from **File view** / **Legend** color meanings; role labels and tooltips distinguish specific roles instead.

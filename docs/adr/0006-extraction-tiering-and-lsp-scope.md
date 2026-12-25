@@ -2,6 +2,8 @@
 
 Maintrail **revises `docs/design.md` Q14** from *"purely a definition resolver"* to a bounded, read-only **resolution and type-enrichment oracle**: **tree-sitter + core cross-file resolution (Pass 1)** owns 100% of structural identity, node IDs, display labels, facets, compartments, and baseline metadata, while **`typescript-language-server` (Pass 2)** strictly refines edge targets, implicit `isTypeOnly` flags, `archetypeConfidence` (plus bounded one-way `heuristic` archetype corrections), and missing inferred signatures. Allowed LSP 3.17 requests are `textDocument/definition`, `textDocument/implementation`, `textDocument/typeDefinition`, and cached on-demand `textDocument/hover`; `documentSymbol`, `semanticTokens`, `references`, and `callHierarchy` are excluded.
 
+Extended for Rust and Python by [ADR 0013](0013-rust-python-server-upgrades.md).
+
 ## Considered Options
 
 - **Keep Q14 unchanged (`definition` + `implementation` only):** rejected because it leaves inferred return types unavailable and cannot verify indirect Express/Zod receiver types via `typeDefinition`.
