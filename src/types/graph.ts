@@ -29,7 +29,7 @@ export type Directive = "client" | "server";
 export type EdgeKind = "call" | "instantiate" | "render" | "dispatch" | "wire" | "typeRef";
 export type ImportMode = "static" | "lazy" | "mixed";
 export type FlowContext = "conditional" | "loop" | "callback";
-export type Resolution = "lsp" | "heuristic";
+export type Resolution = "lsp" | "syntax" | "heuristic";
 export type EntryKind = "main" | "route" | "command" | "test" | "reactRoot" | "module";
 export type Language = "rust" | "python" | "typescript";
 
@@ -139,6 +139,7 @@ const EXCLUDED_ROOT_KINDS = new Set<NodeKind>([
   "enum",
   "struct",
   "trait",
+  "macro",
   "external",
 ]);
 const INCLUDED_ROOT_KINDS = new Set<NodeKind>(["function", "method", "module"]);

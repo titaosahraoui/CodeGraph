@@ -24,7 +24,16 @@ fn show(callee: &CalleeExpr) -> String {
             receiver: Receiver::Other,
             name,
         } => format!(".{name}"),
+        CalleeExpr::Method {
+            receiver: Receiver::SelfField { field },
+            name,
+        } => format!("self.{field}.{name}"),
+        CalleeExpr::Method {
+            receiver: Receiver::Typed { path, .. },
+            name,
+        } => format!("({}).{name}", path.join("::")),
         CalleeExpr::StructLiteral { type_name } => format!("{type_name}{{}}"),
+        CalleeExpr::Macro { segments } => format!("{}!", segments.join("::")),
         CalleeExpr::Command { name } => format!("cmd:{name}"),
         CalleeExpr::Node { id } => format!("node:{id}"),
         CalleeExpr::ModuleExport {
@@ -63,7 +72,7 @@ fn owned(pairs: &[(&str, usize)]) -> Vec<(String, usize)> {
 #[test]
 fn method_chains_are_numbered_left_to_right() {
     let fa = analyze("fn f(x: X) { x.foo().bar(); }");
-    assert_eq!(order(&fa, "f"), owned(&[(".foo", 1), (".bar", 2)]));
+    assert_eq!(order(&fa, "f"), owned(&[("(X).foo", 1), (".bar", 2)]));
 }
 
 #[test]
@@ -105,7 +114,7 @@ fn path_calls_keep_their_segments_without_generics() {
 }
 
 #[test]
-fn new_and_struct_literals_are_instantiations() {
+fn struct_literals_are_instantiations_and_new_is_a_call() {
     let fa = analyze("fn f() { Foo::new(); Foo { a: g() }; m::Bar { }; Foo::build(); }");
     let kinds: Vec<_> = sites(&fa, "f")
         .iter()
@@ -114,10 +123,10 @@ fn new_and_struct_literals_are_instantiations() {
     assert_eq!(
         kinds,
         [
-            ("Foo::new".to_string(), EdgeKind::Instantiate),
+            ("Foo::new".to_string(), EdgeKind::Call),
             ("g".to_string(), EdgeKind::Call),
             ("Foo{}".to_string(), EdgeKind::Instantiate),
-            ("Bar{}".to_string(), EdgeKind::Instantiate),
+            ("m::Bar".to_string(), EdgeKind::Instantiate),
             ("Foo::build".to_string(), EdgeKind::Call),
         ]
     );
@@ -247,7 +256,7 @@ fn closures_passed_to_iterator_methods_are_loop_other_closures_callback() {
     assert_eq!(
         contexts(&fa, "f"),
         ctx(&[
-            (".iter", &[]),
+            ("(V).iter", &[]),
             ("h", &[Loop]),
             (".map", &[]),
             ("keep", &[Loop]),
@@ -334,7 +343,7 @@ fn turbofish_iterator_methods_still_make_their_closures_loop() {
     let fa = analyze("fn f(v: V) { v.iter().map::<u8, _>(|x| g(x)); }");
     assert_eq!(
         contexts(&fa, "f"),
-        ctx(&[(".iter", &[]), ("g", &[Loop]), (".map", &[])])
+        ctx(&[("(V).iter", &[]), ("g", &[Loop]), (".map", &[])])
     );
 }
 

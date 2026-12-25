@@ -212,13 +212,20 @@ fn all_heuristic(a: &Analysis) -> bool {
             .all(|e| e.resolution == Resolution::Heuristic)
 }
 
+fn all_static(a: &Analysis) -> bool {
+    a.graph.edges().count() == 2
+        && a.graph
+            .edges()
+            .all(|e| e.resolution == Resolution::Syntax)
+}
+
 #[test]
 fn a_server_that_stops_answering_falls_back_to_heuristics() {
     let fx = simple_project();
     let script = json!({ "hangDefinitions": true });
 
     let a = analyze(&fx.root(), &fx.resolver(script.clone()));
-    assert!(all_heuristic(&a));
+    assert!(all_static(&a));
 
     let fallback = fallback_of(&statuses(&fx.root(), &fx.resolver(script)));
     assert!(
@@ -233,7 +240,7 @@ fn a_server_that_crashes_falls_back_to_heuristics() {
     let script = json!({ "crashAfterDefinitions": 0 });
 
     let a = analyze(&fx.root(), &fx.resolver(script.clone()));
-    assert!(all_heuristic(&a));
+    assert!(all_static(&a));
 
     let fallback = fallback_of(&statuses(&fx.root(), &fx.resolver(script)));
     assert!(
@@ -247,7 +254,7 @@ fn a_missing_server_falls_back_with_a_reason() {
     let fx = simple_project();
     let resolver = LspResolver::new(&fx.root(), false, Servers::none(), fast_options());
 
-    assert!(all_heuristic(&analyze(&fx.root(), &resolver)));
+    assert!(all_static(&analyze(&fx.root(), &resolver)));
     assert_eq!(
         fallback_of(&statuses(&fx.root(), &resolver)),
         Some((
@@ -285,7 +292,7 @@ fn answers_before_a_crash_are_kept() {
         resolutions,
         BTreeSet::from([
             ("src/main.rs::a".to_string(), Resolution::Lsp),
-            ("src/main.rs::b".to_string(), Resolution::Heuristic),
+            ("src/main.rs::b".to_string(), Resolution::Syntax),
         ])
     );
 }
@@ -403,7 +410,7 @@ fn restricted_rust_checks_each_linked_project_and_its_ancestors_before_startup()
             message.contains(Path::new(file).file_name().unwrap().to_str().unwrap()),
             "{message}"
         );
-        assert!(all_heuristic(&analyze(&fx.root(), &resolver)));
+        assert!(all_static(&analyze(&fx.root(), &resolver)));
         assert!(!Path::new(&fx.record_path()).exists(), "{file}: {contents}");
     }
 }
@@ -554,7 +561,7 @@ fn a_definition_in_the_project_but_on_no_node_keeps_the_heuristic_edge() {
         edges(&a),
         BTreeSet::from([(
             "src/main.rs::main->src/main.rs::helper#1".to_string(),
-            Resolution::Heuristic,
+            Resolution::Syntax,
             EdgeKind::Call
         )])
     );

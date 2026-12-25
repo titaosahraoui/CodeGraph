@@ -114,7 +114,7 @@ fn an_external_answer_drops_the_edge_and_unanswered_sites_stay_heuristic() {
         edges(&refined),
         BTreeSet::from([(
             "src/main.rs::main->src/main.rs::make#2".to_string(),
-            Resolution::Heuristic,
+            Resolution::Syntax,
             EdgeKind::Call
         )])
     );

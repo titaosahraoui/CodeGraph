@@ -35,6 +35,11 @@ pub(super) fn resolve_site(site: &CallSite, index: &SymbolIndex) -> Option<Strin
             receiver: Receiver::Other,
             name,
         } => caller.any_method(name),
+        CalleeExpr::Method {
+            receiver: Receiver::SelfField { .. } | Receiver::Typed { .. },
+            ..
+        }
+        | CalleeExpr::Macro { .. } => None,
         CalleeExpr::Command { name } => command(index, name),
         CalleeExpr::StructLiteral { .. } => None,
         CalleeExpr::Node { id } => index.get(id),

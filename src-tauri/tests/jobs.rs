@@ -93,7 +93,7 @@ fn an_analysis_job_reports_progress_then_a_snapshot_and_opens_the_project() {
     );
     assert_eq!(snapshot["project"]["nodeCount"], 4);
     assert_eq!(snapshot["project"]["edgeCount"], 3);
-    assert_eq!(snapshot["project"]["heuristicEdgeCount"], 3);
+    assert_eq!(snapshot["project"]["heuristicEdgeCount"], 0);
     assert!(commands::get_workflow(&state, "src/main.rs::main", None).is_ok());
 }
 

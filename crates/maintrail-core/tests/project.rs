@@ -290,7 +290,7 @@ fn graph_serializes_to_the_documented_camel_case_shape() {
                 "id": "src/main.rs::main->src/main.rs::helper#1",
                 "source": "src/main.rs::main", "target": "src/main.rs::helper",
                 "order": 1, "edgeKind": "call", "contexts": [], "isAwaited": false,
-                "resolution": "heuristic", "isBackEdge": false
+                "resolution": "syntax", "isBackEdge": false
             }],
             "cycles": []
         })
@@ -423,9 +423,10 @@ fn every_enum_value_serializes_as_documented() {
     assert_eq!(
         names(vec![
             serde_json::to_value(Resolution::Lsp).unwrap(),
+            serde_json::to_value(Resolution::Syntax).unwrap(),
             serde_json::to_value(Resolution::Heuristic).unwrap(),
         ]),
-        ["lsp", "heuristic"]
+        ["lsp", "syntax", "heuristic"]
     );
     assert_eq!(
         names(vec![

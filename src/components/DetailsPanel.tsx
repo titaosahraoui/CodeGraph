@@ -240,7 +240,13 @@ export function DetailsPanel({
       {snippet.status === "ready" && <SourceView text={snippet.text} firstLine={startLine} />}
 
       <CallHeading title="Called by" calls={callers} countTests />
-      {!callers.length && <div className="details-muted">No callers found</div>}
+      {!callers.length && (
+        <div className="details-muted">
+          {hasUntrackedUses(node)
+            ? "Uses of constants and unit variants are not tracked"
+            : "No callers found"}
+        </div>
+      )}
       <CallRows {...rowProps} calls={callers.filter(c => !c.outsideTrace)} numbered={showOrder} />
       <CallHeading title="Calls" calls={callees} />
       {!callees.length && <div className="details-muted">No calls found</div>}
@@ -273,6 +279,16 @@ function SourceView({ text, firstLine }: { text: string; firstLine: number }) {
         </div>
       ))}
     </pre>
+  );
+}
+
+function hasUntrackedUses(node: CodeNode): boolean {
+  if (node.rust?.row === "variant") return node.rust.fields.length === 0;
+  return (
+    node.kind === "value" &&
+    !node.archetype &&
+    !node.python?.isProperty &&
+    (node.language === "rust" || !node.hasOutgoingTraversableEdge)
   );
 }
 

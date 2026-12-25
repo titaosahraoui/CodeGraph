@@ -29,7 +29,16 @@ fn show(callee: &CalleeExpr) -> String {
             receiver: Receiver::Other,
             name,
         } => format!(".{name}"),
+        CalleeExpr::Method {
+            receiver: Receiver::SelfField { field },
+            name,
+        } => format!("this.{field}.{name}"),
+        CalleeExpr::Method {
+            receiver: Receiver::Typed { path, .. },
+            name,
+        } => format!("({}).{name}", path.join(".")),
         CalleeExpr::StructLiteral { type_name } => format!("{type_name}{{}}"),
+        CalleeExpr::Macro { segments } => format!("{}!", segments.join(".")),
         CalleeExpr::Command { name } => format!("cmd:{name}"),
         CalleeExpr::Node { id } => format!("node:{id}"),
         CalleeExpr::ModuleExport {

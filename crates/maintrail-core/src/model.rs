@@ -101,6 +101,7 @@ pub enum FlowContext {
 #[serde(rename_all = "camelCase")]
 pub enum Resolution {
     Lsp,
+    Syntax,
     Heuristic,
 }
 
