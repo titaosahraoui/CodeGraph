@@ -626,10 +626,13 @@ fn methods_of_type<'a>(
         .collect()
 }
 
-/// Struct (enums included) and trait nodes: what a path segment before
+/// Type declarations that a path segment before
 /// `::` can name.
 fn is_type(s: &DefinedSymbol) -> bool {
-    matches!(s.node.kind, NodeKind::Struct | NodeKind::Trait)
+    matches!(
+        s.node.kind,
+        NodeKind::Struct | NodeKind::Enum | NodeKind::Trait | NodeKind::TypeAlias
+    )
 }
 
 /// Inherent methods shadow trait methods of the same name.
@@ -642,4 +645,96 @@ fn prefer_inherent(methods: Vec<&DefinedSymbol>) -> Vec<&DefinedSymbol> {
     } else {
         methods
     }
+}
+
+/// Relink on every analysis: a cached impl can outlive its defining file.
+pub(super) fn link_owner(symbol: &mut DefinedSymbol, index: &SymbolIndex) {
+    use crate::model::{OwnerCandidate, OwnerStatus};
+    let Some(facts) = &symbol.node.rust else {
+        return;
+    };
+    let (Some(written), Some(owner)) = (&facts.impl_type, &symbol.owner) else {
+        return;
+    };
+    let path = written.split('<').next().unwrap_or_default();
+    let segments: Vec<_> = if path.contains("::") {
+        path.split("::").map(String::from).collect()
+    } else {
+        vec![owner.clone()]
+    };
+    let scope = Scope {
+        module: index.module_of(symbol),
+        file: &symbol.node.file_path,
+    };
+    let mut types: Vec<_> = Paths { index }
+        .lookup(&scope, &segments, 0)
+        .unwrap_or_default()
+        .into_iter()
+        .filter(|s| is_type(s))
+        .collect();
+    types.sort_by_key(|s| &s.node.id);
+    types.dedup_by_key(|s| &s.node.id);
+    if types.is_empty() && symbol.enclosing_fn.is_some() {
+        return;
+    }
+    // Only classify a library owner on positive evidence. Missing project
+    // imports and arbitrary unknown names remain unresolved.
+    const BUILTINS: &[&str] = &[
+        "std", "core", "alloc", "Vec", "String", "Option", "Result", "Box", "Cow", "u8", "u16",
+        "u32", "u64", "u128", "usize", "i8", "i16", "i32", "i64", "i128", "isize", "str", "char",
+        "bool", "f32", "f64",
+    ];
+    let library = BUILTINS.contains(&segments[0].as_str())
+        || index
+            .file_scope(&symbol.node.file_path)
+            .is_some_and(|scope| {
+                scope.imports.iter().any(|binding| {
+                    binding.local_name == segments[0]
+                        && binding
+                            .path
+                            .first()
+                            .is_some_and(|s| matches!(s.as_str(), "std" | "core" | "alloc"))
+                })
+            });
+    let node = &mut symbol.node;
+    // Recompute the name even for cached impls whose old target disappeared.
+    if let Some(label) = &mut node.owner_label {
+        let args = label
+            .label
+            .find('<')
+            .map(|pos| &label.label[pos..])
+            .unwrap_or_default();
+        let (name, kind) = match types.as_slice() {
+            [target] => {
+                let name = match &target.node.owner_label {
+                    Some(prefix) => format!("{}::{}", prefix.label, target.name),
+                    None => target.name.clone(),
+                };
+                (name, Some(target.node.kind))
+            }
+            _ => (segments.join("::"), None),
+        };
+        label.label = format!("{name}{args}");
+        label.kind = kind;
+    }
+    node.owner_candidates.clear();
+    node.parent_id = None;
+    node.owner_status = Some(match types.as_slice() {
+        [target] => {
+            node.parent_id = Some(target.node.id.clone());
+            OwnerStatus::Resolved
+        }
+        [] if library => OwnerStatus::Library,
+        _ => {
+            node.owner_candidates = types
+                .iter()
+                .map(|s| OwnerCandidate {
+                    id: s.node.id.clone(),
+                    file_path: s.node.file_path.clone(),
+                    line: s.node.line_range.0,
+                })
+                .collect();
+            OwnerStatus::Unresolved
+        }
+    });
 }

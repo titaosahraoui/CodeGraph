@@ -17,6 +17,7 @@ const ARCHETYPE_ICON: Record<Archetype, string> = {
 
 const KIND_ICON: Record<NodeKind, string> = {
   function: "symbol-function",
+  macro: "symbol-function",
   method: "symbol-method",
   class: "symbol-class",
   struct: "symbol-structure",

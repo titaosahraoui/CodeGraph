@@ -505,3 +505,13 @@ describe("fileGraph", () => {
     expect(fileGraph(view, false).edges.map((e) => e.edgeKind)).toEqual(["call"]);
   });
 });
+
+it("keeps Rust variants selectable by ID without drawing standalone cards", () => {
+  const mode = sym("Mode", { language: "rust", kind: "enum" });
+  const fast = sym("Mode.Fast", { language: "rust", kind: "value", parentId: mode.id,
+    rust: { visibility: null, receiver: null, isUnsafe: false, isConst: false, abi: null,
+      cfg: [], derives: [], traitName: null, implType: null, row: "variant", fields: ["u32"] } });
+  const result = model({ nodes: [mode, fast] });
+  expect(find(result, fast.id)).toBeUndefined();
+  expect(result.rail[0].rows).toEqual([fast]);
+});

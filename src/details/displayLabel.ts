@@ -8,9 +8,16 @@ export function displayLabel(node: Pick<CodeNode, "displayLabel" | "label">): st
 
 /** With its owner in front, for a member drawn away from its container: `User.greet`, `Suite › adds two`. */
 export function qualifiedLabel(
-  node: Pick<CodeNode, "displayLabel" | "label" | "ownerLabel" | "archetype" | "parentId">,
+  node: Pick<CodeNode, "displayLabel" | "label" | "ownerLabel" | "archetype" | "parentId"> & Partial<Pick<CodeNode, "language" | "rust">>,
 ): string {
   const name = displayLabel(node);
+  if (node.language === "rust") {
+    const owner = node.ownerLabel?.label;
+    if (!owner) return name;
+    const trait = node.rust?.traitName;
+    if (trait) return `<${owner} as ${trait}>::${name}`;
+    return owner + (/^(task|callback) /.test(name) ? " \u203a " : "::") + name;
+  }
   const owner = node.ownerLabel?.label ?? (node.parentId && symbolPath(node.parentId));
   if (!owner) return name;
   const isIdentifier = node.archetype !== "test" && /^[\w$#]+$/.test(name);

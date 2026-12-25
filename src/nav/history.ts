@@ -5,13 +5,13 @@
 import { qualifiedLabel } from "../details/displayLabel";
 
 /** What `qualifiedLabel` needs to name the root of a trace. */
-type TraceRoot = { id: string } & Parameters<typeof qualifiedLabel>[0];
+type TraceRoot = { id: string; filePath?: string; lineRange?: [number, number] } & Parameters<typeof qualifiedLabel>[0];
 
 export type View =
   | { kind: "overview"; expanded: string[] }
   | { kind: "folder"; path: string }
   | { kind: "file"; path: string }
-  | { kind: "workflow"; rootId: string; rootLabel: string }
+  | { kind: "workflow"; rootId: string; rootLabel: string; rootFile?: string }
   | { kind: "full" };
 
 export interface History {
@@ -23,7 +23,13 @@ export const OVERVIEW: View = { kind: "overview", expanded: [] };
 
 /** The workflow from `root`. */
 export function traceOf(root: TraceRoot): View {
-  return { kind: "workflow", rootId: root.id, rootLabel: qualifiedLabel(root) };
+  const line = root.rust?.duplicateLabel && root.lineRange ? `:${root.lineRange[0]}` : "";
+  return {
+    kind: "workflow",
+    rootId: root.id,
+    rootLabel: qualifiedLabel(root) + line,
+    ...(root.language === "rust" && { rootFile: root.filePath }),
+  };
 }
 
 export function initialHistory(view: View = OVERVIEW): History {
@@ -113,7 +119,7 @@ export function breadcrumbs(view: View): Crumb[] {
       crumbs.push({ label: baseName(view.path), view });
       break;
     case "workflow": {
-      const [file] = view.rootId.split("::");
+      const file = view.rootFile ?? view.rootId.split("::")[0];
       folders(parentOf(file));
       crumbs.push({ label: baseName(file), view: { kind: "file", path: file } });
       crumbs.push({ label: `trace: ${view.rootLabel}`, view });

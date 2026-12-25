@@ -234,13 +234,14 @@ pub fn reanalyze_job(
 }
 
 fn finish_job(
-    project: ProjectAnalysis,
+    mut project: ProjectAnalysis,
     resolver: &dyn CallResolver,
     job: &JobControl,
 ) -> Result<Analysis, AnalyzeError> {
     job.check()?;
     job.report(Phase::Indexing, 0, 1);
-    let index = SymbolIndex::build(&project);
+    let mut index = SymbolIndex::build(&project);
+    index.link_rust_owners(&mut project);
     job.report(Phase::Indexing, 1, 1);
     job.check()?;
     job.report(Phase::Resolving, 0, 1);

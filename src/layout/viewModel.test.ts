@@ -151,7 +151,7 @@ describe("toFlowElements", () => {
     const trace: GraphData = {
       nodes: [
         codeNode("src/App.tsx::App", { archetype: "component" }),
-        codeNode("src/App.tsx::App.save", { label: "save", parentId: "src/App.tsx::App", ownerLabel: { label: "App" } }),
+        codeNode("src/App.tsx::App.save", { language: "typescript", label: "save", parentId: "src/App.tsx::App", ownerLabel: { label: "App" } }),
       ],
       edges: [edge("src/App.tsx::App", "src/App.tsx::App.save", 1, { edgeKind: "wire" })],
       cycles: [],

@@ -1,5 +1,5 @@
 import { Handle, Position, type NodeProps } from "@xyflow/react";
-import { directiveLabel, displayLabel } from "../details/displayLabel";
+import { directiveLabel, displayLabel, qualifiedLabel } from "../details/displayLabel";
 import { formatScopedPath } from "../details/pathSuffix";
 import { IN_RIGHT, NODE_HEIGHT, NODE_WIDTH, OUT_LEFT } from "../layout/nodeGeometry";
 import { CONTAINER_KINDS, type CodeFlowNode, type CodeFlowNodeData } from "../layout/viewModel";
@@ -22,8 +22,9 @@ function nodeAccentVar(node: CodeNode): string {
   return `var(--${node.language})`;
 }
 
-function modifierChips({ node, directive }: CodeFlowNodeData): string[] {
-  const chips: string[] = [];
+function modifierChips({ node, directive, label }: CodeFlowNodeData): string[] {
+  const chips: string[] = [...(node.rust?.cfg ?? [])];
+  if (node.rust?.traitName && label === node.label) chips.unshift(node.rust.traitName);
   if (node.isDefaultExport) chips.push("default");
   if (node.isAsync) chips.push("async");
   if ((node.overloadCount ?? 0) >= 2) chips.push(`${node.overloadCount} overloads`);
@@ -48,7 +49,7 @@ export function cardProps(data: CodeFlowNodeData) {
     .filter(Boolean)
     .join(" ");
   const title = [
-    node.id,
+    node.language === "rust" ? qualifiedLabel(node) : node.id,
     `${node.archetype ?? node.kind} · ${node.filePath}:${node.lineRange[0]}`,
     promotedBy && `Shown here because of ${promotedBy}`,
     // A frame lists these itself.
@@ -75,7 +76,7 @@ export function CardBands({ data }: { data: CodeFlowNodeData }) {
           <span className="entry-marker codicon codicon-play" aria-label="Entry point" title="Entry point" />
         )}
         <SymbolGlyph kind={node.kind} archetype={node.archetype} />
-        <span className="flow-node-label">{data.label ?? displayLabel(node)}</span>
+        <span className="flow-node-label">{data.label ?? (node.language === "rust" ? qualifiedLabel(node) : displayLabel(node))}</span>
         {chips.length > 0 && (
           <span className="node-chips">
             {chips.map((chip) => (

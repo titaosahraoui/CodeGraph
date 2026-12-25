@@ -14,6 +14,7 @@ export interface NeighbourCall {
 }
 
 export interface NodeDetails {
+  rows?: CodeNode[];
   node: CodeNode;
   /** Callers, by file then line. */
   incoming: NeighbourCall[];
@@ -40,7 +41,8 @@ export function nodeDetails(graph: GraphData, nodeId: string): NodeDetails | und
       a.node.lineRange[0] - b.node.lineRange[0] ||
       a.node.id.localeCompare(b.node.id),
   );
-  return { node, incoming, outgoing };
+  const rows = graph.nodes.filter((child) => child.parentId === nodeId && child.rust?.row);
+  return { node, incoming, outgoing, ...(rows.length && { rows }) };
 }
 
 function neighbours(

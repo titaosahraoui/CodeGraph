@@ -153,7 +153,7 @@ export function toFlowElements(
   graph: GraphData,
   rootId?: string,
 ): { nodes: WorkflowNode[]; edges: WorkflowEdge[] } {
-  let shown = traceGraph(graph, rootId).nodes;
+  let shown = traceGraph(graph, rootId).nodes.filter((n) => !n.rust?.row);
   if (rootId === undefined && shown.length > 1) {
     const connected = connectedIds(graph);
     shown = shown.filter((n) => !CONTAINER_KINDS.has(n.kind) || connected.has(n.id));

@@ -118,6 +118,7 @@ const ARCHETYPE_FAMILY: Record<Archetype, SemanticFamily> = {
 
 const KIND_FAMILY: Record<NodeKind, SemanticFamily> = {
   function: "logic",
+  macro: "logic",
   method: "logic",
   class: "logic",
   struct: "logic",

@@ -97,3 +97,12 @@ describe("breadcrumbs", () => {
     expect(breadcrumbs({ kind: "folder", path: "a/b" }).map((c) => c.label)).toEqual(["Overview", "a/", "b/"]);
   });
 });
+
+it("uses file facts and disambiguates duplicate Rust labels by line", () => {
+  const rust = { visibility: null, receiver: null, isUnsafe: false, isConst: false, abi: null,
+    cfg: ["cfg(windows)"], derives: [], traitName: null, implType: null, row: null, fields: [] };
+  const root = { language: "rust" as const, filePath: "src/lib.rs", id: "opaque@L9", label: "sep", rust };
+  expect(breadcrumbs(traceOf(root)).map((item) => item.label)).toEqual(["Overview", "src/", "lib.rs", "trace: sep"]);
+  const duplicate = traceOf({ ...root, lineRange: [9, 9], rust: { ...rust, duplicateLabel: true } });
+  expect(breadcrumbs(duplicate).pop()?.label).toBe("trace: sep:9");
+});

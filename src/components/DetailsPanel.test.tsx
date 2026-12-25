@@ -65,6 +65,7 @@ test("offers a trace from every traceable symbol, and from no other", () => {
 describe("callers and callees", () => {
   const save: CodeNode = {
     ...node,
+    language: "typescript",
     id: "src/ui/form/index.tsx::Form.save",
     label: "save",
     ownerLabel: { label: "Form" },
@@ -91,4 +92,26 @@ describe("callers and callees", () => {
   it("count call sites and name what they are for instead of steps outside a workflow", () => {
     expect(row({ showOrder: false })).toBe("wire Form.save ×2 onBlur, onClick index.tsx:12");
   });
+});
+
+test("shows conditional Rust owners and candidate locations without exposing IDs", () => {
+  const panel = render({
+    details: {
+      node: {
+        ...node, id: "opaque@L6", label: "start", ownerLabel: { label: "Other" },
+        ownerStatus: "unresolved",
+        ownerCandidates: [
+          { id: "win-owner", filePath: "win.rs", line: 3 },
+          { id: "unix-owner", filePath: "unix.rs", line: 5 },
+        ],
+        rust: { visibility: null, receiver: "&self", isUnsafe: false, isConst: false, abi: null,
+          cfg: ["cfg(unix)"], derives: [], traitName: null, implType: "Other", row: null, fields: [] },
+      },
+      incoming: [], outgoing: [],
+    },
+  });
+  for (const fact of ["Other::start", "cfg(unix)", "Owner unresolved", "win.rs:3", "unix.rs:5"]) {
+    expect(panel).toContain(fact);
+  }
+  expect(panel).not.toContain("@L6");
 });

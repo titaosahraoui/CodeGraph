@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { displayLabel } from "../details/displayLabel";
+import { displayLabel, qualifiedLabel } from "../details/displayLabel";
 import { exportRow, relativeSpecifier } from "../details/exportRow";
 import type { RailCompartment, RailMode } from "../layout/disclosure";
 import { railRows, type RailSection } from "../layout/fileView";
@@ -149,18 +149,18 @@ function DeclarationRow({
   selected: boolean;
   onSelect: (nodeId: string) => void;
 }) {
-  const chips = [node.isDefaultExport ? "default" : node.isExported && "export"];
+  const chips = [...(node.rust?.cfg ?? []), node.isDefaultExport ? "default" : node.isExported && "export"];
   return (
     <MiniSymbolRow
-      label={displayLabel(node)}
+      label={node.rust ? qualifiedLabel(node) : displayLabel(node)}
       kind={node.kind}
       archetype={node.archetype}
       archetypeConfidence={node.archetypeConfidence}
       isAmbient={node.isAmbient}
-      detail={node.summary || node.signature}
+      detail={node.rust ? "Line " + node.lineRange[0] : node.summary || node.signature}
       chips={chips.filter((c): c is string => Boolean(c))}
       selected={selected}
-      title={`${node.id}\n${node.archetype ?? node.kind} · line ${node.lineRange[0]}`}
+      title={`${node.rust ? qualifiedLabel(node) : node.id}\n${node.archetype ?? node.kind} · line ${node.lineRange[0]}`}
       onClick={() => onSelect(node.id)}
     />
   );
