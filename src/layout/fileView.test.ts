@@ -4,7 +4,6 @@ import type { FileView, ReExportEntry } from "../types/structure";
 import { HOOK_ROW, RETURNS_ROW } from "./fileViewLayout";
 import {
   fileFolds,
-  fileGraph,
   fileViewModel,
   railRows,
   type FileViewOptions,
@@ -484,24 +483,5 @@ describe("railRows", () => {
     expect([capped.rows.length, capped.hidden]).toEqual([12, 3]);
     const all = railRows(section(15), ["reExports"]);
     expect([all.rows.length, all.hidden]).toEqual([15, 0]);
-  });
-});
-
-describe("fileGraph", () => {
-  it("holds the symbols and edges in view, so details never outlive a card", () => {
-    const card = sym("Card");
-    const user = sym("User", { filePath: "types.ts", kind: "interface" });
-    const api = sym("api", { filePath: "api.ts" });
-    const props = sym("Props", { kind: "interface" });
-    const view = fileView({
-      nodes: [card, props],
-      outgoing: [api, user],
-      edges: [edge(card.id, api.id), edge(card.id, user.id, { edgeKind: "typeRef" })],
-    });
-    const ids = (showTypes: boolean) => fileGraph(view, showTypes).nodes.map((n) => n.id);
-    // The file's own declarations stay: they are in the rail.
-    expect(ids(false)).toEqual([card.id, props.id, api.id]);
-    expect(ids(true)).toEqual([card.id, props.id, api.id, user.id]);
-    expect(fileGraph(view, false).edges.map((e) => e.edgeKind)).toEqual(["call"]);
   });
 });

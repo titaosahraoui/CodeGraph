@@ -235,6 +235,48 @@ fn names(events: &[(String, Value)]) -> Vec<&str> {
 }
 
 #[test]
+fn symbol_details_follow_the_project_from_snapshot_to_server_answers() {
+    use maintrail_core::Resolution;
+
+    let tmp = TempDir::new().unwrap();
+    let (state, _) = state_with(&tmp, Script::ConfirmAll);
+    let job = commands::start_job(&state, JobRequest::Open(fixture("hello"))).unwrap();
+    let greet = "src/main.rs::greet";
+    let before = Mutex::new(None);
+    job.run(&state, &|event| {
+        if matches!(event, JobEvent::Snapshot { .. }) {
+            *before.lock().unwrap() = Some(commands::get_symbol_details(&state, greet).unwrap());
+        }
+    })
+    .unwrap();
+
+    let snapshot = before.into_inner().unwrap().unwrap();
+    assert_eq!(snapshot.nodes.len(), 3);
+    assert_eq!(snapshot.edges.len(), 2);
+    assert!(snapshot.edges.iter().any(|e| e.target == greet));
+    assert!(snapshot.edges.iter().any(|e| e.source == greet));
+    assert!(
+        snapshot
+            .edges
+            .iter()
+            .all(|e| e.resolution == Resolution::Heuristic)
+    );
+
+    // A depth-zero workflow omits both neighbours. The query still sees both.
+    let trace = commands::get_workflow(&state, greet, Some(0)).unwrap();
+    assert!(trace.edges.is_empty());
+    let current = commands::get_symbol_details(&state, greet).unwrap();
+    assert_eq!(current.edges.len(), 2);
+    assert!(
+        current
+            .edges
+            .iter()
+            .all(|e| e.resolution == Resolution::Lsp)
+    );
+    assert!(commands::get_symbol_details(&state, "missing").is_err());
+}
+
+#[test]
 fn server_answers_upgrade_edges_after_the_heuristic_snapshot() {
     let tmp = TempDir::new().unwrap();
     let (state, _) = state_with(&tmp, Script::ConfirmAll);

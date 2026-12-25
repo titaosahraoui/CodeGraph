@@ -10,6 +10,7 @@ import {
   getHoverSignatures,
   getOverview,
   getProjectTree,
+  getSymbolDetails,
   getWorkflow,
   installLanguageServer,
   listLanguageServers,
@@ -38,7 +39,7 @@ import { fallbackMessage, resolutionReducer } from "./jobs/serverResolution";
 import { enrich, enrichCards, hoverTargets } from "./jobs/hover";
 import { INITIAL_DISCLOSURE, disclosureReducer, fileDisclosure, railMode } from "./layout/disclosure";
 import { layoutLeftToRight } from "./layout/elkLayout";
-import { fileFolds, fileGraph, fileViewModel, type FileViewModel } from "./layout/fileView";
+import { fileFolds, fileViewModel, type FileViewModel } from "./layout/fileView";
 import { layoutFileView } from "./layout/fileViewLayout";
 import { collapsedGroupOf, fullGraphGrouping, groupElements, type GroupedNode, type GroupMode } from "./layout/grouping";
 import { locateNodes, projectFiles } from "./layout/locate";
@@ -582,15 +583,34 @@ export default function App() {
   }, [flow, files, decorate]);
   const cycles = useMemo(() => cycleRows(flow.cycles, flow.trace?.nodes ?? [], files.suffixes), [flow, files]);
 
-  // Shown only while the node is in the graph on the canvas.
-  const panelDetails = useMemo(
-    () => {
-      const graph = trace ?? (structural?.kind === "file" ? fileGraph(structural.view, showTypes) : null);
-      if (!graph || !panelNodeId) return undefined;
-      return nodeDetails({ ...graph, nodes: graph.nodes.map(node => enrich(node, metadata)) }, panelNodeId);
-    },
-    [trace, structural, panelNodeId, showTypes, metadata],
-  );
+  // A selection can outlive its card. Refresh even when the open view has no graph.
+  const jobId = resolution?.jobId;
+  const [symbol, setSymbol] = useState<{ nodeId: string; jobId?: number; graph: GraphData }>();
+  useEffect(() => {
+    if (!panelNodeId) {
+      setSymbol(undefined);
+      return;
+    }
+    let cancelled = false;
+    void getSymbolDetails(panelNodeId).then(
+      graph => {
+        if (!cancelled) setSymbol({ nodeId: panelNodeId, jobId, graph });
+      },
+      error => {
+        if (cancelled) return;
+        setSymbol(undefined);
+        setError(String(error));
+      },
+    );
+    return () => { cancelled = true; };
+  }, [panelNodeId, jobId, resolutionRevision]);
+  const workflow = current.kind === "workflow" ? trace ?? undefined : undefined;
+  const panelDetails = useMemo(() => {
+    if (!symbol || symbol.nodeId !== panelNodeId || symbol.jobId !== jobId) return undefined;
+    const { graph } = symbol;
+    const nodes = graph.nodes.map(node => enrich(node, metadata));
+    return nodeDetails({ ...graph, nodes }, panelNodeId, workflow);
+  }, [symbol, panelNodeId, jobId, metadata, workflow]);
 
   /** From the details panel: show `nodeId`, expanding its collapsed group first. */
   function selectAndCenter(nodeId: string) {
@@ -638,7 +658,6 @@ export default function App() {
 
   const shownFile = flow.file;
   const fileNodes = structural?.kind === "file" ? structural.view.nodes : undefined;
-  const jobId = resolution?.jobId;
   const revision = resolution?.serverRevision;
   const unavailable = resolution?.fallbacks.some(s => s.language === "typescript");
   // Retry unanswered requests after a pass, including a file opened during indexing.
@@ -657,7 +676,7 @@ export default function App() {
     );
   }, [fileNodes, panelDetails, jobId, job, unavailable, requested, signatures]);
   const barrelShown = shownFile?.model.barrel ?? false;
-  const selectedNodeId = panelDetails ? panelNodeId : null;
+  const selectedNodeId = panelNodeId;
   // The root as the graph shown names it: an effect's name follows its dependencies.
   const root = current.kind === "workflow" ? view?.graph.nodes.find((n) => n.id === current.rootId) : undefined;
 

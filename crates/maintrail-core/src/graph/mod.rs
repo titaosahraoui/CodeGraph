@@ -367,6 +367,34 @@ impl CodeGraph {
         changes
     }
 
+    /// The symbol and every incident site, independent of traversal and view filters.
+    pub fn symbol_details(&self, id: &str) -> Option<GraphData> {
+        let symbol = *self.index_of.get(id)?;
+        let mut seen = std::collections::HashSet::from([symbol]);
+        let mut nodes = vec![self.graph[symbol].clone()];
+        let mut edges = Vec::new();
+        for direction in [Direction::Incoming, Direction::Outgoing] {
+            for edge in self.graph.edges_directed(symbol, direction) {
+                let neighbour = match direction {
+                    Direction::Incoming => edge.source(),
+                    // Recursive calls already arrived through the incoming iterator.
+                    Direction::Outgoing if edge.target() == symbol => continue,
+                    Direction::Outgoing => edge.target(),
+                };
+                if seen.insert(neighbour) {
+                    nodes.push(self.graph[neighbour].clone());
+                }
+                edges.push(edge.weight().clone());
+            }
+        }
+        Some(GraphData {
+            nodes,
+            edges,
+            cycles: Vec::new(),
+            truncated: Vec::new(),
+        })
+    }
+
     /// The whole graph.
     pub fn full(&self) -> GraphData {
         GraphData {
