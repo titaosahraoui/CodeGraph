@@ -245,7 +245,7 @@ fn pyright_resolves_inferred_receivers_and_leaves_duck_typing_heuristic() {
         dir.path(),
         &[("service.py", PY_SERVICE), ("main.py", PY_MAIN)],
     );
-    let resolver = LspResolver::new(dir.path(), false, server(&PYRIGHT), LspOptions::default());
+    let resolver = LspResolver::new(dir.path(), true, server(&PYRIGHT), LspOptions::default());
 
     let a = analyze(dir.path(), &resolver);
     resolver.shutdown();

@@ -840,6 +840,17 @@ export default function App() {
                         <span>
                           {languageName(status.language)} · {fallbackMessage(status)}
                         </span>
+                        {status.fallback?.reason === "untrusted" && project && !project.trusted && (
+                          <button
+                            type="button"
+                            className="toolbar-button"
+                            disabled={installing !== null || job !== null}
+                            title="Allow language servers to run project code and reanalyze"
+                            onClick={() => toggleTrust(true)}
+                          >
+                            Trust project
+                          </button>
+                        )}
                         {installable &&
                           (server.installBlocker ? (
                             <span className="fallback-blocker">{server.installBlocker}</span>
@@ -996,10 +1007,9 @@ export default function App() {
             disabled={job !== null}
             onClick={() => toggleTrust(!project.trusted)}
             title={
-              (project.trusted
-                ? "Trusted: language servers run this project's build scripts & proc macros. Click to restrict."
-                : "Restricted: language servers do not run this project's code. Click to trust it ") +
-              "(rust-analyzer build scripts and proc macros resolve macro-heavy code better; only for code you trust)."
+              project.trusted
+                ? "Language servers may run project code. Click to restrict."
+                : "Restricted Mode limits language servers. Click to trust this project and allow it to run code."
             }
           >
             <span className={`codicon codicon-${project.trusted ? "unlock" : "shield"}`} />{" "}

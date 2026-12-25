@@ -125,18 +125,18 @@ impl Servers {
 }
 
 /// `initializationOptions` for `kind`, started by `launch`, serving the
-/// project at `root`.
+/// supplied linked Rust projects.
 pub(crate) fn initialization_options(
     kind: &ServerKind,
     launch: &ServerLaunch,
-    root: &Path,
+    manifests: &[PathBuf],
     trusted: bool,
 ) -> Value {
     match kind.language {
         // Build scripts and proc macros run the project's code: only when trusted.
         // Checking runs build scripts too, so it stays off.
         Language::Rust => json!({
-            "linkedProjects": linked_projects(root)
+            "linkedProjects": manifests
                 .iter()
                 .map(|p| p.display().to_string())
                 .collect::<Vec<_>>(),

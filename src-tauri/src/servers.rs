@@ -106,7 +106,9 @@ pub type ResolverFactory = dyn Fn(&Path, bool) -> Arc<dyn ServerResolver> + Send
 pub fn detecting_resolvers(app_data: &Path) -> Box<ResolverFactory> {
     let app_data = app_data.to_path_buf();
     Box::new(move |root, trusted| {
-        let servers = maintrail_lsp::detect(&path_var(), &app_data);
+        let servers = maintrail_lsp::detect_for_project(
+            &path_var(), &app_data, (!trusted).then_some(root),
+        );
         Arc::new(LspResolver::new(
             root,
             trusted,

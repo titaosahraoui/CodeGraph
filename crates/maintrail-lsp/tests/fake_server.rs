@@ -373,6 +373,59 @@ fn received_options(fx: &Fixture, trusted: bool) -> Value {
 }
 
 #[test]
+fn restricted_rust_checks_each_linked_project_and_its_ancestors_before_startup() {
+    for (file, contents) in [
+        ("crate/.cargo/config.toml", "build.rustc = './tool'"),
+        ("../.cargo/config", "[build]\nrustc-wrapper = './tool'"),
+        (".cargo/config", "build.rustc-workspace-wrapper = './tool'"),
+        (".cargo/config.toml", "env.RUSTC = './tool'"),
+        (".cargo/config.toml", "include = ['other.toml']"),
+        (".cargo/config.toml", "term.future = true"),
+        (".cargo/config.toml", "build.jobs = { rustc = './tool' }"),
+        (".cargo/config.toml", "[broken"),
+        ("rust-toolchain", "./tool"),
+        ("../rust-toolchain.toml", "[toolchain]\npath = './tool'"),
+        (
+            "crate/rust-toolchain",
+            "[toolchain]\nchannel = 'stable'\nunknown = true",
+        ),
+        ("rust-analyzer.toml", "cargo.buildScripts.enable = true"),
+    ] {
+        let fx = Fixture::new(&[
+            ("crate/Cargo.toml", "[package]\nname = 'p'"),
+            ("crate/src/main.rs", SIMPLE),
+            (file, contents),
+        ]);
+        let resolver = fx.resolver(json!({"recordStart": fx.record_path()}));
+        let (reason, message) = fallback_of(&statuses(&fx.root(), &resolver)).expect(contents);
+        assert_eq!(reason, FallbackReason::Untrusted);
+        assert!(
+            message.contains(Path::new(file).file_name().unwrap().to_str().unwrap()),
+            "{message}"
+        );
+        assert!(all_heuristic(&analyze(&fx.root(), &resolver)));
+        assert!(!Path::new(&fx.record_path()).exists(), "{file}: {contents}");
+    }
+}
+
+#[test]
+fn known_settings_allow_restricted_rust_and_trust_allows_a_wrapper() {
+    let fx = Fixture::new(&[
+        ("Cargo.toml", "[package]\nname = 'p'"),
+        ("src/main.rs", MAIN),
+        (".cargo/config.toml", "term.color = 'auto'\nbuild.jobs = 2"),
+        ("rust-toolchain.toml", "[toolchain]\nchannel = 'stable'"),
+    ]);
+    assert_eq!(received_options(&fx, false)["procMacro"]["enable"], false);
+    std::fs::write(
+        fx.root().join(".cargo/config.toml"),
+        "build.rustc-wrapper = './tool'",
+    )
+    .unwrap();
+    assert_eq!(received_options(&fx, true)["procMacro"]["enable"], true);
+}
+
+#[test]
 fn an_untrusted_project_starts_rust_analyzer_without_build_scripts_or_proc_macros() {
     let options = received_options(&simple_project(), false);
     assert_eq!(options["cargo"]["buildScripts"]["enable"], false);
@@ -753,10 +806,51 @@ fn an_untrusted_project_is_not_served_by_its_own_typescript() {
 fn py_resolver(fx: &Fixture, script: Value) -> LspResolver {
     LspResolver::new(
         &fx.root(),
-        false,
+        true,
         Servers::only(Language::Python, fx.launch(script)),
         fast_options(),
     )
+}
+
+#[test]
+fn restricted_python_never_starts_even_with_a_local_fallback_and_trust_selects_venv() {
+    let venv = if cfg!(windows) {
+        ".venv/Scripts/python.exe"
+    } else {
+        ".venv/bin/python"
+    };
+    let fx = Fixture::new(&[
+        (
+            "app.py",
+            "def a():\n    f()\n    g()\ndef f(): pass\ndef g(): pass\n",
+        ),
+        ("python", "exit 1"),
+        ("python.exe", ""),
+        (venv, ""),
+    ]);
+    let script = json!({"recordStart": fx.record_path()});
+    let restricted = LspResolver::new(
+        &fx.root(),
+        false,
+        Servers::only(Language::Python, fx.launch(script)),
+        fast_options(),
+    );
+    let (reason, message) = fallback_of(&statuses(&fx.root(), &restricted)).unwrap();
+    assert_eq!(reason, FallbackReason::Untrusted);
+    assert!(message.contains("python"));
+    assert!(all_heuristic(&analyze(&fx.root(), &restricted)));
+    assert!(!Path::new(&fx.record_path()).exists());
+
+    let settings = fx.dir.path().join("settings.json");
+    analyze(
+        &fx.root(),
+        &py_resolver(&fx, json!({"recordSettings": settings})),
+    );
+    let received: Value = serde_json::from_slice(&std::fs::read(settings).unwrap()).unwrap();
+    assert_eq!(
+        received["python"]["pythonPath"],
+        json!(fx.root().join(venv))
+    );
 }
 
 #[test]
@@ -782,7 +876,7 @@ fn python_files_open_as_python_and_the_server_starts_rooted_at_the_project() {
     assert_eq!(lines, ["app/a.py python", "app/b.py python"]);
     let params: Value =
         serde_json::from_str(&std::fs::read_to_string(fx.record_path()).unwrap()).unwrap();
-    // No interpreter or virtualenv is configured: pyright finds its own.
+    // Without a .venv, trusted Pyright finds its own interpreter.
     assert!(params["initializationOptions"].is_null());
     let root = params["rootUri"].as_str().unwrap();
     assert!(root.ends_with("/project/"), "{root}");
