@@ -112,9 +112,31 @@ export function DetailsPanel({
         {snippet.status === "ready" ? signatureOf(snippet.text) : label}
         {suffix && ` ${suffix}`}
       </code>
+      {node.rust?.cfg.map((cfg) => <span className="node-chip" key={cfg}>{cfg}</span>)}
+      {node.ownerStatus === "library" && <p>Library type</p>}
+      {node.ownerStatus === "unresolved" && (
+        <div>
+          Owner unresolved
+          {node.ownerCandidates?.map((candidate) => (
+            <div key={candidate.id}>{candidate.filePath}:{candidate.line}</div>
+          ))}
+        </div>
+      )}
+      {details.rows?.map((row) => (
+        <MiniSymbolRow
+          key={row.id}
+          label={row.label}
+          kind={row.kind}
+          chips={row.rust?.cfg}
+          detail={`Line ${row.lineRange[0]}`}
+          title={qualifiedLabel(row)}
+          onClick={() => onSelect(row.id)}
+        />
+      ))}
+      {node.rust?.fields.map((field, i) => <div key={i}><code>{field}</code></div>)}
       {node.summary && <p>{node.summary}</p>}
       <div className="details-location">
-        <span title={node.id}>
+        <span title={node.rust ? label : node.id}>
           {node.filePath}:{startLine}
         </span>
         {openInEditor && (
@@ -240,7 +262,7 @@ function CallRows({ calls, suffixMap, numbered, onSelect }: {
               ...(candidate ? ["possible"] : []),
             ]}
             detail={formatScopedPath(node.filePath, suffixMap, node.lineRange[0])}
-            title={[`${node.filePath}:${node.lineRange[0]}`, node.id, details.join(", ")].filter(Boolean).join("\n")}
+            title={[`${node.filePath}:${node.lineRange[0]}`, node.rust ? qualifiedLabel(node) : node.id, details.join(", ")].filter(Boolean).join("\n")}
             onClick={() => onSelect(node.id)}
           />
         </li>

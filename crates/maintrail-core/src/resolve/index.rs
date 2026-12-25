@@ -89,6 +89,44 @@ impl SymbolIndex {
         index
     }
 
+    pub(crate) fn link_rust_owners(&mut self, project: &mut ProjectAnalysis) {
+        for file in project
+            .files
+            .iter_mut()
+            .filter(|f| f.language == Language::Rust)
+        {
+            let mut labels = HashMap::new();
+            for (i, symbol) in file.symbols.iter_mut().enumerate() {
+                super::heuristic::link_owner(symbol, self);
+                let node = &mut symbol.node;
+                let Some(facts) = &mut node.rust else {
+                    continue;
+                };
+                facts.duplicate_label = false;
+                let key = (
+                    node.owner_label.as_ref().map(|o| o.label.clone()),
+                    facts.trait_name.clone(),
+                    node.display_label
+                        .clone()
+                        .unwrap_or_else(|| node.label.clone()),
+                );
+                labels.entry(key).or_insert_with(Vec::new).push(i);
+            }
+            for group in labels.values().filter(|g| g.len() > 1) {
+                for &i in group {
+                    file.symbols[i].node.rust.as_mut().unwrap().duplicate_label = true;
+                }
+            }
+            for symbol in &file.symbols {
+                let node = &symbol.node;
+                let indexed = &mut self.symbols[self.by_id[&node.id]].node;
+                if indexed != node {
+                    indexed.clone_from(node);
+                }
+            }
+        }
+    }
+
     fn add_module(&mut self, (krate, path): &ModuleKey) {
         for len in 0..=path.len() {
             self.modules.insert((krate.clone(), path[..len].to_vec()));

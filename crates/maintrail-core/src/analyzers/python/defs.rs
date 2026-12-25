@@ -422,6 +422,9 @@ impl<'s, 't> Collector<'s, 't> {
                 hooks: Vec::new(),
                 returns: None,
                 events: Vec::new(),
+                rust: None,
+                owner_status: None,
+                owner_candidates: Vec::new(),
                 has_outgoing_traversable_edge: None,
                 python: Some(PythonFacts {
                     non_public: name.starts_with('_'),

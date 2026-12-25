@@ -256,7 +256,6 @@ fn closures_passed_to_iterator_methods_are_loop_other_closures_callback() {
             (".for_each", &[]),
             ("k", &[Callback]),
             ("spawn", &[]),
-            ("later", &[Callback]),
         ])
     );
 }

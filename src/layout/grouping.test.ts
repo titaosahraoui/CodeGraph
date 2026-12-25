@@ -81,7 +81,7 @@ describe("groupElements: file grouping", () => {
   it("leaves the file name to the group's header, and keeps members qualified: no container is drawn", () => {
     const g: GraphData = {
       ...graph,
-      nodes: [codeNode("a.tsx::Comp.save", { label: "save", ownerLabel: { label: "Comp" } })],
+      nodes: [codeNode("a.tsx::Comp.save", { language: "typescript", label: "save", ownerLabel: { label: "Comp" } })],
       edges: [],
     };
     const card = grouped(g, "file").nodes.find((n) => n.type === "code")!;

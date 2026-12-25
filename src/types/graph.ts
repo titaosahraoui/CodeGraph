@@ -8,6 +8,7 @@ export type NodeKind =
   | "trait"
   | "interface"
   | "typeAlias"
+  | "macro"
   | "enum"
   | "value"
   | "module"
@@ -51,7 +52,25 @@ export interface EventFact {
   inline: boolean;
 }
 
+export interface RustFacts {
+  visibility: string | null;
+  receiver: string | null;
+  isUnsafe: boolean;
+  isConst: boolean;
+  abi: string | null;
+  duplicateLabel?: boolean;
+  cfg: string[];
+  derives: string[];
+  traitName: string | null;
+  implType: string | null;
+  row: "variant" | "associatedConstant" | null;
+  fields: string[];
+}
+
 export interface CodeNode {
+  rust?: RustFacts;
+  ownerStatus?: "resolved" | "unresolved" | "library";
+  ownerCandidates?: { id: string; filePath: string; line: number }[];
   /** `relpath::Qualified.Path`, always `/` separators. */
   id: string;
   label: string;

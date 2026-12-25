@@ -23,6 +23,7 @@ pub enum NodeKind {
     Enum,
     Value,
     Module,
+    Macro,
     External,
 }
 
@@ -212,7 +213,55 @@ pub struct PythonFacts {
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
+pub enum OwnerStatus {
+    Resolved,
+    Unresolved,
+    Library,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct OwnerCandidate {
+    pub id: String,
+    pub file_path: String,
+    pub line: usize,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum RustRow {
+    Variant,
+    AssociatedConstant,
+}
+
+/// Source facts kept independently of both the physical ID and resolved parent.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RustFacts {
+    pub visibility: Option<String>,
+    pub receiver: Option<String>,
+    pub is_unsafe: bool,
+    pub is_const: bool,
+    pub abi: Option<String>,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub duplicate_label: bool,
+    pub cfg: Vec<String>,
+    pub derives: Vec<String>,
+    pub trait_name: Option<String>,
+    pub impl_type: Option<String>,
+    pub row: Option<RustRow>,
+    pub fields: Vec<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub struct CodeNode {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub rust: Option<Box<RustFacts>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub owner_status: Option<OwnerStatus>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub owner_candidates: Vec<OwnerCandidate>,
     /// `relpath::Qualified.Path`, always `/` separators.
     pub id: String,
     pub label: String,

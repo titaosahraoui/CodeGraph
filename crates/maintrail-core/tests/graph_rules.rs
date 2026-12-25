@@ -36,6 +36,9 @@ fn node(id: &str, label: &str, kind: NodeKind) -> CodeNode {
         hooks: Vec::new(),
         returns: None,
         events: Vec::new(),
+        rust: None,
+        owner_status: None,
+        owner_candidates: Vec::new(),
         has_outgoing_traversable_edge: None,
         python: None,
     }

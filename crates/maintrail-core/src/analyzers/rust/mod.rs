@@ -46,7 +46,10 @@ impl LanguageAnalyzer for RustAnalyzer {
         let (definitions, trait_impls) = defs::collect(rel_path, source, tree.root_node());
         analysis.trait_impls = trait_impls;
         for (symbol, item) in definitions {
-            if matches!(symbol.node.kind, NodeKind::Function | NodeKind::Method) {
+            if matches!(
+                symbol.node.kind,
+                NodeKind::Function | NodeKind::Method | NodeKind::Value
+            ) {
                 calls::collect(&symbol.node.id, source, item, &mut analysis.call_sites);
             }
             analysis.symbols.push(symbol);

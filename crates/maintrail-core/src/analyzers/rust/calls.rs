@@ -6,7 +6,15 @@ use tree_sitter::Node;
 
 /// Call sites made by the function `fn_item`, attributed to `caller_id`.
 pub(super) fn collect(caller_id: &str, source: &str, fn_item: Node, out: &mut Vec<CallSite>) {
-    let Some(body) = fn_item.child_by_field_name("body") else {
+    let Some(body) = fn_item
+        .child_by_field_name("body")
+        .or_else(|| fn_item.child_by_field_name("value"))
+        .or_else(|| {
+            fn_item
+                .named_child(0)
+                .filter(|_| fn_item.kind() == "async_block")
+        })
+    else {
         return;
     };
     let mut walker = Walker {
@@ -36,7 +44,12 @@ impl Walker<'_> {
     fn visit(&mut self, node: Node) {
         match node.kind() {
             // Macros are ignored, token trees included.
-            "macro_invocation" => return,
+            "macro_invocation" | "const_item" | "static_item" => return,
+            "closure_expression" | "async_block"
+                if super::defs::block_name(node, self.source).is_some() =>
+            {
+                return;
+            }
             // Nested items are separate symbols with their own call sites.
             "function_item" | "impl_item" | "trait_item" | "mod_item" => return,
             _ => {}

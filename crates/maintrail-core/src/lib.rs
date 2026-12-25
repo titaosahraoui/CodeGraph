@@ -248,6 +248,7 @@ fn finish_job(
     }
     let mut index = SymbolIndex::build(&project);
     resolve::python::finalize_startup(&mut project, &mut index);
+    index.link_rust_owners(&mut project);
     job.report(Phase::Indexing, 1, 1);
     job.check()?;
     job.report(Phase::Resolving, 0, 1);

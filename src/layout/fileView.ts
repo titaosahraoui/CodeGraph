@@ -244,7 +244,9 @@ function planCentre(
   const rail: RailSection[] = [];
   // Compartments come from TypeScript facts; other languages stay one flat group.
   if (view.nodes.some((n) => n.language !== "typescript")) {
-    return { flat: view.nodes, compartments, rail, nested: new Map(), edgesAt: new Map() };
+    const rows = view.nodes.filter((n) => n.rust?.row);
+    if (rows.length) rail.push({ compartment: "types", title: "Variants & associated constants", rows });
+    return { flat: view.nodes.filter((n) => !n.rust?.row), compartments, rail, nested: new Map(), edgesAt: new Map() };
   }
 
   const nested = groupBy(

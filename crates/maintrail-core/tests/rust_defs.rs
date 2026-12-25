@@ -91,7 +91,7 @@ fn trait_declarations_are_method_nodes_under_the_trait() {
 #[test]
 fn enums_are_container_nodes() {
     let fa = analyze("enum Mode { A, B }\nimpl Mode { fn is_a(&self) -> bool { true } }");
-    assert_eq!(sym(&fa, "src/d.rs::Mode").node.kind, NodeKind::Struct);
+    assert_eq!(sym(&fa, "src/d.rs::Mode").node.kind, NodeKind::Enum);
     assert_eq!(
         sym(&fa, "src/d.rs::Mode.is_a").node.parent_id.as_deref(),
         Some("src/d.rs::Mode")
@@ -105,7 +105,7 @@ fn items_in_inline_modules_are_qualified_by_module_name() {
     );
     let deep = sym(&fa, "src/d.rs::inner.deep");
     assert_eq!(deep.node.kind, NodeKind::Function);
-    assert_eq!(deep.node.parent_id, None, "modules are not nodes yet");
+    assert_eq!(deep.node.parent_id.as_deref(), Some("src/d.rs::inner"));
     assert_eq!(
         sym(&fa, "src/d.rs::inner.S.m").node.parent_id.as_deref(),
         Some("src/d.rs::inner.S")
@@ -113,12 +113,19 @@ fn items_in_inline_modules_are_qualified_by_module_name() {
 }
 
 #[test]
-fn named_nested_fns_are_nodes_under_their_outer_fn_and_closures_are_not() {
+fn named_nested_fns_are_nodes_under_their_outer_fn_and_named_closures_have_ids() {
     let fa = analyze(
         "fn outer() {\n    let c = |x: i32| x + 1;\n    a();\n    fn local() { b(); }\n    c(1);\n}\n",
     );
     let ids: Vec<_> = fa.symbols.iter().map(|s| s.node.id.as_str()).collect();
-    assert_eq!(ids, ["src/d.rs::outer", "src/d.rs::outer.local"]);
+    assert_eq!(
+        ids,
+        [
+            "src/d.rs::outer",
+            "src/d.rs::outer.c",
+            "src/d.rs::outer.local"
+        ]
+    );
 
     let local = sym(&fa, "src/d.rs::outer.local");
     assert_eq!(local.node.kind, NodeKind::Function);
@@ -227,6 +234,7 @@ impl S { #[get("/s")] fn handler(&self) {} }
         ("t2", Some(Test)),
         ("t3", Some(Test)),
         ("not_entry", None),
+        ("m", None),
         ("main", None),
         ("in_mod", Some(Test)),
         ("handler", Some(Route)),
@@ -359,4 +367,77 @@ fn every_id_in_a_file_is_unique_even_when_colliding_on_one_line() {
     let unique: std::collections::BTreeSet<_> = ids.iter().collect();
     assert_eq!(unique.len(), 3, "{ids:?}");
     assert_eq!(ids[1], "src/d.rs::f@L1");
+}
+
+#[test]
+fn rust_declaration_facts_and_independent_blocks() {
+    let fa = analyze(
+        r#"
+mod inner {
+    #[derive(Debug)]
+    pub struct Stack<T>(pub T);
+    pub type Alias = Stack<u8>;
+    #[cfg(unix)]
+    impl<T> Stack<T> {
+        pub(super) const MAX: usize = 2;
+        pub(crate) async unsafe fn push(&mut self, x: T) {}
+    }
+    impl Stack<u8> { pub(in crate::inner) const fn len(&self) -> usize { 0 } }
+}
+unsafe extern "C" fn ffi() {}
+fn outer() {
+    let cb = move || work();
+    on_event(|| registered());
+    tokio::spawn(async move { notify().await; });
+    v.map(|x| inline(x));
+}
+"#,
+    );
+    let node = |suffix: &str| &sym(&fa, &format!("src/d.rs::{suffix}")).node;
+    let facts = |suffix: &str| node(suffix).rust.as_deref().unwrap();
+    assert_eq!(node("inner.Alias").kind, NodeKind::TypeAlias);
+    assert_eq!(facts("inner.Stack").derives, ["derive(Debug)"]);
+    assert_eq!(facts("inner.Stack").fields, ["pub T"]);
+    assert_eq!(
+        facts("inner.Stack.MAX").row,
+        Some(maintrail_core::RustRow::AssociatedConstant)
+    );
+    assert_eq!(
+        facts("inner.Stack.MAX").visibility.as_deref(),
+        Some("pub(super)")
+    );
+    let push = facts("inner.Stack.push");
+    assert_eq!(push.receiver.as_deref(), Some("&mut self"));
+    assert_eq!(push.cfg, ["cfg(unix)"]);
+    assert_eq!(push.visibility.as_deref(), Some("pub(crate)"));
+    assert!(push.is_unsafe);
+    assert_eq!(node("inner.Stack.push").is_async, Some(true));
+    assert_eq!(
+        node("inner.Stack.push").owner_label.as_ref().unwrap().label,
+        "inner::Stack"
+    );
+    assert!(facts("inner.Stack<u8>.len").is_const);
+    assert_eq!(
+        facts("inner.Stack<u8>.len").visibility.as_deref(),
+        Some("pub(in crate::inner)")
+    );
+    assert_eq!(facts("ffi").abi.as_deref(), Some(r#"extern "C""#));
+    for block in ["cb", "callback (on_event)", "task (tokio::spawn)"] {
+        let n = node(&format!("outer.{block}"));
+        assert_eq!(n.parent_id.as_deref(), Some("src/d.rs::outer"));
+        assert_eq!(
+            fa.call_sites
+                .iter()
+                .filter(|site| site.caller_id == n.id)
+                .count(),
+            1
+        );
+    }
+    assert_eq!(
+        fa.symbols
+            .iter()
+            .filter(|s| s.enclosing_fn.is_some())
+            .count(),
+        3
+    );
 }

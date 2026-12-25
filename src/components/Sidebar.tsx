@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
+import { shortestUniqueSuffixes, formatScopedPath } from "../details/pathSuffix";
 import { qualifiedLabel } from "../details/displayLabel";
 import { jobProgress, type ActiveJob } from "../jobs/analysisJob";
 import { fallbackMessage, resolutionProgress, type ServerResolution } from "../jobs/serverResolution";
@@ -123,6 +124,10 @@ export function Sidebar({
   const [symbolHits, setSymbolHits] = useState<CodeNode[] | null>(null);
   const entryPoints = useMemo(() => project?.entryPoints ?? [], [project]);
 
+  const suffixes = useMemo(
+    () => shortestUniqueSuffixes([...entryPoints, ...(symbolHits ?? [])].map((node) => node.filePath)),
+    [entryPoints, symbolHits],
+  );
   const groups = useMemo(() => groupEntryPoints(entryPoints, filter), [entryPoints, filter]);
   const languages = useMemo(() => [...new Set(entryPoints.map((e) => e.language))], [entryPoints]);
   const hiddenTests = hiddenTestCount(entryPoints, filter);
@@ -161,6 +166,7 @@ export function Sidebar({
   function nodeButton(original: CodeNode) {
     const node = enrich(original, resolution?.metadata);
     const chips = [
+      ...(node.rust?.cfg ?? []),
       node.isDefaultExport && "default",
       node.isAsync && "async",
     ].filter((c): c is string => Boolean(c));
@@ -174,9 +180,9 @@ export function Sidebar({
           isEntry={Boolean(node.entryKind)}
           isAmbient={node.isAmbient}
           chips={chips}
-          detail={`${node.filePath}:${node.lineRange[0]}`}
+          detail={node.rust ? formatScopedPath(node.filePath, suffixes, node.lineRange[0]) : `${node.filePath}:${node.lineRange[0]}`}
           selected={node.id === selectedId}
-          title={`${node.filePath}:${node.lineRange[0]}\n${node.id}`}
+          title={`${node.filePath}:${node.lineRange[0]}\n${qualifiedLabel(node)}`}
           onClick={() => onSelect(node)}
         />
       </li>

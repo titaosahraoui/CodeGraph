@@ -264,6 +264,11 @@ fn graph_serializes_to_the_documented_camel_case_shape() {
         .graph
         .workflow("src/main.rs::main", None)
         .unwrap();
+    let rust = serde_json::json!({
+        "visibility": null, "receiver": null, "isUnsafe": false, "isConst": false,
+        "abi": null, "cfg": [], "derives": [], "traitName": null, "implType": null,
+        "row": null, "fields": []
+    });
     assert_eq!(
         serde_json::to_value(&wf).unwrap(),
         serde_json::json!({
@@ -271,11 +276,13 @@ fn graph_serializes_to_the_documented_camel_case_shape() {
                 {
                     "id": "src/main.rs::main", "label": "main", "kind": "function",
                     "language": "rust", "filePath": "src/main.rs", "lineRange": [1, 3],
+                    "rust": rust, "isAsync": false,
                     "isEntryPoint": true, "entryKind": "main"
                 },
                 {
                     "id": "src/main.rs::helper", "label": "helper", "kind": "function",
                     "language": "rust", "filePath": "src/main.rs", "lineRange": [4, 4],
+                    "rust": rust, "isAsync": false,
                     "isEntryPoint": false
                 }
             ],
@@ -308,6 +315,7 @@ fn every_enum_value_serializes_as_documented() {
             serde_json::to_value(NodeKind::Interface).unwrap(),
             serde_json::to_value(NodeKind::TypeAlias).unwrap(),
             serde_json::to_value(NodeKind::Enum).unwrap(),
+            serde_json::to_value(NodeKind::Macro).unwrap(),
             serde_json::to_value(NodeKind::Value).unwrap(),
             serde_json::to_value(NodeKind::Module).unwrap(),
             serde_json::to_value(NodeKind::External).unwrap(),
@@ -321,6 +329,7 @@ fn every_enum_value_serializes_as_documented() {
             "interface",
             "typeAlias",
             "enum",
+            "macro",
             "value",
             "module",
             "external"
