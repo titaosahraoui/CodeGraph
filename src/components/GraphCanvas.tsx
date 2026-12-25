@@ -13,7 +13,9 @@ import { useEffect, useMemo, type RefObject } from "react";
 import { renderImage, type ExportContents, type ImageFormat } from "../export/exportGraph";
 import { dimOutsideCycle } from "../layout/cycleFocus";
 import { groupDoubleClick, type GroupedNode } from "../layout/grouping";
+import { applySelectionLook } from "../nav/selection";
 import type { Theme } from "../theme/theme";
+import type { CodeNode } from "../types/graph";
 import { BackEdge, GutterEdge, NestEdge, SemanticEdge } from "./BackEdge";
 import { CompartmentNode, ContainerNode, HeadingNode } from "./FileViewNodes";
 import { EdgeMarkerDefs } from "./EdgeMarkerDefs";
@@ -72,7 +74,11 @@ interface Props {
   onToggleGroup: (groupId: string) => void;
   /** The node shown in the details panel. */
   selectedNodeId: string | null;
-  onSelectNode: (nodeId: string) => void;
+  /** Other symbols sharing the selected symbol's name in a File view (`id -> "1 of 2"`). */
+  sameNameTags?: ReadonlyMap<string, string>;
+  onSelectNode: (nodeId: string, node?: CodeNode) => void;
+  /** Double-click on a symbol card: opens its file view when it belongs to another file (spec §8.4). */
+  onOpenSymbol?: (node: CodeNode) => void;
   /** A file or folder node was clicked (structural views). */
   onSelectMap: (node: MapNode) => void;
   /** A file or folder node was double-clicked: open its view. */
@@ -152,7 +158,9 @@ export function GraphCanvas({
   onStubClick,
   onToggleGroup,
   selectedNodeId,
+  sameNameTags,
   onSelectNode,
+  onOpenSymbol,
   onSelectMap,
   onOpenMap,
   onOpenFile,
@@ -167,18 +175,23 @@ export function GraphCanvas({
       : "behavioural";
   }, [legendVariant, nodes]);
 
+  const hasCycleFocus = focusedCycle !== null && focusedCycle.ids.length > 0;
   const shown = useMemo(() => dimOutsideCycle(nodes, edges, focusedCycle?.ids ?? []), [nodes, edges, focusedCycle]);
-  const displayNodes = useMemo(
-    () => shown.nodes.map((n): GroupedNode => (n.id === selectedNodeId ? { ...n, selected: true } : n)),
-    [shown, selectedNodeId],
+  const styled = useMemo(
+    () =>
+      applySelectionLook(shown.nodes, shown.edges, selectedNodeId, {
+        dimEdges: !hasCycleFocus,
+        sameNameTags,
+      }),
+    [shown, selectedNodeId, hasCycleFocus, sameNameTags],
   );
 
   return (
     <ReactFlow
       // Remount per workflow or file so fitView applies to each new graph.
       key={viewId ?? nodes.map((n) => n.id).join("|")}
-      nodes={displayNodes}
-      edges={shown.edges}
+      nodes={styled.nodes}
+      edges={styled.edges}
       nodeTypes={nodeTypes}
       edgeTypes={edgeTypes}
       forceColorMode={theme}
@@ -192,12 +205,18 @@ export function GraphCanvas({
       onPaneClick={onClearFocus}
       onNodeClick={(_event, node) => {
         if (node.type === "stub") onStubClick();
-        else if (node.type === "code" || node.type === "container") onSelectNode(node.id);
-        else if (node.type === "file" || node.type === "folder") onSelectMap((node.data as { map: MapNode }).map);
+        else if (node.type === "code" || node.type === "container") {
+          onSelectNode(node.id, (node.data as { node?: CodeNode }).node);
+        } else if (node.type === "file" || node.type === "folder") {
+          onSelectMap((node.data as { map: MapNode }).map);
+        }
       }}
       onNodeDoubleClick={(event, node) => {
         if (node.type === "file" || node.type === "folder") onOpenMap((node.data as { map: MapNode }).map);
-        else if (node.type === "group") {
+        else if ((node.type === "code" || node.type === "container") && onOpenSymbol) {
+          const code = (node.data as { node?: CodeNode }).node;
+          if (code) onOpenSymbol(code);
+        } else if (node.type === "group") {
           const onHeader = event.target instanceof Element && event.target.closest(".group-node-header") !== null;
           const action = groupDoubleClick(node.data, onHeader);
           if (action === "toggle") onToggleGroup(node.id);

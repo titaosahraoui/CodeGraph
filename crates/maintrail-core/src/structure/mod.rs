@@ -140,6 +140,18 @@ pub struct ExportEntry {
     pub original_name: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub line: Option<usize>,
+    /// Re-exports: defining symbol ID when the chain reaches a project declaration.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub target_node_id: Option<String>,
+    /// Re-exports: defining file path, or last project file reached if unresolved.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub target_path: Option<String>,
+    /// Re-exports: files walked from the re-exporting file to `target_path`.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub chain: Vec<String>,
+    /// Re-exports: true when the chain entered a project file but stopped before a declaration.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub chain_unresolved: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -1075,6 +1087,10 @@ fn collect_exports(file: &FileAnalysis, index: &SymbolIndex) -> Vec<ExportEntry>
                 from_path: None,
                 original_name: None,
                 line: Some(d.node.line_range.0),
+                target_node_id: None,
+                target_path: None,
+                chain: Vec::new(),
+                chain_unresolved: false,
             })
             .collect()
     };
@@ -1155,6 +1171,10 @@ fn collect_ts_exports(file: &FileAnalysis, index: &SymbolIndex) -> Vec<ExportEnt
                 from_path: None,
                 original_name,
                 line: Some(line),
+                target_node_id: None,
+                target_path: None,
+                chain: Vec::new(),
+                chain_unresolved: false,
             });
     };
 
@@ -1297,6 +1317,10 @@ fn build_reexport_entry(
         .unwrap_or_else(|| specifier.to_string());
     let original_name = (exported_name != imported_name).then(|| imported_name.to_string());
     if imported_name == "*" {
+        let (target_path, chain) = match &resolved {
+            Some(path) => (Some(path.clone()), vec![from_file.to_string(), path.clone()]),
+            None => (None, Vec::new()),
+        };
         return ExportEntry {
             node_id: None,
             label: exported_name.to_string(),
@@ -1309,16 +1333,43 @@ fn build_reexport_entry(
             from_path: Some(from_path),
             original_name,
             line: Some(line),
+            target_node_id: None,
+            target_path,
+            chain,
+            chain_unresolved: false,
         };
     }
     let is_type_only = explicit_type_only
         || resolved
             .as_deref()
             .is_some_and(|r| classify_binding(index, r, imported_name) == BindingKind::TypeOnly);
-    let target_sym = resolved.as_deref().and_then(|r| {
+    let traced = resolved.as_deref().map(|r| {
         let mut visited = HashSet::new();
-        resolve_reexport_symbol(index, r, imported_name, is_type_only, 0, &mut visited)
+        let mut chain = vec![from_file.to_string()];
+        let mut last_file = r.to_string();
+        let sym = trace_reexport_symbol(
+            index,
+            r,
+            imported_name,
+            is_type_only,
+            0,
+            &mut visited,
+            &mut chain,
+            &mut last_file,
+        );
+        (sym, last_file, chain)
     });
+    let target_sym = traced.as_ref().and_then(|(sym, _, _)| *sym);
+    let (target_node_id, target_path, chain, chain_unresolved) = match traced {
+        Some((Some(sym), _, chain)) => (
+            Some(sym.node.id.clone()),
+            Some(sym.node.file_path.clone()),
+            chain,
+            false,
+        ),
+        Some((None, last_file, chain)) => (None, Some(last_file), chain, true),
+        None => (None, None, Vec::new(), false),
+    };
     let kind = target_sym.map_or(
         if is_type_only {
             NodeKind::TypeAlias
@@ -1341,20 +1392,31 @@ fn build_reexport_entry(
         from_path: Some(from_path),
         original_name,
         line: Some(line),
+        target_node_id,
+        target_path,
+        chain,
+        chain_unresolved,
     }
 }
 
-fn resolve_reexport_symbol<'a>(
+#[allow(clippy::too_many_arguments)]
+fn trace_reexport_symbol<'a>(
     index: &'a SymbolIndex,
     file: &str,
     name: &str,
     prefer_type: bool,
     hops: usize,
     visited: &mut HashSet<(String, String)>,
+    chain: &mut Vec<String>,
+    last_file: &mut String,
 ) -> Option<&'a DefinedSymbol> {
     if hops > 6 || !visited.insert((file.to_string(), name.to_string())) {
         return None;
     }
+    if chain.last().map(String::as_str) != Some(file) {
+        chain.push(file.to_string());
+    }
+    *last_file = file.to_string();
     let scope = index.file_scope(file)?;
     let local = match (name, scope.default_export.as_deref()) {
         ("default", Some(local)) => local,
@@ -1388,7 +1450,16 @@ fn resolve_reexport_symbol<'a>(
         && let Some(target) = resolve_specifier(index, file, specifier)
         && imported != "*"
     {
-        return resolve_reexport_symbol(index, &target, imported, prefer_type, hops + 1, visited);
+        return trace_reexport_symbol(
+            index,
+            &target,
+            imported,
+            prefer_type,
+            hops + 1,
+            visited,
+            chain,
+            last_file,
+        );
     }
     if name == "default" {
         return None;
@@ -1396,10 +1467,23 @@ fn resolve_reexport_symbol<'a>(
     for star in scope.imports.iter().filter(|b| b.local_name == "*") {
         if let [specifier, _] = star.path.as_slice()
             && let Some(target) = resolve_specifier(index, file, specifier)
-            && let Some(found) =
-                resolve_reexport_symbol(index, &target, name, prefer_type, hops + 1, visited)
         {
-            return Some(found);
+            let mut branch_chain = chain.clone();
+            let mut branch_last = last_file.clone();
+            if let Some(found) = trace_reexport_symbol(
+                index,
+                &target,
+                name,
+                prefer_type,
+                hops + 1,
+                visited,
+                &mut branch_chain,
+                &mut branch_last,
+            ) {
+                *chain = branch_chain;
+                *last_file = branch_last;
+                return Some(found);
+            }
         }
     }
     None

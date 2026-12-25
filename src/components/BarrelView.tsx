@@ -1,4 +1,4 @@
-import type { FileView } from "../types/structure";
+import type { FileView, ReExportEntry } from "../types/structure";
 import { RoleDot } from "./RoleDot";
 import { ReExportRow } from "./StaticDeclarationsRail";
 
@@ -6,6 +6,7 @@ interface Props {
   view: FileView;
   isProjectFile: (path: string) => boolean;
   onOpenFile: (path: string) => void;
+  onOpenReExport?: (entry: ReExportEntry) => void;
 }
 
 /** The file view of a pure barrel: its re-exports, full width, since it has no code to draw (ADR 0004). */

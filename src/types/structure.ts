@@ -126,6 +126,14 @@ export interface ExportEntry {
   fromPath?: string;
   originalName?: string;
   line?: number;
+  /** Re-exports: defining symbol ID when the chain reaches a project declaration. */
+  targetNodeId?: string;
+  /** Re-exports: defining file path, or last project file reached if unresolved. */
+  targetPath?: string;
+  /** Re-exports: files walked from the re-exporting file to `targetPath`. */
+  chain?: string[];
+  /** Re-exports: true when the chain entered a project file but stopped before a declaration. */
+  chainUnresolved?: boolean;
 }
 
 export interface FileDetails {

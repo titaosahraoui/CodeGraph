@@ -316,7 +316,7 @@ fn symbol_details_keep_each_site_once_and_include_isolated_symbols() {
 }
 
 #[test]
-fn symbol_details_include_rust_rows_but_not_methods() {
+fn symbol_details_include_rust_rows_and_owned_methods() {
     let dir = TempDir::new().unwrap();
     fs::write(
         dir.path().join("a.rs"),
@@ -327,7 +327,7 @@ fn symbol_details_include_rust_rows_but_not_methods() {
     let details = analysis.graph.symbol_details("a.rs::Mode").unwrap();
     let mut labels: Vec<_> = details.nodes.iter().map(|n| n.label.as_str()).collect();
     labels.sort();
-    assert_eq!(labels, ["Fast", "MAX", "Mode", "Slow"]);
+    assert_eq!(labels, ["Fast", "MAX", "Mode", "Slow", "run"]);
     assert!(details.edges.is_empty());
 }
 
@@ -676,6 +676,10 @@ fn mixed_static_and_lazy_imports_merge_to_mixed_and_ambient_files_excluded_from_
         from_path: Some("b.ts".into()),
         original_name: Some("OrigFoo".into()),
         line: Some(3),
+        target_node_id: None,
+        target_path: None,
+        chain: Vec::new(),
+        chain_unresolved: false,
     })
     .unwrap();
     assert_eq!(
@@ -1497,4 +1501,74 @@ fn cards_carry_the_file_directive_and_a_summary_line() {
         ("services/b.ts", "export const b = 1;\n"),
     ]);
     assert_eq!(summary(&a.folder_view(""), "dir:services"), "2 files");
+}
+
+#[test]
+fn reexport_entries_trace_target_declaration_chain_and_unresolved_stop() {
+    let (_d, a) = temp_project(&[
+        ("src/ui/Button.tsx", "export function Button() { return null; }\n"),
+        ("src/ui/index.ts", "export { Button } from './Button';\n"),
+        ("src/mid.ts", "export { Missing } from './nowhere';\n"),
+        (
+            "src/index.ts",
+            "export { Button } from './ui';\n\
+             export * from './ui/Button';\n\
+             export * from 'react';\n\
+             export { Missing } from './mid';\n",
+        ),
+    ]);
+    let view = a.file_view("src/index.ts");
+    let button = view.re_exports.iter().find(|e| e.label == "Button").unwrap();
+    assert_eq!(button.from_path.as_deref(), Some("src/ui/index.ts"));
+    assert_eq!(button.target_node_id.as_deref(), Some("src/ui/Button.tsx::Button"));
+    assert_eq!(button.target_path.as_deref(), Some("src/ui/Button.tsx"));
+    assert_eq!(
+        button.chain,
+        vec!["src/index.ts", "src/ui/index.ts", "src/ui/Button.tsx"]
+    );
+    assert!(!button.chain_unresolved);
+
+    let star = view
+        .re_exports
+        .iter()
+        .find(|e| e.label == "*" && e.from_path.as_deref() == Some("src/ui/Button.tsx"))
+        .unwrap();
+    assert_eq!(star.target_node_id, None);
+    assert_eq!(star.target_path.as_deref(), Some("src/ui/Button.tsx"));
+    assert_eq!(star.chain, vec!["src/index.ts", "src/ui/Button.tsx"]);
+    assert!(!star.chain_unresolved);
+
+    let lib = view
+        .re_exports
+        .iter()
+        .find(|e| e.from_path.as_deref() == Some("react"))
+        .unwrap();
+    assert_eq!(lib.target_node_id, None);
+    assert_eq!(lib.target_path, None);
+    assert!(lib.chain.is_empty());
+    assert!(!lib.chain_unresolved);
+
+    let missing = view.re_exports.iter().find(|e| e.label == "Missing").unwrap();
+    assert_eq!(missing.target_node_id, None);
+    assert_eq!(missing.target_path.as_deref(), Some("src/mid.ts"));
+    assert_eq!(missing.chain, vec!["src/index.ts", "src/mid.ts"]);
+    assert!(missing.chain_unresolved);
+}
+
+#[test]
+fn symbol_details_includes_owned_methods_of_a_type() {
+    let (_d, a) = temp_project(&[(
+        "src/repo.rs",
+        "pub struct Repo {}\nimpl Repo { pub fn save(&self) {} }\n",
+    )]);
+    let details = a.graph.symbol_details("src/repo.rs::Repo").unwrap();
+    assert!(details.nodes.iter().any(|n| n.id == "src/repo.rs::Repo"));
+    assert!(
+        details
+            .nodes
+            .iter()
+            .any(|n| n.kind == maintrail_core::NodeKind::Method && n.parent_id.as_deref() == Some("src/repo.rs::Repo")),
+        "expected owned method in {:?}",
+        details.nodes
+    );
 }

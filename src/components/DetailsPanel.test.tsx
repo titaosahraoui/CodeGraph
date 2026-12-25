@@ -139,3 +139,25 @@ test("shows conditional Rust owners and candidate locations without exposing IDs
   }
   expect(panel).not.toContain("@L6");
 });
+
+test("shows Not shown in this view with Open file view when absent from canvas", () => {
+  const html = render({ notShownInView: true, onOpenFile: () => {} });
+  expect(html).toContain("Not shown in this view");
+  expect(html).toContain("Open file view");
+});
+
+test("lists same-name siblings under Also named", () => {
+  const sibling = { ...node, id: "src/main.rs::other_main", lineRange: [20, 25] as [number, number] };
+  const html = render({ sameName: { name: "main", others: [sibling] } });
+  expect(html).toContain("Also named main");
+  expect(html).toContain("src/main.rs:20");
+});
+
+test("omits Trace on a type and gives each owned method its own Trace button", () => {
+  const owner: CodeNode = { ...node, kind: "struct", label: "Repo" };
+  const method: CodeNode = { ...node, id: "src/main.rs::Repo.save", kind: "method", label: "save", parentId: owner.id };
+  const html = render({ onTrace: () => {}, details: { node: owner, methods: [method], incoming: [], outgoing: [] } });
+  expect(html).not.toContain("Trace from here");
+  expect(html).toContain("Methods");
+  expect(html).toContain(">Trace</button>");
+});

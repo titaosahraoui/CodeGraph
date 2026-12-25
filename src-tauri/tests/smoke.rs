@@ -47,16 +47,18 @@ fn typescript_views_agree_on_fixture_symbols_and_trace_roots() {
             let found = hits.iter().find(|hit| hit.id == node.id);
             assert_eq!(
                 found.is_some(),
-                maintrail_core::graph::is_traceable_root(node),
+                maintrail_core::is_findable_node(node),
                 "{}",
                 node.id
             );
             if let Some(hit) = found {
                 assert_eq!(hit, node);
-                let trace = commands::get_workflow(&state, &node.id, Some(7)).unwrap();
-                assert!(trace.nodes.contains(node));
-                for id in trace.cycles.iter().flatten() {
-                    assert!(trace.nodes.iter().any(|n| &n.id == id));
+                if maintrail_core::graph::is_traceable_root(node) {
+                    let trace = commands::get_workflow(&state, &node.id, Some(7)).unwrap();
+                    assert!(trace.nodes.contains(node));
+                    for id in trace.cycles.iter().flatten() {
+                        assert!(trace.nodes.iter().any(|n| &n.id == id));
+                    }
                 }
             }
         }

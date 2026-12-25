@@ -27,12 +27,12 @@ import {
 import { BarrelView } from "./components/BarrelView";
 import { DetailsPanel } from "./components/DetailsPanel";
 import type { RevealRequest } from "./components/Explorer";
-import { MapDetailsPanel, type MapSelection } from "./components/MapDetailsPanel";
+import { MapDetailsPanel } from "./components/MapDetailsPanel";
 import { GraphCanvas, type CanvasExporter, type CenterRequest, type CycleFocus } from "./components/GraphCanvas";
 import { Sidebar } from "./components/Sidebar";
 import { StaticDeclarationsRail } from "./components/StaticDeclarationsRail";
 import { qualifiedLabel } from "./details/displayLabel";
-import { nodeDetails, panelNodeIn } from "./details/nodeDetails";
+import { nodeDetails } from "./details/nodeDetails";
 import { exportFileName, graphJson, type ExportFormat } from "./export/exportGraph";
 import { IDLE, jobReducer, type JobKind } from "./jobs/analysisJob";
 import { fallbackMessage, resolutionReducer } from "./jobs/serverResolution";
@@ -58,6 +58,21 @@ import {
   viewKey,
   type View,
 } from "./nav/history";
+import {
+  detailsMode,
+  isSelectionShown,
+  reExportClickAction,
+  resolveEscapeAction,
+  revealTargetInFileView,
+  sameNameSiblings,
+  selectMapNode as selectMapNodeAction,
+  selectSymbol,
+  selectedMap,
+  selectedSymbolId,
+  selectionOnNavigate,
+  symbolDoubleClickAction,
+  type Selection,
+} from "./nav/selection";
 import { DEFAULT_DEPTH, toolbarFor } from "./nav/toolbar";
 import { cycleRows } from "./sidebar/cycleRows";
 import { browserStorage, loadTheme, saveTheme, type Theme } from "./theme/theme";
@@ -93,23 +108,30 @@ type Structural = { kind: "overview" | "folder"; view: MapView } | { kind: "file
 
 export default function App() {
   const [project, setProject] = useState<ProjectSummary | null>(null);
-  const [selectedId, setSelectedId] = useState<string | null>(null);
+  const [selection, setSelection] = useState<Selection>(null);
+  const latestSelection = useRef<Selection>(selection);
+  latestSelection.current = selection;
   const [depthLimit, setDepthLimit] = useState(DEFAULT_DEPTH);
   const [unlimited, setUnlimited] = useState(false);
   const [view, setView] = useState<GraphView | null>(null);
   const [history, dispatchNav] = useReducer(navReducer, undefined, () => initialHistory());
   const current = currentView(history);
   const currentKey = viewKey(current);
+  const prevViewRef = useRef<View | null>(null);
   const [structural, setStructural] = useState<Structural | null>(null);
   const [tree, setTree] = useState<TreeEntry[]>([]);
-  const [mapPanel, setMapPanel] = useState<MapSelection | null>(null);
   const [reveal, setReveal] = useState<RevealRequest | null>(null);
   // What is folded in file views, for this session.
   const [disclosure, dispatchDisclosure] = useReducer(disclosureReducer, INITIAL_DISCLOSURE);
+  const workbenchRef = useRef<HTMLDivElement>(null);
+  const workbenchWidth = useElementWidth(workbenchRef);
   const viewPaneRef = useRef<HTMLDivElement>(null);
   const paneWidth = useElementWidth(viewPaneRef);
   // Bumped when the open project's analysis changed under the view.
   const [reloadTick, setReloadTick] = useState(0);
+  // Bumped only on explicit re-analysis (live server updates never re-order search hits).
+  const [searchRevision, setSearchRevision] = useState(0);
+  const [focusSearchTrigger, setFocusSearchTrigger] = useState(0);
   const [groupMode, setGroupMode] = useState<GroupMode>("none");
   // The full graph may open with every file collapsed, which would hide most of a workflow: kept apart.
   const [workflowCollapsed, setWorkflowCollapsed] = useState<ReadonlySet<string>>(new Set());
@@ -117,14 +139,17 @@ export default function App() {
   // Nodes, edges and cycles change together, so they live in one state.
   const [flow, setFlow] = useState<WorkflowState>(EMPTY_FLOW);
   const [focusedCycle, setFocusedCycle] = useState<CycleFocus | null>(null);
-  // The node in the details panel, and a pending request to centre the canvas on one.
-  const [panelNodeId, setPanelNodeId] = useState<string | null>(null);
-  const latestPanelNodeId = useRef(panelNodeId);
-  latestPanelNodeId.current = panelNodeId;
   const [centerRequest, setCenterRequest] = useState<CenterRequest | null>(null);
+  const [railRevealRequest, setRailRevealRequest] = useState<{ id: string; trigger: number } | null>(null);
+  const [drawerCloseTrigger, setDrawerCloseTrigger] = useState(0);
+  const drawerOpenRef = useRef(false);
+  const handleDrawerOpenChange = useCallback((open: boolean) => {
+    drawerOpenRef.current = open;
+  }, []);
   // Only the latest workflow request may update the canvas.
   const latestRequest = useRef(0);
-  const pendingFocusNodeId = useRef<string | null>(null);
+  const pendingFocusSymbol = useRef<{ id: string; filePath?: string } | null>(null);
+  const pendingRevealId = useRef<string | null>(null);
   const [job, dispatchJob] = useReducer(jobReducer, IDLE);
   // The job's language-server stage, after its snapshot opened the project.
   const [resolution, dispatchResolution] = useReducer(resolutionReducer, null);
@@ -133,6 +158,7 @@ export default function App() {
   const [installing, setInstalling] = useState<InstallProgress | null>(null);
   const [recentProjects, setRecentProjects] = useState<string[]>([]);
   const [error, setError] = useState<string | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
   const [heuristicNoticeDismissed, setHeuristicNoticeDismissed] = useState(false);
   const [theme, setTheme] = useState<Theme>(() => loadTheme(browserStorage()));
   const exporterRef = useRef<CanvasExporter | null>(null);
@@ -152,6 +178,10 @@ export default function App() {
 
   const effectiveDepth = unlimited ? undefined : depthLimit;
   const fullGraphShown = view !== null && view.rootId === undefined;
+  const traceRootId = current.kind === "workflow" ? current.rootId : null;
+  const selectedNodeId = selectedSymbolId(selection);
+  const mapPanel = selectedMap(selection);
+  const isSheetDetails = detailsMode(workbenchWidth) === "sheet";
   const grouping = view?.grouping ?? groupMode;
   const [collapsed, setCollapsed] = fullGraphShown
     ? [fullGraphCollapsed, setFullGraphCollapsed]
@@ -292,6 +322,7 @@ export default function App() {
       refreshRecentProjects();
     } else {
       setProject(jobResult.project);
+      setSearchRevision((r) => r + 1);
       void refreshView();
     }
     // Runs only when a job ends; the handlers read the latest state then.
@@ -306,12 +337,16 @@ export default function App() {
     setStructural(null);
     setWorkflowCollapsed(new Set());
     dispatchDisclosure({ type: "newProject" });
-    setPanelNodeId(null);
-    setMapPanel(null);
+    setSelection(null);
+    setNotice(null);
     setCenterRequest(null);
+    setRailRevealRequest(null);
     setFocusedCycle(null);
-    setSelectedId(null);
+    pendingFocusSymbol.current = null;
+    pendingRevealId.current = null;
+    prevViewRef.current = null;
     dispatchNav({ type: "reset" });
+    setSearchRevision((r) => r + 1);
     setReloadTick((t) => t + 1);
   }
 
@@ -336,8 +371,7 @@ export default function App() {
       // The root is gone from the project.
       if (request !== latestRequest.current || keepFocus) return;
       setView(null);
-      setSelectedId(null);
-      setPanelNodeId(null);
+      setSelection(null);
     }
   }
 
@@ -391,18 +425,25 @@ export default function App() {
     void startJob("reanalyze", () => setProjectTrust(trusted));
   }
 
-  async function loadWorkflow(rootId: string, maxDepth: number | undefined) {
+  async function loadWorkflow(rootId: string, maxDepth: number | undefined, { keepSelection = false } = {}) {
     const request = ++latestRequest.current;
-    setSelectedId(rootId);
     setFocusedCycle(null);
     setError(null);
     try {
       const graph = await getWorkflow(rootId, maxDepth);
       if (request === latestRequest.current) {
         setStructural(null);
-        setMapPanel(null);
         setView({ graph, rootId });
         setFocusedCycle(null);
+        if (!keepSelection) {
+          const rootNode = graph.nodes.find((n) => n.id === rootId);
+          setSelection(
+            selectionOnNavigate(prevViewRef.current, current, latestSelection.current, {
+              rootFilePath: rootNode?.filePath,
+            }),
+          );
+          prevViewRef.current = current;
+        }
       }
     } catch (e) {
       if (request === latestRequest.current) setError(String(e));
@@ -411,7 +452,6 @@ export default function App() {
 
   async function loadFullGraph() {
     const request = ++latestRequest.current;
-    setSelectedId(null);
     setFocusedCycle(null);
     setError(null);
     try {
@@ -421,8 +461,9 @@ export default function App() {
       const initial = fullGraphGrouping(graph);
       setFullGraphCollapsed(initial.collapsed);
       setStructural(null);
-      setMapPanel(null);
       setView({ graph, grouping: initial.mode });
+      setSelection(selectionOnNavigate(prevViewRef.current, current, latestSelection.current));
+      prevViewRef.current = current;
     } catch (e) {
       if (request === latestRequest.current) setError(String(e));
     }
@@ -440,20 +481,26 @@ export default function App() {
       else return;
       if (request !== latestRequest.current) return;
       setView(null);
-      const focusNodeId = target.kind === "file" ? pendingFocusNodeId.current : null;
-      pendingFocusNodeId.current = null;
-      setSelectedId(focusNodeId);
+      const focusSymbol = target.kind === "file" ? pendingFocusSymbol.current : null;
+      pendingFocusSymbol.current = null;
       setFocusedCycle(null);
-      // The same file from a newer analysis keeps its panel, on a neighbour too, and its viewport.
-      const reloaded = next.kind === "file" && next.view.filePath === filePath && !focusNodeId;
+      const reloaded = next.kind === "file" && next.view.filePath === filePath && !focusSymbol;
       if (!reloaded) {
-        const kept = next.kind === "file" ? panelNodeIn(next.view, latestPanelNodeId.current, focusNodeId) : null;
-        setPanelNodeId(kept);
-        if (kept && next.kind === "file") centerOn(kept, fileViewId(next.view.filePath));
-        else setCenterRequest(null);
+        const nextSel = refreshingMap
+          ? latestSelection.current
+          : selectionOnNavigate(prevViewRef.current, target, latestSelection.current, {
+              focusSymbol,
+              mapView: next.kind === "file" ? null : next.view,
+            });
+        setSelection(nextSel);
+        if (next.kind === "file" && nextSel?.kind === "symbol") {
+          pendingRevealId.current = nextSel.id;
+        } else {
+          pendingRevealId.current = null;
+          setCenterRequest(null);
+        }
       }
-      // Expanding a node keeps the details of the node open.
-      if (!refreshingMap && target.kind !== "overview") setMapPanel(null);
+      prevViewRef.current = target;
       if (next.kind === "file") {
         dispatchDisclosure({ type: "openFile", path: next.view.filePath, ...fileFolds(next.view) });
       }
@@ -494,7 +541,7 @@ export default function App() {
     };
   }, [project?.rootPath, reloadTick, importRevision]);
 
-  // Back/Forward: toolbar, mouse side buttons, Alt+←/→.
+  // Back/Forward: toolbar, mouse side buttons, Alt+←/→; Ctrl+K opens search; Esc closes one thing at a time.
   useEffect(() => {
     const onMouse = (e: MouseEvent) => {
       if (e.button === 3) dispatchNav({ type: "back" });
@@ -503,6 +550,29 @@ export default function App() {
       e.preventDefault();
     };
     const onKey = (e: KeyboardEvent) => {
+      if (e.ctrlKey && !e.altKey && !e.metaKey && e.key.toLowerCase() === "k") {
+        e.preventDefault();
+        setFocusSearchTrigger((n) => n + 1);
+        return;
+      }
+      if (e.key === "Escape" && !e.defaultPrevented) {
+        const action = resolveEscapeAction({
+          drawerOpen: drawerOpenRef.current,
+          hasCycleFocus: focusedCycle !== null,
+          hasSelection: latestSelection.current !== null,
+        });
+        if (action === "drawer") {
+          e.preventDefault();
+          setDrawerCloseTrigger((n) => n + 1);
+        } else if (action === "cycle") {
+          e.preventDefault();
+          setFocusedCycle(null);
+        } else if (action === "selection") {
+          e.preventDefault();
+          setSelection(null);
+        }
+        return;
+      }
       if (!e.altKey) return;
       if (e.key === "ArrowLeft") dispatchNav({ type: "back" });
       else if (e.key === "ArrowRight") dispatchNav({ type: "forward" });
@@ -515,14 +585,13 @@ export default function App() {
       window.removeEventListener("mouseup", onMouse);
       window.removeEventListener("keydown", onKey);
     };
-  }, []);
+  }, [focusedCycle]);
 
   function selectMapNode(node: MapNode) {
-    if (node.kind === "more") return;
-    const kind = node.kind === "folder" ? "folder" : "file";
-    setPanelNodeId(null);
-    setMapPanel({ kind, path: node.path });
-    setReveal((prev) => ({ path: node.path, trigger: (prev?.trigger ?? 0) + 1 }));
+    const next = selectMapNodeAction(node);
+    if (!next) return;
+    setSelection(next.selection);
+    setReveal((prev) => ({ path: next.revealPath, trigger: (prev?.trigger ?? 0) + 1 }));
   }
 
   function openMapNode(node: MapNode) {
@@ -530,9 +599,10 @@ export default function App() {
     else if (node.kind === "file") navigate({ kind: "file", path: node.path });
   }
 
-  function openMapSelection(selection: MapSelection, focusNodeId?: string) {
-    pendingFocusNodeId.current = selection.kind === "file" ? (focusNodeId ?? null) : null;
-    navigate({ kind: selection.kind, path: selection.path });
+  function openMapSelection(target: { kind: "file" | "folder"; path: string }, focusNodeId?: string) {
+    pendingFocusSymbol.current =
+      target.kind === "file" && focusNodeId ? { id: focusNodeId, filePath: target.path } : null;
+    navigate({ kind: target.kind, path: target.path });
   }
 
   function revealInExplorer(path: string) {
@@ -555,19 +625,72 @@ export default function App() {
     [inStructuralView, setCollapsed],
   );
 
-  function handleSelectEntry(root: CodeNode) {
-    navigate(traceOf(root));
+  function revealInOpenFile(nodeId: string, file: { view: FileView; model: FileViewModel }) {
+    const mode = railMode(paneWidth, disclosure.railOpen);
+    const plan = revealTargetInFileView(
+      nodeId,
+      { nodes: flow.nodes, rail: file.model.rail },
+      file.view.nodes,
+      { internalOpen, railOpen: disclosure.railOpen, showAll },
+      mode,
+    );
+    if (plan.openInternal) dispatchDisclosure({ type: "openInternal", path: file.view.filePath });
+    if (plan.openRail) dispatchDisclosure({ type: "openRail" });
+    if (plan.showAllCompartment) {
+      dispatchDisclosure({ type: "showAllRows", path: file.view.filePath, compartment: plan.showAllCompartment });
+    }
+    if (plan.scrollRailId || plan.openDrawer) {
+      setRailRevealRequest((prev) => ({ id: nodeId, trigger: (prev?.trigger ?? 0) + 1 }));
+    }
+    if (plan.centerCanvas) centerOn(nodeId, fileViewId(file.view.filePath));
+  }
+
+  function openSymbolInFile(target: { id: string; filePath: string }) {
+    setNotice(null);
+    if (current.kind === "file" && current.path === target.filePath && flow.file) {
+      setSelection(selectSymbol(target.id, target.filePath));
+      revealInOpenFile(target.id, flow.file);
+      if (isProjectFile(target.filePath)) revealInExplorer(target.filePath);
+      return;
+    }
+    pendingFocusSymbol.current = { id: target.id, filePath: target.filePath };
+    pendingRevealId.current = target.id;
+    navigate({ kind: "file", path: target.filePath });
+  }
+
+  function openReExport(entry: Parameters<typeof reExportClickAction>[0]) {
+    const action = reExportClickAction(entry, isProjectFile);
+    if (action.kind === "none") return;
+    setNotice(action.unresolvedNote ?? null);
+    if (action.nodeId) {
+      openSymbolInFile({ id: action.nodeId, filePath: action.path });
+    } else {
+      navigate({ kind: "file", path: action.path });
+    }
+  }
+
+  function handleTraceNode(rootNode: CodeNode) {
+    setNotice(null);
+    pendingFocusSymbol.current = null;
+    pendingRevealId.current = null;
+    setFocusedCycle(null);
+    const target = traceOf(rootNode);
+    if (viewKey(current) === viewKey(target)) {
+      setSelection(selectSymbol(rootNode.id, rootNode.filePath));
+    } else {
+      navigate(target);
+    }
   }
 
   function handleDepthChange(nextDepth: number) {
     setDepthLimit(nextDepth);
     setUnlimited(false);
-    if (selectedId) void loadWorkflow(selectedId, nextDepth);
+    if (traceRootId) void loadWorkflow(traceRootId, nextDepth, { keepSelection: true });
   }
 
   function handleUnlimitedChange(nextUnlimited: boolean) {
     setUnlimited(nextUnlimited);
-    if (selectedId) void loadWorkflow(selectedId, nextUnlimited ? undefined : depthLimit);
+    if (traceRootId) void loadWorkflow(traceRootId, nextUnlimited ? undefined : depthLimit, { keepSelection: true });
   }
 
   function handleStubClick() {
@@ -587,14 +710,14 @@ export default function App() {
   const jobId = resolution?.jobId;
   const [symbol, setSymbol] = useState<{ nodeId: string; jobId?: number; graph: GraphData }>();
   useEffect(() => {
-    if (!panelNodeId) {
+    if (!selectedNodeId) {
       setSymbol(undefined);
       return;
     }
     let cancelled = false;
-    void getSymbolDetails(panelNodeId).then(
+    void getSymbolDetails(selectedNodeId).then(
       graph => {
-        if (!cancelled) setSymbol({ nodeId: panelNodeId, jobId, graph });
+        if (!cancelled) setSymbol({ nodeId: selectedNodeId, jobId, graph });
       },
       error => {
         if (cancelled) return;
@@ -603,22 +726,51 @@ export default function App() {
       },
     );
     return () => { cancelled = true; };
-  }, [panelNodeId, jobId, resolutionRevision]);
+  }, [selectedNodeId, jobId, resolutionRevision]);
   const workflow = current.kind === "workflow" ? trace ?? undefined : undefined;
   const panelDetails = useMemo(() => {
-    if (!symbol || symbol.nodeId !== panelNodeId || symbol.jobId !== jobId) return undefined;
+    if (!symbol || symbol.nodeId !== selectedNodeId || symbol.jobId !== jobId) return undefined;
     const { graph } = symbol;
     const nodes = graph.nodes.map(node => enrich(node, metadata));
-    return nodeDetails({ ...graph, nodes }, panelNodeId, workflow);
-  }, [symbol, panelNodeId, jobId, metadata, workflow]);
+    return nodeDetails({ ...graph, nodes }, selectedNodeId, workflow);
+  }, [symbol, selectedNodeId, jobId, metadata, workflow]);
 
-  /** From the details panel: show `nodeId`, expanding its collapsed group first. */
-  function selectAndCenter(nodeId: string) {
-    setPanelNodeId(nodeId);
-    const groupId = collapsedGroupOf(flow.nodes, nodeId);
-    setMapPanel(null);
-    if (groupId) toggleGroup(groupId);
-    centerOn(nodeId, shownFile && fileViewId(shownFile.view.filePath));
+  // Execute a pending File-view reveal once the laid-out model for that file is ready.
+  useEffect(() => {
+    const revealId = pendingRevealId.current;
+    if (!revealId || current.kind !== "file" || !flow.file || flow.file.view.filePath !== current.path) return;
+    pendingRevealId.current = null;
+    revealInOpenFile(revealId, flow.file);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [flow.file, current.kind]);
+
+  /** From the details panel: reveal if in this view, otherwise open its File view (spec §8.4). */
+  function selectAndCenter(nodeId: string, node?: CodeNode) {
+    const known =
+      node ??
+      panelDetails?.incoming.find((c) => c.node.id === nodeId)?.node ??
+      panelDetails?.outgoing.find((c) => c.node.id === nodeId)?.node ??
+      panelDetails?.rows?.find((r) => r.id === nodeId) ??
+      panelDetails?.methods?.find((m) => m.id === nodeId) ??
+      sameName.others.find((o) => o.id === nodeId) ??
+      flow.file?.view.nodes.find((n) => n.id === nodeId);
+    const inCurrentView =
+      (current.kind === "file" && flow.file?.view.nodes.some((n) => n.id === nodeId)) ||
+      flow.nodes.some((n) => n.id === nodeId) ||
+      collapsedGroupOf(flow.nodes, nodeId) !== undefined;
+    if (!inCurrentView && known?.filePath) {
+      openSymbolInFile({ id: nodeId, filePath: known.filePath });
+      return;
+    }
+    setSelection(selectSymbol(nodeId, known?.filePath));
+    if (current.kind === "file" && flow.file) {
+      revealInOpenFile(nodeId, flow.file);
+    } else {
+      const groupId = collapsedGroupOf(flow.nodes, nodeId);
+      if (groupId) toggleGroup(groupId);
+      centerOn(nodeId, undefined);
+    }
+    if (known?.filePath && isProjectFile(known.filePath)) revealInExplorer(known.filePath);
   }
 
   /** Centres the canvas of `viewId` on `nodeId`, once both are there. */
@@ -626,13 +778,21 @@ export default function App() {
     setCenterRequest((prev) => ({ id: nodeId, viewId, trigger: (prev?.trigger ?? 0) + 1 }));
   }
 
-  /** A symbol was clicked, on the canvas or in the rail: show its details. */
-  function selectNode(nodeId: string) {
-    setMapPanel(null);
-    setPanelNodeId(nodeId);
-    // Ids are `path::Qualified.Name`: show the file in the Explorer.
-    const file = nodeId.split("::")[0];
-    if (isProjectFile(file)) revealInExplorer(file);
+  /** A symbol was clicked, on the canvas or in the rail: select without moving the view. */
+  function selectNode(nodeId: string, node?: CodeNode) {
+    const knownFile =
+      node?.filePath ??
+      shownFile?.view.nodes.find((n) => n.id === nodeId)?.filePath ??
+      shownFile?.view.incoming.find((n) => n.id === nodeId)?.filePath ??
+      shownFile?.view.outgoing.find((n) => n.id === nodeId)?.filePath ??
+      view?.graph.nodes.find((n) => n.id === nodeId)?.filePath;
+    setSelection(selectSymbol(nodeId, knownFile));
+    if (knownFile && isProjectFile(knownFile)) revealInExplorer(knownFile);
+  }
+
+  function handleSymbolDoubleClick(node: CodeNode) {
+    const action = symbolDoubleClickAction(node.filePath, current);
+    if (action) openSymbolInFile({ id: node.id, filePath: action.openFile });
   }
 
   function isProjectFile(path: string): boolean {
@@ -676,13 +836,22 @@ export default function App() {
     );
   }, [fileNodes, panelDetails, jobId, job, unavailable, requested, signatures]);
   const barrelShown = shownFile?.model.barrel ?? false;
-  const selectedNodeId = panelNodeId;
+  const clearRailReveal = useCallback(() => setRailRevealRequest(null), []);
+  const notShownInView = !isSelectionShown(selection, {
+    viewKind: current.kind,
+    canvasNodes: flow.nodes,
+    railSections: shownFile?.model.rail,
+  });
+  const sameName = useMemo(
+    () => sameNameSiblings(shownFile?.view.nodes ?? [], panelDetails?.node, current.kind),
+    [shownFile, panelDetails?.node, current.kind],
+  );
   // The root as the graph shown names it: an effect's name follows its dependencies.
   const root = current.kind === "workflow" ? view?.graph.nodes.find((n) => n.id === current.rootId) : undefined;
 
   return (
     <div className="app">
-      <div className="workbench">
+      <div className={["workbench", isSheetDetails && "details-sheet-mode"].filter(Boolean).join(" ")} ref={workbenchRef}>
       <Sidebar
         project={project}
         job={job}
@@ -690,13 +859,17 @@ export default function App() {
         onCancelJob={cancelJob}
         recentProjects={recentProjects}
         onOpenRecent={(root) => void startJob("open", () => analyzeProject(root))}
-        selectedId={selectedId}
+        selectedId={selectedNodeId}
+        traceRootId={traceRootId}
         cycles={cycles}
         focusedCycleIds={focusedCycle?.ids ?? null}
         onOpenFolder={openFolder}
-        onSelect={handleSelectEntry}
+        onSelect={openSymbolInFile}
+        onTrace={handleTraceNode}
         onSelectCycle={focusCycle}
         searchNodes={searchNodes}
+        searchRevision={searchRevision}
+        focusSearchTrigger={focusSearchTrigger}
         servers={servers}
         installing={installing}
         canInstall={job === null}
@@ -711,6 +884,7 @@ export default function App() {
         onToggleTheme={toggleTheme}
         onReanalyze={project && job === null ? () => void startJob("reanalyze", reanalyze) : null}
       />
+      <div className="main-area">
       <main className="canvas">
         <header className="toolbar">
           <div className="history-buttons">
@@ -842,6 +1016,14 @@ export default function App() {
                 </button>
               </div>
             )}
+            {notice && (
+              <div className="banner info-banner" role="status">
+                <span>{notice}</span>
+                <button type="button" className="banner-close" aria-label="Dismiss" onClick={() => setNotice(null)}>
+                  ×
+                </button>
+              </div>
+            )}
             {installing && (
               <div className="banner info-banner" role="status">
                 <span>{installing.message}</span>
@@ -917,7 +1099,12 @@ export default function App() {
           <div className="view-pane" ref={viewPaneRef}>
             <div className="view-canvas">
               {shownFile && barrelShown ? (
-                <BarrelView view={shownFile.view} isProjectFile={isProjectFile} onOpenFile={openFileView} />
+                <BarrelView
+                  view={shownFile.view}
+                  isProjectFile={isProjectFile}
+                  onOpenFile={openFileView}
+                  onOpenReExport={openReExport}
+                />
               ) : flow.nodes.length > 0 ? (
                 <MapActionsContext.Provider value={mapActions}>
                   <GraphCanvas
@@ -931,7 +1118,9 @@ export default function App() {
                     onStubClick={handleStubClick}
                     onToggleGroup={toggleGroup}
                     selectedNodeId={selectedNodeId}
+                    sameNameTags={current.kind === "file" ? sameName.tags : undefined}
                     onSelectNode={selectNode}
+                    onOpenSymbol={handleSymbolDoubleClick}
                     onSelectMap={selectMapNode}
                     onOpenMap={openMapNode}
                     onOpenFile={openFileView}
@@ -957,9 +1146,15 @@ export default function App() {
                 }
                 onToggle={() => dispatchDisclosure({ type: "toggleRail" })}
                 selectedNodeId={selectedNodeId}
+                sameNameTags={sameName.tags}
                 onSelectNode={selectNode}
                 isProjectFile={isProjectFile}
                 onOpenFile={openFileView}
+                onOpenReExport={openReExport}
+                revealRequest={railRevealRequest}
+                onRevealed={clearRailReveal}
+                onDrawerOpenChange={handleDrawerOpenChange}
+                drawerCloseTrigger={drawerCloseTrigger}
               />
             )}
           </div>
@@ -969,8 +1164,9 @@ export default function App() {
         <MapDetailsPanel
           revision={resolution?.revision}
           selection={mapPanel}
-          onClose={() => setMapPanel(null)}
+          onClose={() => setSelection(null)}
           onOpenView={openMapSelection}
+          onOpenReExport={openReExport}
           onOpenInEditor={(path) => void openInEditor(path, 1).catch((e) => setError(String(e)))}
           onReveal={revealInExplorer}
           isProjectFile={isProjectFile}
@@ -978,18 +1174,31 @@ export default function App() {
       )}
       {!mapPanel && panelDetails && (
         <DetailsPanel
-          onTrace={() => navigate(traceOf(panelDetails.node))}
-          onOpenFile={panelDetails.node.filePath === filePath ? undefined : openFileView}
+          onTrace={(nodeId) => {
+            const target =
+              nodeId === panelDetails.node.id
+                ? panelDetails.node
+                : panelDetails.methods?.find((m) => m.id === nodeId);
+            if (target) handleTraceNode(target);
+          }}
+          onOpenFile={
+            panelDetails.node.filePath === filePath && !notShownInView
+              ? undefined
+              : (path) => openSymbolInFile({ id: panelDetails.node.id, filePath: path })
+          }
+          notShownInView={notShownInView}
+          sameName={sameName}
           pathSuffixes={files.suffixes}
           showOrder={current.kind === "workflow"}
           details={panelDetails}
           inferred={signatures?.[panelDetails.node.id]}
           onSelect={selectAndCenter}
-          onClose={() => setPanelNodeId(null)}
+          onClose={() => setSelection(null)}
           readSnippet={readSnippet}
           openInEditor={openInEditor}
         />
       )}
+      </div>
       </div>
       <footer className="status-bar">
         {project ? (

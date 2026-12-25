@@ -29,6 +29,8 @@ export interface CodeFlowNodeData extends Record<string, unknown> {
   promotedBy?: string;
   /** Render as a 10px container frame (e.g., object-literal value or nested component/hook). */
   isContainer?: boolean;
+  /** Tag like `1 of 3` on other symbols sharing the selected symbol's name in a File view (spec §8.3). */
+  sameNameTag?: string;
 }
 
 export type CodeFlowNode = Node<CodeFlowNodeData, "code">;

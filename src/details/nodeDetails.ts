@@ -18,6 +18,7 @@ export interface NeighbourCall {
 
 export interface NodeDetails {
   rows?: CodeNode[];
+  methods?: CodeNode[];
   node: CodeNode;
   /** Callers, by file then line. */
   incoming: NeighbourCall[];
@@ -48,7 +49,21 @@ export function nodeDetails(graph: GraphData, nodeId: string, workflow?: GraphDa
       a.node.id.localeCompare(b.node.id),
   );
   const rows = graph.nodes.filter((child) => child.parentId === nodeId && child.rust?.row);
-  return { node, incoming, outgoing, ...(rows.length && { rows }) };
+  const methods = graph.nodes
+    .filter((child) => child.parentId === nodeId && child.kind === "method" && !child.rust?.row)
+    .sort(
+      (a, b) =>
+        a.filePath.localeCompare(b.filePath) ||
+        a.lineRange[0] - b.lineRange[0] ||
+        a.id.localeCompare(b.id),
+    );
+  return {
+    node,
+    incoming,
+    outgoing,
+    ...(rows.length && { rows }),
+    ...(methods.length && { methods }),
+  };
 }
 
 function neighbours(

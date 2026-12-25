@@ -34,7 +34,7 @@ function modifierChips({ node, directive, label }: CodeFlowNodeData): string[] {
 
 /** Class, accent and tooltip of a node card, flat or a frame around nested ones. */
 export function cardProps(data: CodeFlowNodeData) {
-  const { node, focused, dimmed, isContainer, promotedBy } = data;
+  const { node, focused, dimmed, isContainer, promotedBy, sameNameTag } = data;
   const className = [
     "flow-node",
     `lang-${node.language}`,
@@ -43,6 +43,7 @@ export function cardProps(data: CodeFlowNodeData) {
     node.entryKind && "entry-point",
     node.isAmbient && "is-ambient",
     promotedBy && "promoted",
+    sameNameTag && "same-name-sibling",
     focused && "cycle-focused",
     dimmed && "cycle-dimmed",
   ]
@@ -77,8 +78,11 @@ export function CardBands({ data }: { data: CodeFlowNodeData }) {
         )}
         <SymbolGlyph kind={node.kind} archetype={node.archetype} />
         <span className="flow-node-label">{data.label ?? (node.language === "rust" ? qualifiedLabel(node) : displayLabel(node))}</span>
-        {chips.length > 0 && (
+        {(chips.length > 0 || data.sameNameTag) && (
           <span className="node-chips">
+            {data.sameNameTag && (
+              <span className="node-chip same-name-tag">{data.sameNameTag}</span>
+            )}
             {chips.map((chip) => (
               <span key={chip} className="node-chip">
                 {chip}

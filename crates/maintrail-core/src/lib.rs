@@ -12,7 +12,7 @@ pub mod structure;
 pub mod walk;
 
 pub use analyzers::default_analyzers;
-pub use graph::{CodeGraph, EdgeChanges, is_traceable_root};
+pub use graph::{CodeGraph, EdgeChanges, is_findable_node, is_traceable_root};
 pub use job::{AnalyzeError, CancelToken, JobControl, Phase, Progress};
 pub use model::*;
 pub use resolve::{

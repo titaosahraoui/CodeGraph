@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState, type KeyboardEvent as ReactKeyboardEvent } from "react";
 import { shortestUniqueSuffixes, formatScopedPath } from "../details/pathSuffix";
 import { qualifiedLabel } from "../details/displayLabel";
 import { jobProgress, type ActiveJob } from "../jobs/analysisJob";
@@ -13,7 +13,7 @@ import {
   hiddenTestCount,
   type EntryFilter,
 } from "../sidebar/entryGroups";
-import type { CodeNode, EntryKind, InstallProgress, Language, ProjectSummary, ServerInfo } from "../types/graph";
+import { isTraceableRoot, type CodeNode, type EntryKind, type InstallProgress, type Language, type ProjectSummary, type ServerInfo } from "../types/graph";
 import type { Theme } from "../theme/theme";
 import type { TreeEntry } from "../types/structure";
 import { Explorer, type RevealRequest } from "./Explorer";
@@ -52,13 +52,24 @@ interface Props {
   recentProjects: string[];
   onOpenRecent: (rootPath: string) => void;
   selectedId: string | null;
+  /** Trace root ID of the open Workflow, if any (drives the Cycles tab). */
+  traceRootId: string | null;
   cycles: CycleRow[];
   focusedCycleIds: string[] | null;
   onOpenFolder: () => void;
+  /** Opens File view with the symbol selected and scrolled into view (spec §8.2). */
   onSelect: (node: CodeNode) => void;
+  /** Starts a Workflow trace from a traceable symbol (spec §8.2). */
+  onTrace: (node: CodeNode) => void;
   onSelectCycle: (cycle: string[]) => void;
-  /** Every symbol matching the query that a workflow can start from. */
+  /** Every findable symbol matching the query (spec §8.1). */
   searchNodes: (query: string) => Promise<CodeNode[]>;
+  /** Incremented only on new project or re-analysis (not live LSP metadata updates). */
+  searchRevision?: number;
+  /** Incremented by Ctrl+K to open search and focus the query input. */
+  focusSearchTrigger?: number;
+  /** Starting tab (defaults to `"explorer"`). */
+  initialTab?: SidebarTab;
   /** Every language server and whether it is installed. */
   servers: ServerInfo[];
   /** The install running, if any. */
@@ -97,12 +108,17 @@ export function Sidebar({
   recentProjects,
   onOpenRecent,
   selectedId,
+  traceRootId,
   cycles,
   focusedCycleIds,
   onOpenFolder,
   onSelect,
+  onTrace,
   onSelectCycle,
   searchNodes,
+  searchRevision = 0,
+  focusSearchTrigger = 0,
+  initialTab = "explorer",
   servers,
   installing,
   canInstall,
@@ -118,11 +134,16 @@ export function Sidebar({
   onReanalyze,
 }: Props) {
   const [collapseTrigger, setCollapseTrigger] = useState(0);
-  const [tab, setTab] = useState<SidebarTab>("explorer");
+  const [tab, setTab] = useState<SidebarTab>(initialTab);
   const [filter, setFilter] = useState<EntryFilter>(DEFAULT_ENTRY_FILTER);
-  // null while a search is pending.
+  // null while a new query is pending; kept during re-analysis so activeId survives in place.
   const [symbolHits, setSymbolHits] = useState<CodeNode[] | null>(null);
+  const lastQueryRef = useRef<string>("");
+  const [activeId, setActiveId] = useState<string | null>(null);
+  const searchInputRef = useRef<HTMLInputElement>(null);
+  const searchListRef = useRef<HTMLDivElement>(null);
   const entryPoints = useMemo(() => project?.entryPoints ?? [], [project]);
+  const projectRoot = project?.rootPath ?? null;
 
   const suffixes = useMemo(
     () => shortestUniqueSuffixes([...entryPoints, ...(symbolHits ?? [])].map((node) => node.filePath)),
@@ -131,7 +152,17 @@ export function Sidebar({
   const groups = useMemo(() => groupEntryPoints(entryPoints, filter), [entryPoints, filter]);
   const languages = useMemo(() => [...new Set(entryPoints.map((e) => e.language))], [entryPoints]);
   const hiddenTests = hiddenTestCount(entryPoints, filter);
-  const visibleHits = symbolHits && filterSymbolHits(symbolHits, filter);
+  const visibleHits = useMemo(
+    () => (symbolHits ? filterSymbolHits(symbolHits, filter) : null),
+    [symbolHits, filter],
+  );
+  const orderedRows = useMemo(
+    () => [
+      ...groups.flatMap((g) => g.kinds.flatMap((k) => k.entries)),
+      ...(visibleHits ?? []),
+    ],
+    [groups, visibleHits],
+  );
 
   function updateFilter(change: Partial<EntryFilter>) {
     setFilter((prev) => ({ ...prev, ...change }));
@@ -140,13 +171,44 @@ export function Sidebar({
   // A new project may not have the chosen language.
   useEffect(() => {
     setFilter((prev) => ({ ...prev, language: "all" }));
-  }, [project]);
+  }, [projectRoot]);
 
-  // Global symbol search, debounced; a newer query or project drops stale results.
+  // Ctrl+K switches to search and focuses the input without disturbing canvas selection.
+  useEffect(() => {
+    if (focusSearchTrigger === 0) return;
+    setTab("entries");
+    requestAnimationFrame(() => {
+      searchInputRef.current?.focus();
+    });
+  }, [focusSearchTrigger]);
+
+  // Keep the highlighted row during updates/re-analysis if its symbol still exists (spec §8.2).
+  useEffect(() => {
+    if (orderedRows.length === 0) {
+      setActiveId(null);
+      return;
+    }
+    setActiveId((prev) => (prev && orderedRows.some((r) => r.id === prev) ? prev : orderedRows[0].id));
+  }, [orderedRows]);
+
+  // Keep the keyboard-highlighted row visible in the scroll container.
+  useEffect(() => {
+    if (!activeId) return;
+    const escaped = typeof CSS !== "undefined" && CSS.escape ? CSS.escape(activeId) : activeId;
+    const el = searchListRef.current?.querySelector<HTMLElement>(`[data-search-id="${escaped}"]`);
+    el?.scrollIntoView({ block: "nearest" });
+  }, [activeId]);
+
+  // Global symbol search, debounced; live LSP metadata updates never re-query or re-order hits.
   const query = filter.query.trim();
   useEffect(() => {
-    setSymbolHits(null);
-    if (!project || query === "") return;
+    const queryChanged = lastQueryRef.current !== query;
+    lastQueryRef.current = query;
+    if (!projectRoot || query === "") {
+      setSymbolHits(null);
+      return;
+    }
+    if (queryChanged) setSymbolHits(null);
     let stale = false;
     const timer = setTimeout(() => {
       searchNodes(query)
@@ -161,7 +223,38 @@ export function Sidebar({
       stale = true;
       clearTimeout(timer);
     };
-  }, [project, query, searchNodes, resolution?.metadata]);
+  }, [projectRoot, query, searchNodes, searchRevision]);
+
+  function handleSearchKeyDown(e: ReactKeyboardEvent<HTMLInputElement>) {
+    if (orderedRows.length === 0) return;
+    const index = orderedRows.findIndex((r) => r.id === activeId);
+    if (e.key === "ArrowDown") {
+      e.preventDefault();
+      const next = index < 0 ? 0 : (index + 1) % orderedRows.length;
+      setActiveId(orderedRows[next].id);
+      return;
+    }
+    if (e.key === "ArrowUp") {
+      e.preventDefault();
+      const prev = index < 0 ? orderedRows.length - 1 : (index - 1 + orderedRows.length) % orderedRows.length;
+      setActiveId(orderedRows[prev].id);
+      return;
+    }
+    if (e.key === "Enter") {
+      const target = index >= 0 ? orderedRows[index] : orderedRows[0];
+      if (!target) return;
+      e.preventDefault();
+      if (e.ctrlKey) {
+        if (isTraceableRoot(target)) onTrace(target);
+      } else {
+        onSelect(target);
+      }
+    }
+  }
+
+  function rowDomId(id: string): string {
+    return `search-row-${encodeURIComponent(id)}`;
+  }
 
   function nodeButton(original: CodeNode) {
     const node = enrich(original, resolution?.metadata);
@@ -170,8 +263,17 @@ export function Sidebar({
       node.isDefaultExport && "default",
       node.isAsync && "async",
     ].filter((c): c is string => Boolean(c));
+    const isActive = node.id === activeId;
+    const traceable = isTraceableRoot(node);
     return (
-      <li key={node.id}>
+      <li
+        key={node.id}
+        id={rowDomId(node.id)}
+        data-search-id={node.id}
+        role="option"
+        aria-selected={node.id === selectedId}
+        className={["sidebar-symbol-item", isActive && "keyboard-active"].filter(Boolean).join(" ")}
+      >
         <MiniSymbolRow
           label={qualifiedLabel(node)}
           kind={node.kind}
@@ -185,6 +287,17 @@ export function Sidebar({
           title={`${node.filePath}:${node.lineRange[0]}\n${qualifiedLabel(node)}`}
           onClick={() => onSelect(node)}
         />
+        {traceable && (
+          <button
+            type="button"
+            className="row-trace-button"
+            title={`Trace ${qualifiedLabel(node)}`}
+            aria-label={`Trace ${qualifiedLabel(node)}`}
+            onClick={() => onTrace(node)}
+          >
+            Trace
+          </button>
+        )}
       </li>
     );
   }
@@ -284,14 +397,21 @@ export function Sidebar({
           )}
 
           {tab === "entries" && (
-            <>
+            <div ref={searchListRef}>
           <input
+            ref={searchInputRef}
             className="search-box"
             type="search"
-            placeholder="Search entry points and symbols…"
+            role="combobox"
+            aria-expanded={orderedRows.length > 0}
+            aria-activedescendant={activeId ? rowDomId(activeId) : undefined}
+            aria-controls="sidebar-search-results"
+            placeholder="Search entry points and symbols… (Ctrl+K)"
             value={filter.query}
             onChange={(e) => updateFilter({ query: e.target.value })}
+            onKeyDown={handleSearchKeyDown}
           />
+          <div id="sidebar-search-results" role="listbox" aria-label="Search results">
           <div className="filters">
             <select
               aria-label="Language"
@@ -347,15 +467,16 @@ export function Sidebar({
               )}
             </>
           )}
-            </>
+          </div>
+            </div>
           )}
 
           {tab === "cycles" && (
             <>
           <h2>Cycles</h2>
           <p className="muted">Execution cycles only; wire callbacks and types excluded</p>
-          {!selectedId ? (
-            <p className="muted">Select an entry point to inspect cycles.</p>
+          {!traceRootId ? (
+            <p className="muted">Trace a symbol to inspect cycles.</p>
           ) : cycles.length === 0 ? (
             <p className="muted">No cycles in this workflow.</p>
           ) : (

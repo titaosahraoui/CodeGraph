@@ -825,7 +825,7 @@ fn search_nodes_ranks_exact_label_matches_before_partial_ones() {
 }
 
 #[test]
-fn search_nodes_respects_the_limit_ignores_case_and_finds_only_functions_and_methods() {
+fn search_nodes_respects_the_limit_ignores_case_and_finds_types_too() {
     let dir = project(&[(
         "src/main.rs",
         b"struct Parser;\ntrait ParseExt {}\nimpl Parser {\n    fn parse(&self) {}\n}\nfn Parse_all() {}\nfn parser_config() {}\n",
@@ -835,6 +835,8 @@ fn search_nodes_respects_the_limit_ignores_case_and_finds_only_functions_and_met
         search_ids(&analysis, "PARSE", 10),
         [
             "src/main.rs::Parser.parse",
+            "src/main.rs::Parser",
+            "src/main.rs::ParseExt",
             "src/main.rs::Parse_all",
             "src/main.rs::parser_config",
         ]

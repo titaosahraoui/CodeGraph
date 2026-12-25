@@ -14,6 +14,7 @@ interface Props {
   selection: MapSelection;
   onClose: () => void;
   onOpenView: (selection: MapSelection, focusNodeId?: string) => void;
+  onOpenReExport?: (entry: ReExportEntry) => void;
   onOpenInEditor: (path: string) => void;
   onReveal: (path: string) => void;
   isProjectFile: (path: string) => boolean;
@@ -22,7 +23,7 @@ interface Props {
 const isReExport = (entry: ExportEntry): entry is ReExportEntry => entry.fromPath !== undefined;
 
 /** Details of a file or folder node: path, role, exports and counts, with the ways onward. */
-export function MapDetailsPanel({ selection, revision, onClose, onOpenView, onOpenInEditor, onReveal, isProjectFile }: Props) {
+export function MapDetailsPanel({ selection, revision, onClose, onOpenView, onOpenReExport, onOpenInEditor, onReveal, isProjectFile }: Props) {
   const [loaded, setLoaded] = useState<{ key: string; file?: FileDetails; folder?: FolderDetails; error?: string } | null>(
     null,
   );
@@ -105,6 +106,7 @@ export function MapDetailsPanel({ selection, revision, onClose, onOpenView, onOp
                       filePath={selection.path}
                       isProjectFile={isProjectFile}
                       onOpenFile={(path) => onOpenView({ kind: "file", path })}
+                      onOpenReExport={onOpenReExport}
                     />
                   ) : (
                     <MiniSymbolRow
