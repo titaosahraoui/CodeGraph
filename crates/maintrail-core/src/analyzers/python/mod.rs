@@ -2,12 +2,13 @@
 //! nested functions, a `<module>` node per file for its top-level code,
 //! `__main__` blocks, FastAPI/Flask routes and tests as entry points.
 
-use super::{FileAnalysis, LanguageAnalyzer};
-use crate::model::Language;
+use super::{CalleeExpr, FileAnalysis, LanguageAnalyzer};
+use crate::model::{Language, NodeKind};
 use tree_sitter::Node;
 
 mod calls;
 mod defs;
+mod facts;
 mod imports;
 
 pub struct PythonAnalyzer;
@@ -41,6 +42,7 @@ impl LanguageAnalyzer for PythonAnalyzer {
             directive: None,
             export_specs: Vec::new(),
             wiring_values: Vec::new(),
+            pending_python_init: None,
         };
         let Some(tree) = parser.parse(source, None) else {
             return analysis;
@@ -53,14 +55,35 @@ impl LanguageAnalyzer for PythonAnalyzer {
                 calls.function(&symbol.node.id, *function);
             }
         }
-        let module = defs::module_node(rel_path, source, root);
-        calls.module(&module.node.id, root);
-        let call_sites = calls.finish();
         analysis.symbols = found.definitions.into_iter().map(|(s, _)| s).collect();
-        if module.node.is_entry_point || call_sites.iter().any(|c| c.caller_id == module.node.id) {
-            analysis.symbols.push(module);
+        let module = found.init;
+        if let Some(main) = found.main {
+            calls.module(&main.node.id, root, true);
+            analysis.symbols.push(main);
         }
-        analysis.call_sites = call_sites;
+        analysis.call_sites = calls.finish();
+        let mut startup = calls::Collector::new(source, &found.boundaries);
+        let executable = startup.module(&module.node.id, root, false);
+        let sites = startup.finish();
+        let local_call = |name: &str| {
+            analysis.symbols.iter().any(|s| {
+                s.name == name
+                    && s.node.parent_id.is_none()
+                    && matches!(s.node.kind, NodeKind::Function | NodeKind::Class)
+            })
+        };
+        if executable
+            || sites
+                .iter()
+                .any(|site| matches!(&site.callee, CalleeExpr::Plain { name } if local_call(name)))
+        {
+            analysis.symbols.push(module);
+            analysis.call_sites.extend(sites);
+        } else if !sites.is_empty() {
+            // An imported factory could be project code or a library. Resolve
+            // against the whole project, including after an incremental scan.
+            analysis.pending_python_init = Some((module, sites));
+        }
         analysis.imports = imports::collect(source, root);
         analysis
     }

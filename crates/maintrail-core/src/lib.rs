@@ -234,13 +234,20 @@ pub fn reanalyze_job(
 }
 
 fn finish_job(
-    project: ProjectAnalysis,
+    mut project: ProjectAnalysis,
     resolver: &dyn CallResolver,
     job: &JobControl,
 ) -> Result<Analysis, AnalyzeError> {
     job.check()?;
     job.report(Phase::Indexing, 0, 1);
-    let index = SymbolIndex::build(&project);
+    for file in &mut project.files {
+        if let Some((module, _)) = &file.pending_python_init {
+            file.symbols.retain(|s| s.node.id != module.node.id);
+            file.call_sites.retain(|s| s.caller_id != module.node.id);
+        }
+    }
+    let mut index = SymbolIndex::build(&project);
+    resolve::python::finalize_startup(&mut project, &mut index);
     job.report(Phase::Indexing, 1, 1);
     job.check()?;
     job.report(Phase::Resolving, 0, 1);

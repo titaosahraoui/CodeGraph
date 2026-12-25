@@ -2,15 +2,23 @@
 
 import type { CodeNode, Directive } from "../types/graph";
 
-export function displayLabel(node: Pick<CodeNode, "displayLabel" | "label">): string {
-  return node.displayLabel || node.label;
+type LabelNode = Pick<CodeNode, "displayLabel" | "label" | "python"> &
+  Partial<Pick<CodeNode, "kind" | "filePath">>;
+
+export function displayLabel(node: LabelNode): string {
+  const name = node.displayLabel || node.label;
+  if (node.python && node.kind === "module" && node.filePath) {
+    return `${name} · ${node.filePath.split("/").pop()}`;
+  }
+  return name;
 }
 
 /** With its owner in front, for a member drawn away from its container: `User.greet`, `Suite › adds two`. */
 export function qualifiedLabel(
-  node: Pick<CodeNode, "displayLabel" | "label" | "ownerLabel" | "archetype" | "parentId">,
+  node: LabelNode & Pick<CodeNode, "ownerLabel" | "archetype" | "parentId">,
 ): string {
   const name = displayLabel(node);
+  if (node.python) return node.ownerLabel ? `${node.ownerLabel.label}.${name}` : name;
   const owner = node.ownerLabel?.label ?? (node.parentId && symbolPath(node.parentId));
   if (!owner) return name;
   const isIdentifier = node.archetype !== "test" && /^[\w$#]+$/.test(name);

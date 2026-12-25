@@ -176,7 +176,7 @@ fn imports_resolve_across_files_and_packages() {
             Call,
         ),
         // `import app.main` and `from app.main import create_app` from a script.
-        edge("scripts/run.py::<module>", "app/main.py::create_app", Call),
+        edge("scripts/run.py::<main>", "app/main.py::create_app", Call),
         // A `src/` layout, through a package's re-export.
         edge("tools/use_pkg.py::go", "src/pkg/core.py::work", Call),
         edge("src/pkg/core.py::work", "src/pkg/core.py::helper", Call),
@@ -222,8 +222,8 @@ fn entry_points_cover_main_blocks_routes_and_tests() {
         .map(|n| (n.id.clone(), n.entry_kind.unwrap()))
         .collect();
     for expected in [
-        ("app/main.py::<module>", EntryKind::Main),
-        ("scripts/run.py::<module>", EntryKind::Main),
+        ("app/main.py::<main>", EntryKind::Main),
+        ("scripts/run.py::<main>", EntryKind::Main),
         ("app/routes/users.py::create", EntryKind::Route),
         ("tests/test_users.py::test_validate", EntryKind::Test),
     ] {
@@ -238,12 +238,12 @@ fn entry_points_cover_main_blocks_routes_and_tests() {
 #[test]
 fn the_main_workflow_follows_a_script_from_its_start() {
     let (_dir, a) = fixture();
-    let wf = a.graph.workflow("app/main.py::<module>", None).unwrap();
+    let wf = a.graph.workflow("app/main.py::<main>", None).unwrap();
     let nodes: BTreeSet<&str> = wf.nodes.iter().map(|n| n.id.as_str()).collect();
     assert_eq!(
         nodes,
         BTreeSet::from([
-            "app/main.py::<module>",
+            "app/main.py::<main>",
             "app/main.py::create_app",
             "app/config.py::load",
             "app/routes/users.py::validate",
@@ -321,4 +321,44 @@ fn a_class_without_init_is_instantiated_itself() {
     .unwrap();
     let a = analyze(dir.path(), &HeuristicResolver);
     assert!(edges(&a).contains(&edge("a.py::f", "a.py::Point", EdgeKind::Instantiate)));
+}
+
+#[test]
+fn assignment_startup_depends_on_project_resolution_even_after_rescan() {
+    use maintrail_core::{CancelToken, JobControl, reanalyze_job};
+    let dir = TempDir::new().unwrap();
+    std::fs::write(
+        dir.path().join("worker.py"),
+        "from pool import make_pool\nPOOL = make_pool()\n",
+    )
+    .unwrap();
+    let job = JobControl {
+        cancel: &CancelToken::default(),
+        progress: &|_| {},
+    };
+    let a = analyze(dir.path(), &HeuristicResolver);
+    assert!(a.index.get("worker.py::<module>").is_none());
+    let pool = dir.path().join("pool.py");
+    std::fs::write(&pool, "def make_pool(): pass\n").unwrap();
+    let b = reanalyze_job(&a, &HeuristicResolver, &job).unwrap();
+    assert!(edges(&b).contains(&edge(
+        "worker.py::<module>",
+        "pool.py::make_pool",
+        EdgeKind::Call
+    )));
+    std::fs::remove_file(pool).unwrap();
+    let c = reanalyze_job(&b, &HeuristicResolver, &job).unwrap();
+    assert!(c.index.get("worker.py::<module>").is_none());
+}
+
+#[test]
+fn property_accessors_keep_their_class_scope() {
+    let dir = TempDir::new().unwrap();
+    std::fs::write(dir.path().join("users.py"),"class User:\n    def normalize(self): pass\n    @property\n    def email(self): return self.normalize()\n").unwrap();
+    let a = analyze(dir.path(), &HeuristicResolver);
+    assert!(edges(&a).contains(&edge(
+        "users.py::User.email (get)",
+        "users.py::User.normalize",
+        EdgeKind::Call
+    )));
 }

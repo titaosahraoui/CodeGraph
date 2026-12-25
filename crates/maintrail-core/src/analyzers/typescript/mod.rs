@@ -52,6 +52,7 @@ impl LanguageAnalyzer for TypeScriptAnalyzer {
             export_specs: Vec::new(),
             directive: None,
             wiring_values: Vec::new(),
+            pending_python_init: None,
         };
         let Some(tree) = parser.parse(source, None) else {
             return analysis;
