@@ -86,6 +86,14 @@ export function DetailsPanel({
     [pathSuffixes, node.filePath, incoming, outgoing],
   );
 
+  const callers = incoming.filter(c => c.edgeKind !== "typeRef");
+  const callees = outgoing.filter(c => c.edgeKind !== "typeRef");
+  const referencedBy = incoming.filter(c => c.edgeKind === "typeRef");
+  const references = outgoing.filter(c => c.edgeKind === "typeRef");
+  const otherCallers = callers.filter(c => c.outsideTrace);
+  const otherCallees = callees.filter(c => c.outsideTrace);
+  const rowProps = { suffixMap, onSelect };
+
   const canTrace = onTrace !== undefined && isTraceableRoot(node);
 
   return (
@@ -136,22 +144,26 @@ export function DetailsPanel({
       {snippet.status === "error" && <div className="details-error">{snippet.message}</div>}
       {snippet.status === "ready" && <SourceView text={snippet.text} firstLine={startLine} />}
 
-      <CallList
-        title="Called by"
-        calls={incoming}
-        suffixMap={suffixMap}
-        showOrder={showOrder}
-        empty="No callers in this view."
-        onSelect={onSelect}
-      />
-      <CallList
-        title="Calls"
-        calls={outgoing}
-        suffixMap={suffixMap}
-        showOrder={showOrder}
-        empty="No calls in this view."
-        onSelect={onSelect}
-      />
+      <CallHeading title="Called by" calls={callers} countTests />
+      {!callers.length && <div className="details-muted">No callers found</div>}
+      <CallRows {...rowProps} calls={callers.filter(c => !c.outsideTrace)} numbered={showOrder} />
+      <CallHeading title="Calls" calls={callees} />
+      {!callees.length && <div className="details-muted">No calls found</div>}
+      <CallRows {...rowProps} calls={callees.filter(c => !c.outsideTrace)} numbered={showOrder} />
+
+      {(otherCallers.length > 0 || otherCallees.length > 0) && (
+        <>
+          <h2>Not in this trace</h2>
+          {otherCallers.length > 0 && <h3>Called by</h3>}
+          <CallRows {...rowProps} calls={otherCallers} />
+          {otherCallees.length > 0 && <h3>Calls</h3>}
+          <CallRows {...rowProps} calls={otherCallees} />
+        </>
+      )}
+      {referencedBy.length > 0 && <CallHeading title="Type references to this symbol" calls={referencedBy} />}
+      <CallRows {...rowProps} calls={referencedBy} />
+      {references.length > 0 && <CallHeading title="Types referenced" calls={references} />}
+      <CallRows {...rowProps} calls={references} />
     </aside>
   );
 }
@@ -176,50 +188,63 @@ function siteCues(count: number, details: string[]): string[] {
   return [count > 1 && `×${count}`, named + more].filter((cue): cue is string => Boolean(cue));
 }
 
-function CallList({
-  title,
-  calls,
-  suffixMap,
-  showOrder,
-  empty,
-  onSelect,
-}: {
+function CallHeading({ title, calls, countTests }: {
   title: string;
   calls: NeighbourCall[];
-  suffixMap: ReadonlyMap<string, string>;
-  showOrder: boolean;
-  empty: string;
-  onSelect: (nodeId: string) => void;
+  countTests?: boolean;
 }) {
+  const guesses = calls.filter(c => c.guessed).length;
+  const candidates = calls.filter(c => c.candidate).length;
+  const tests = countTests ? new Set(calls
+    .filter(c => c.node.entryKind === "test" || c.node.archetype === "test")
+    .map(c => c.node.id)).size : 0;
+  const breakdown = [
+    guesses && `${guesses} ${guesses === 1 ? "guess" : "guesses"}`,
+    candidates && `${candidates} possible`,
+    tests && `${tests} test caller${tests === 1 ? "" : "s"}`,
+  ].filter(Boolean).join(" · ");
+
   return (
     <>
       <h2>
         {title} <span className="details-count">{calls.length}</span>
       </h2>
-      {calls.length === 0 ? (
-        <div className="details-muted">{empty}</div>
-      ) : (
-        <ul className="entry-list">
-          {calls.map(({ node, edgeKind, orders, details }) => (
-            <li key={`${node.id}#${edgeKind}`}>
-              <MiniSymbolRow
-                label={qualifiedLabel(node)}
-                kind={node.kind}
-                archetype={node.archetype}
-                archetypeConfidence={node.archetypeConfidence}
-                isEntry={Boolean(node.entryKind)}
-                isAmbient={node.isAmbient}
-                leading={showOrder ? orders.join(", ") : undefined}
-                edgeKind={edgeKind}
-                chips={showOrder ? undefined : siteCues(orders.length, details)}
-                detail={formatScopedPath(node.filePath, suffixMap, node.lineRange[0])}
-                title={[`${node.filePath}:${node.lineRange[0]}`, node.id, details.join(", ")].filter(Boolean).join("\n")}
-                onClick={() => onSelect(node.id)}
-              />
-            </li>
-          ))}
-        </ul>
-      )}
+      {breakdown && <div className="details-muted">{breakdown}</div>}
     </>
+  );
+}
+
+function CallRows({ calls, suffixMap, numbered, onSelect }: {
+  calls: NeighbourCall[];
+  suffixMap: ReadonlyMap<string, string>;
+  numbered?: boolean;
+  onSelect: (nodeId: string) => void;
+}) {
+  if (!calls.length) return null;
+  return (
+    <ul className="entry-list">
+      {calls.map(({ node, edgeKind, orders, details, guessed, candidate }) => (
+        <li key={`${node.id}#${edgeKind}`}>
+          <MiniSymbolRow
+            label={qualifiedLabel(node)}
+            kind={node.kind}
+            archetype={node.archetype}
+            archetypeConfidence={node.archetypeConfidence}
+            isEntry={Boolean(node.entryKind)}
+            isAmbient={node.isAmbient}
+            leading={numbered ? orders.join(", ") : undefined}
+            edgeKind={edgeKind}
+            chips={[
+              ...(numbered ? [] : siteCues(orders.length, details)),
+              ...(guessed ? ["?"] : []),
+              ...(candidate ? ["possible"] : []),
+            ]}
+            detail={formatScopedPath(node.filePath, suffixMap, node.lineRange[0])}
+            title={[`${node.filePath}:${node.lineRange[0]}`, node.id, details.join(", ")].filter(Boolean).join("\n")}
+            onClick={() => onSelect(node.id)}
+          />
+        </li>
+      ))}
+    </ul>
   );
 }

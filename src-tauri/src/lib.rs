@@ -125,6 +125,11 @@ fn get_workflow(
 }
 
 #[tauri::command]
+fn get_symbol_details(state: State<'_, AppState>, node_id: String) -> Result<GraphData, String> {
+    commands::get_symbol_details(&state, &node_id)
+}
+
+#[tauri::command]
 fn get_full_graph(state: State<'_, AppState>) -> Result<GraphData, String> {
     commands::get_full_graph(&state)
 }
@@ -264,6 +269,7 @@ pub fn run() {
             search_nodes,
             get_workflow,
             get_full_graph,
+            get_symbol_details,
             get_overview,
             get_folder_view,
             get_file_view,

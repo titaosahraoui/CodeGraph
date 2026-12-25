@@ -96,6 +96,7 @@ export interface CallEdge {
   contexts: FlowContext[];
   isAwaited: boolean;
   resolution: Resolution;
+  isCandidate?: boolean;
   isBackEdge: boolean;
   detail?: string;
 }

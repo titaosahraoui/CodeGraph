@@ -284,6 +284,38 @@ fn folder_view_has_files_internal_edges_and_the_boundary() {
 }
 
 #[test]
+fn symbol_details_keep_each_site_once_and_include_isolated_symbols() {
+    for (path, source) in [
+        ("a.rs", "fn f() { f(); g(); g(); } fn g() {} fn alone() {}"),
+        (
+            "a.py",
+            "def f():\n    f()\n    g()\n    g()\ndef g(): pass\ndef alone(): pass\n",
+        ),
+        (
+            "a.ts",
+            "function f() { f(); g(); g(); } function g() {} function alone() {}",
+        ),
+    ] {
+        let dir = TempDir::new().unwrap();
+        fs::write(dir.path().join(path), source).unwrap();
+        let analysis = analyze(dir.path(), &HeuristicResolver);
+        let details = |name| {
+            analysis
+                .graph
+                .symbol_details(&format!("{path}::{name}"))
+                .unwrap()
+        };
+        let f = details("f");
+        assert_eq!(f.nodes.len(), 2, "{path}");
+        assert_eq!(f.edges.len(), 3, "{path}");
+        assert_eq!(details("g").edges.len(), 2, "{path}");
+        let alone = details("alone");
+        assert_eq!(alone.nodes.len(), 1, "{path}");
+        assert!(alone.edges.is_empty(), "{path}");
+    }
+}
+
+#[test]
 fn file_view_has_internal_flow_and_neighbours_both_ways() {
     let (_d, a) = fixture();
     let view = a.file_view("server/services/admin.service.ts");

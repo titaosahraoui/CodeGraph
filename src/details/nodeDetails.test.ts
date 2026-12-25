@@ -50,6 +50,30 @@ const graph: GraphData = {
 const ids = (calls: { node: CodeNode }[]) => calls.map((c) => c.node.id);
 
 describe("nodeDetails", () => {
+  it("keeps project relationships even for a symbol absent from the workflow", () => {
+    const greet = "src/main.rs::greet";
+    const workflow = { nodes: [graph.nodes[0]], edges: [], cycles: [] };
+    const details = nodeDetails(graph, greet, workflow)!;
+    expect(details.incoming).toHaveLength(2);
+    expect(details.outgoing).toHaveLength(1);
+    expect([...details.incoming, ...details.outgoing].every(row => row.outsideTrace)).toBe(true);
+  });
+
+  it("matches trace sites by edge identity and updates confidence with the project", () => {
+    const [call, , repeated] = graph.edges;
+    const workflow = { ...graph, edges: [call, repeated] };
+    const details = nodeDetails(graph, call.target, workflow)!;
+    expect(details.incoming).toMatchObject([
+      { outsideTrace: true, guessed: true },
+      { outsideTrace: false, orders: [1, 3], guessed: true },
+    ]);
+    const upgraded: GraphData = { ...graph, edges: [{ ...call, resolution: "lsp" }] };
+    const updated = nodeDetails(upgraded, call.target, workflow)!;
+    expect(updated.incoming).toHaveLength(1);
+    expect(updated.incoming[0].guessed).toBeFalsy();
+    expect(updated.outgoing).toEqual([]);
+  });
+
   it("lists callees in call order, with every step number of repeated calls", () => {
     const details = nodeDetails(graph, "src/main.rs::main")!;
     expect(details.outgoing.map((c) => [c.node.id, c.orders])).toEqual([
