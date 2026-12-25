@@ -38,6 +38,7 @@ impl LanguageAnalyzer for RustAnalyzer {
             directive: None,
             export_specs: Vec::new(),
             wiring_values: Vec::new(),
+            pending_python_init: None,
         };
         let Some(tree) = parser.parse(source, None) else {
             return analysis;

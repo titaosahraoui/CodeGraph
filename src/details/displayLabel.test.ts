@@ -28,3 +28,28 @@ it("uses Rust ownership facts even with opaque and suffixed IDs", () => {
   expect(qualifiedLabel({ ...node, label: "Fast", ownerLabel: { label: "Mode" } })).toBe("Mode::Fast");
   expect(qualifiedLabel({ ...node, label: "push", ownerLabel: { label: "inner::Stack<u8>" } })).toBe("inner::Stack<u8>::push");
 });
+
+describe("Python labels", () => {
+  const python = {
+    nonPublic: false,
+    isGenerator: false,
+    isAbstract: false,
+    isFinal: false,
+    isOverload: false,
+    isProperty: false,
+  };
+
+  it("uses recorded owners even for accessors and nested members", () => {
+    const member = { python, parentId: "opaque", ownerLabel: { label: "Outer.User" } };
+    expect(qualifiedLabel({ ...member, label: "email", displayLabel: "email (set)" })).toBe("Outer.User.email (set)");
+    expect(qualifiedLabel({ ...member, label: "helper" })).toBe("Outer.User.helper");
+    expect(qualifiedLabel({ python, label: "inner", ownerLabel: { label: "top" } })).toBe("top.inner");
+  });
+
+  it("keeps each startup label with its filename", () => {
+    for (const displayLabel of ["module init", "main block"]) {
+      expect(qualifiedLabel({ python, kind: "module", filePath: "pkg/worker.py", label: "internal", displayLabel }))
+        .toBe(`${displayLabel} · worker.py`);
+    }
+  });
+});

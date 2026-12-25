@@ -686,6 +686,15 @@ pub fn get_workflow(
     })
 }
 
+/// All relationships of one symbol in the latest project analysis.
+pub fn get_symbol_details(state: &AppState, node_id: &str) -> Result<GraphData, String> {
+    with_analysis(state, |a| {
+        a.graph
+            .symbol_details(node_id)
+            .ok_or_else(|| format!("unknown node: {node_id}"))
+    })
+}
+
 /// Every node and edge of the open project.
 pub fn get_full_graph(state: &AppState) -> Result<GraphData, String> {
     with_analysis(state, |a| Ok(a.graph.full()))

@@ -133,7 +133,7 @@ impl SymbolIndex {
         }
     }
 
-    fn add_symbol(&mut self, s: DefinedSymbol) {
+    pub(super) fn add_symbol(&mut self, s: DefinedSymbol) {
         let i = self.symbols.len();
         self.by_id.insert(s.node.id.clone(), i);
         self.by_name.entry(s.name.clone()).or_default().push(i);

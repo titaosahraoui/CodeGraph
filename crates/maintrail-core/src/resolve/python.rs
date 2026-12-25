@@ -16,6 +16,11 @@ pub(super) fn resolve_site(site: &CallSite, index: &SymbolIndex) -> Option<Strin
         index,
         symbol: index.get(&site.caller_id)?,
     };
+    resolve_from(site, caller)
+}
+
+fn resolve_from(site: &CallSite, caller: Caller) -> Option<String> {
+    let index = caller.index;
     let target = match &site.callee {
         CalleeExpr::Plain { name } => caller.plain(name),
         CalleeExpr::Path { segments } => caller.path(segments),
@@ -253,7 +258,17 @@ impl<'a> Caller<'a> {
         let mut scope = Some(self.symbol);
         while let Some(function) = scope {
             if function.owner.is_some() {
-                let class = self.index.get(function.node.parent_id.as_deref()?)?;
+                let parent = self.index.get(function.node.parent_id.as_deref()?)?;
+                let class = if parent
+                    .node
+                    .python
+                    .as_ref()
+                    .is_some_and(|facts| facts.is_property)
+                {
+                    self.index.get(parent.node.parent_id.as_deref()?)?
+                } else {
+                    parent
+                };
                 return self.index.member(&class.node.id, name);
             }
             scope = function
@@ -274,7 +289,7 @@ impl<'a> Caller<'a> {
             .index
             .by_name(name)
             .into_iter()
-            .filter(|s| s.owner.is_some() && s.node.language == Language::Python)
+            .filter(|s| s.node.kind == NodeKind::Method && s.node.language == Language::Python)
             .collect();
         only(methods)
     }
@@ -425,5 +440,29 @@ fn only(candidates: Vec<&DefinedSymbol>) -> Option<&DefinedSymbol> {
     match candidates.as_slice() {
         [one] => Some(one),
         _ => None,
+    }
+}
+
+/// Assignment-only modules exist only if an initializer calls project code.
+/// Re-evaluate cached candidates since imported files may have changed.
+pub(crate) fn finalize_startup(project: &mut crate::ProjectAnalysis, index: &mut SymbolIndex) {
+    for file in &mut project.files {
+        let Some((module, sites)) = &file.pending_python_init else {
+            continue;
+        };
+        if sites.iter().any(|site| {
+            resolve_from(
+                site,
+                Caller {
+                    index,
+                    symbol: module,
+                },
+            )
+            .is_some()
+        }) {
+            index.add_symbol(module.clone());
+            file.symbols.push(module.clone());
+            file.call_sites.extend_from_slice(sites);
+        }
     }
 }

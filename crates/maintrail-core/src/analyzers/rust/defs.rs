@@ -356,6 +356,7 @@ impl<'s, 't> Collector<'s, 't> {
                 returns: None,
                 events: Vec::new(),
                 has_outgoing_traversable_edge: None,
+                python: None,
             },
             name: name.to_string(),
             owner: scope.owner.clone(),

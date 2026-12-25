@@ -240,7 +240,14 @@ fn finish_job(
 ) -> Result<Analysis, AnalyzeError> {
     job.check()?;
     job.report(Phase::Indexing, 0, 1);
+    for file in &mut project.files {
+        if let Some((module, _)) = &file.pending_python_init {
+            file.symbols.retain(|s| s.node.id != module.node.id);
+            file.call_sites.retain(|s| s.caller_id != module.node.id);
+        }
+    }
     let mut index = SymbolIndex::build(&project);
+    resolve::python::finalize_startup(&mut project, &mut index);
     index.link_rust_owners(&mut project);
     job.report(Phase::Indexing, 1, 1);
     job.check()?;

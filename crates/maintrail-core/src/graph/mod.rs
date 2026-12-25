@@ -367,6 +367,45 @@ impl CodeGraph {
         changes
     }
 
+    /// The symbol, its Rust variant and associated constant rows, and every incident site,
+    /// independent of traversal and view filters.
+    pub fn symbol_details(&self, id: &str) -> Option<GraphData> {
+        let symbol = *self.index_of.get(id)?;
+        let mut seen = std::collections::HashSet::from([symbol]);
+        let mut nodes = vec![self.graph[symbol].clone()];
+        let mut edges = Vec::new();
+        for direction in [Direction::Incoming, Direction::Outgoing] {
+            for edge in self.graph.edges_directed(symbol, direction) {
+                let neighbour = match direction {
+                    Direction::Incoming => edge.source(),
+                    // Recursive calls already arrived through the incoming iterator.
+                    Direction::Outgoing if edge.target() == symbol => continue,
+                    Direction::Outgoing => edge.target(),
+                };
+                if seen.insert(neighbour) {
+                    nodes.push(self.graph[neighbour].clone());
+                }
+                edges.push(edge.weight().clone());
+            }
+        }
+        // Rows belong to their owner without an edge.
+        for row in self.graph.node_indices() {
+            let node = &self.graph[row];
+            if node.parent_id.as_deref() == Some(id)
+                && node.rust.as_ref().is_some_and(|facts| facts.row.is_some())
+                && seen.insert(row)
+            {
+                nodes.push(node.clone());
+            }
+        }
+        Some(GraphData {
+            nodes,
+            edges,
+            cycles: Vec::new(),
+            truncated: Vec::new(),
+        })
+    }
+
     /// The whole graph.
     pub fn full(&self) -> GraphData {
         GraphData {

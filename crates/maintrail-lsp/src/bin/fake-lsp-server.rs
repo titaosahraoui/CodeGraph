@@ -41,6 +41,9 @@ fn main() {
         // A `broken` file next to the executable makes it fail like a rustup
         // proxy whose component is not installed.
         let exe = std::env::current_exe().unwrap();
+        if exe.with_file_name("record-probe").exists() {
+            std::fs::write(exe.with_file_name("probed"), "").unwrap();
+        }
         if exe.with_file_name("broken").exists() {
             eprintln!("error: Unknown binary in official toolchain");
             std::process::exit(1);
@@ -51,6 +54,9 @@ fn main() {
     let script: Value =
         serde_json::from_str(&std::fs::read_to_string(script_path).expect("readable script"))
             .expect("JSON script");
+    if let Some(path) = script["recordStart"].as_str() {
+        std::fs::write(path, "").unwrap();
+    }
     let mut input = BufReader::new(std::io::stdin().lock());
     // Not locked for good: the loading thread writes too.
     let mut out = std::io::stdout();
@@ -76,6 +82,11 @@ fn main() {
             append_line(record, &format!("{method} {key}"));
         }
         match method {
+            "workspace/didChangeConfiguration" => {
+                if let Some(path) = script["recordSettings"].as_str() {
+                    std::fs::write(path, msg["params"]["settings"].to_string()).unwrap();
+                }
+            }
             "initialize" => {
                 root = msg["params"]["rootUri"]
                     .as_str()

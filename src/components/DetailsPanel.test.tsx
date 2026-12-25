@@ -77,6 +77,30 @@ describe("callers and callees", () => {
     incoming: [],
     outgoing: [{ node: save, edgeKind: "wire", orders: [2, 5], details: ["onBlur", "onClick"] }],
   };
+  it("separates types and breaks down guesses, candidates and distinct test callers", () => {
+    const test = { ...save, entryKind: "test" as const };
+    const call = { ...details.outgoing[0], node: test };
+    const html = render({ details: { node, incoming: [
+      { ...call, guessed: true },
+      { ...call, edgeKind: "dispatch", candidate: true },
+      { ...call, edgeKind: "typeRef" },
+    ], outgoing: [] } });
+    expect(html).toContain('Called by <span class="details-count">2</span>');
+    expect(html).toContain("1 guess · 1 possible · 1 test caller");
+    expect(html).toContain('Type references to this symbol <span class="details-count">1</span>');
+    expect(render({ details: { node, incoming: [{ ...call, edgeKind: "typeRef" }], outgoing: [] } }))
+      .toContain("No callers found");
+  });
+
+  it("shows only workflow sites with step numbers before other project calls", () => {
+    const outside = { ...details.outgoing[0], node: { ...node, id: "other", label: "other" },
+      orders: [97], outsideTrace: true };
+    const html = render({ showOrder: true, details: { ...details, incoming: [outside], outgoing: [outside, ...details.outgoing] } });
+    expect(html.match(/Not in this trace/g)).toHaveLength(1);
+    expect(html).toMatch(/2, 5.*Form.save.*Not in this trace.*Called by.*other.*Calls.*other/s);
+    expect(html).not.toContain("97");
+  });
+
   /** The text of the one row, tags dropped. */
   const row = (props: Partial<PanelProps>) => {
     const html = render({ details, ...props });

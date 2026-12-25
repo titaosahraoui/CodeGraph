@@ -5,7 +5,7 @@ import type { Edge, Node } from "@xyflow/react";
 import { displayLabel, qualifiedLabel } from "../details/displayLabel";
 import { formatScopedPath, shortestUniqueSuffixes } from "../details/pathSuffix";
 import type { MapGroupNode } from "../map/mapElements";
-import type { CallEdge, CodeNode, GraphData } from "../types/graph";
+import type { CallEdge, CodeNode } from "../types/graph";
 import type { FileView, ReExportEntry } from "../types/structure";
 import type { FileDisclosure, RailCompartment } from "./disclosure";
 import { GROUP_HEADER } from "./elkLayout";
@@ -119,13 +119,6 @@ export function railRows(
 /** The file's edges the canvas draws: type references only while "Types" is on. */
 function visibleEdges(view: FileView, showTypes: boolean): CallEdge[] {
   return showTypes ? view.edges : view.edges.filter((e) => e.edgeKind !== "typeRef");
-}
-
-/** A file view as graph data, for the details panel: the file's symbols, and the neighbours and edges in view. */
-export function fileGraph(view: FileView, showTypes: boolean): GraphData {
-  const edges = visibleEdges(view, showTypes);
-  const { left, right } = neighbours(view, edges, nodesById(view));
-  return { nodes: [...view.nodes, ...left, ...right], edges, cycles: [] };
 }
 
 /**

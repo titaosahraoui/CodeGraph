@@ -165,7 +165,9 @@ The **Language servers** tab shows which servers you have and installs missing o
 
 For TypeScript, opening a file or a symbol's details requests inferred return types on demand. Maintrail adds them after `→` and keeps documented summaries intact. If a server stops responding, **Language Servers** shows how many calls it answered. Verified results stay visible and the remaining calls use name matching.
 
-Projects open in **Restricted Mode**, where language servers don't run the project's own code. Without a bundled TypeScript 6 installation, untrusted projects keep all views available using static analysis. Trusting a project, from the status bar, lets servers run its build scripts, procedural macros and TypeScript plugins, which can improve results. Trust only code you would be willing to run.
+Projects open in **Restricted Mode**. Rust build scripts and procedural macros stay off. Maintrail skips rust-analyzer when it cannot verify Cargo or toolchain settings. Pyright stays off because it can run Python from the project directory. TypeScript requires a bundled TypeScript 6 installation. All views remain available through static analysis.
+
+Choose **Trust project** in the notice or click **Restricted Mode** in the status bar to retry with project code enabled, including Python from `.venv`. Trust only code you would be willing to run.
 
 ## How it works
 

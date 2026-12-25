@@ -90,6 +90,10 @@ export function getFullGraph(): Promise<GraphData> {
   return invoke("get_full_graph");
 }
 
+export function getSymbolDetails(nodeId: string): Promise<GraphData> {
+  return invoke("get_symbol_details", { nodeId });
+}
+
 /** Functions and methods matching `query`, exact label matches first. */
 export function searchNodes(query: string, limit?: number): Promise<CodeNode[]> {
   return invoke("search_nodes", { query, limit: limit ?? null });

@@ -153,6 +153,64 @@ pub struct EventFact {
     pub inline: bool,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum PythonClass {
+    Dataclass,
+    Enum,
+    Abc,
+    Protocol,
+    TypedDict,
+    Pydantic,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum MethodBinding {
+    Instance,
+    Class,
+    Static,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum Accessor {
+    Get,
+    Set,
+    Delete,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PythonRow {
+    pub name: String,
+    pub line: usize,
+    /// Enum members can be selected individually. Ordinary fields cannot.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub id: Option<String>,
+}
+
+#[derive(Debug, Default, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PythonFacts {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub specialization: Option<PythonClass>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub binding: Option<MethodBinding>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub accessor: Option<Accessor>,
+    pub non_public: bool,
+    pub is_generator: bool,
+    pub is_abstract: bool,
+    pub is_final: bool,
+    pub is_overload: bool,
+    pub is_property: bool,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub decorators: Vec<String>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub rows: Vec<PythonRow>,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub enum OwnerStatus {
@@ -257,6 +315,8 @@ pub struct CodeNode {
     /// For `kind === "value"` nodes: whether at least one outgoing edge is Workflow-traversable.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub has_outgoing_traversable_edge: Option<bool>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub python: Option<PythonFacts>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

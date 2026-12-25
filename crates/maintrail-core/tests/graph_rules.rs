@@ -40,6 +40,7 @@ fn node(id: &str, label: &str, kind: NodeKind) -> CodeNode {
         owner_status: None,
         owner_candidates: Vec::new(),
         has_outgoing_traversable_edge: None,
+        python: None,
     }
 }
 
@@ -96,6 +97,7 @@ fn build(symbols: Vec<CodeNode>, edges: &[(&str, &str, EdgeKind, usize)]) -> Cod
             directive: None,
             export_specs: Vec::new(),
             wiring_values: Vec::new(),
+            pending_python_init: None,
         }],
         skipped: Vec::new(),
         modified: HashMap::new(),
@@ -436,6 +438,7 @@ fn wire_and_type_ref_always_clear_contexts_and_is_awaited_and_terminal_outgoing_
             directive: None,
             export_specs: Vec::new(),
             wiring_values: Vec::new(),
+            pending_python_init: None,
         }],
         skipped: Vec::new(),
         modified: HashMap::new(),
