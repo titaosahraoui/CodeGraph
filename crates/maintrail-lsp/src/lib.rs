@@ -11,9 +11,12 @@ mod client;
 mod install;
 mod location;
 mod resolve;
+mod restricted;
 mod servers;
 
-pub use install::{InstallStep, NODE_MISSING, detect, find_on_path, install, locate};
+pub use install::{
+    InstallStep, NODE_MISSING, detect, detect_for_project, find_on_path, install, locate,
+};
 pub use resolve::{Fallback, FallbackReason, LanguageStatus, LspOptions, LspResolver};
 pub use servers::{
     Availability, Install, PYRIGHT, RUST_ANALYZER, SERVER_KINDS, ServerKind, ServerLaunch, Servers,

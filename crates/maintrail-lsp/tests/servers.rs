@@ -26,6 +26,20 @@ fn path_of(dirs: &[&Path]) -> OsString {
 }
 
 #[test]
+fn restricted_discovery_does_not_probe_project_executables() {
+    let tmp = TempDir::new().unwrap();
+    let project = tmp.path().join("project");
+    fake_rust_analyzer(&project, false);
+    std::fs::write(project.join("record-probe"), "").unwrap();
+    let path = path_of(&[&project]);
+    let data = tmp.path().join("data");
+    maintrail_lsp::detect_for_project(&path, &data, Some(&project));
+    assert!(!project.join("probed").exists());
+    maintrail_lsp::detect_for_project(&path, &data, None);
+    assert!(project.join("probed").exists());
+}
+
+#[test]
 fn a_server_on_path_is_found() {
     let tmp = TempDir::new().unwrap();
     let exe = fake_rust_analyzer(&tmp.path().join("bin"), false);

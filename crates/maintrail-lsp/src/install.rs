@@ -13,11 +13,27 @@ use std::time::Duration;
 /// first, then in `app_data`. A server whose `--version` must work only
 /// counts when it does.
 pub fn locate(kind: &ServerKind, path_var: &OsStr, app_data: &Path) -> Option<ServerLaunch> {
+    locate_for(kind, path_var, app_data, None)
+}
+
+fn locate_for(
+    kind: &ServerKind,
+    path_var: &OsStr,
+    app_data: &Path,
+    restricted_root: Option<&Path>,
+) -> Option<ServerLaunch> {
     let on_path = find_on_path(kind.binary, path_var);
     let installed = executable_in(&installed_path(kind, app_data));
     [on_path, installed]
         .into_iter()
         .flatten()
+        // The version probe itself runs the executable, before LSP initialization.
+        .filter(|program| {
+            !kind.check_version
+                || restricted_root.is_none_or(|root| {
+                    program.is_absolute() && crate::restricted::outside(root, program)
+                })
+        })
         .find(|program| !kind.check_version || version_works(program))
         .map(|program| ServerLaunch {
             program,
@@ -27,10 +43,19 @@ pub fn locate(kind: &ServerKind, path_var: &OsStr, app_data: &Path) -> Option<Se
 
 /// Every known server, found or missing.
 pub fn detect(path_var: &OsStr, app_data: &Path) -> Servers {
+    detect_for_project(path_var, app_data, None)
+}
+
+/// Exclude project executables before probing versions for a restricted root.
+pub fn detect_for_project(
+    path_var: &OsStr,
+    app_data: &Path,
+    restricted_root: Option<&Path>,
+) -> Servers {
     SERVER_KINDS
         .into_iter()
         .fold(Servers::none(), |servers, kind| {
-            let availability = match locate(kind, path_var, app_data) {
+            let availability = match locate_for(kind, path_var, app_data, restricted_root) {
                 Some(launch) => Availability::Found(launch),
                 None => Availability::Missing(format!("{} is not installed", kind.name)),
             };

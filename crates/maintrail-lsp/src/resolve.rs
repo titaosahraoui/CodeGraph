@@ -78,7 +78,7 @@ pub enum FallbackReason {
     TimedOut,
     /// The server could not be started or set up.
     Failed,
-    /// The project is untrusted and no bundled TypeScript server is available.
+    /// Starting the server would require trusting the project.
     Untrusted,
 }
 
@@ -829,7 +829,38 @@ impl LspResolver {
                 });
             }
         };
-        let options = initialization_options(kind, &launch, &self.root, self.trusted);
+        let manifests = if kind.language == Language::Rust {
+            crate::linked_projects(&self.root)
+        } else {
+            Vec::new()
+        };
+        if !self.trusted {
+            let restricted = |message| Fallback {
+                reason: FallbackReason::Untrusted,
+                message,
+            };
+            match kind.language {
+                Language::Rust => {
+                    crate::restricted::check_rust(&self.root, &manifests).map_err(restricted)?;
+                    if !crate::restricted::outside(&self.root, &launch.program) {
+                        return Err(restricted(format!(
+                            "Cannot verify rust-analyzer outside the project at {}.",
+                            launch.program.display()
+                        )));
+                    }
+                }
+                // An interpreter hint cannot prevent Pyright from falling back to
+                // 'python' with the workspace as cwd. Even an empty project must
+                // stay static until we can constrain that subprocess.
+                Language::Python => {
+                    return Err(restricted(
+                        "Pyright may run python from the project directory or .venv.".to_owned(),
+                    ));
+                }
+                Language::Typescript => {}
+            }
+        }
+        let options = initialization_options(kind, &launch, &manifests, self.trusted);
         if kind.language == Language::Rust
             && options["linkedProjects"]
                 .as_array()
@@ -927,6 +958,19 @@ impl LspResolver {
             }
         }
         let _ = client.notify("initialized", json!({})).await;
+        if kind.language == Language::Python && self.trusted {
+            let interpreter = self.root.join(if cfg!(windows) {
+                ".venv/Scripts/python.exe"
+            } else {
+                ".venv/bin/python"
+            });
+            if interpreter.is_file() {
+                let settings = json!({"settings": {"python": {"pythonPath": interpreter}}});
+                let _ = client
+                    .notify("workspace/didChangeConfiguration", settings)
+                    .await;
+            }
+        }
         let session = Arc::new(Session {
             client,
             kind,
