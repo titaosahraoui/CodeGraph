@@ -2,6 +2,8 @@
 
 Maintrail renders every symbol, file, and folder across **File view**, **Workflow**, **Search**, **Details**, and structural views (**Overview** / **Folder view**) using one 3-band **node card** pattern: (1) glyph + **display label** + bounded modifier chips, (2) identity tag (`archetype` when set, else `node kind`, or file/folder `role`), and (3) a single optional **summary line** derived strictly from deterministic static signals (TSDoc/JSDoc opening prose first, then archetype-specific cue, else compact signature/shape). Location sits at the highest non-redundant scope using the shortest unique trailing path suffix across analyzed source files, while `CodeNode` carries lightweight bounded display metadata (`summary`, `signature`, `ownerLabel`, `overloadCount`) and `DetailsPanel` loads full source, full JSDoc, and overload signature lists lazily on click.
 
+Extended for Rust and Python by [ADR 0011](0011-native-qualified-labels.md).
+
 ## Considered Options
 
 - **Minimal 2-line cards (`200×48`) with details only on click:** rejected because readers scanning an unfamiliar codebase cannot tell what a symbol does or distinguish archetypes from modifiers without clicking every card.

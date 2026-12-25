@@ -2,6 +2,8 @@
 
 Building on the Variant B prototype (`Split Flow + Declaration Rail`), Maintrail places the collapsible **Static declarations rail** as an outer-right flex pane outside React Flow so the **`Used by` → Flow → Callees** corridor stays unobstructed, replaces language-only coloring on TypeScript canvases with 7 WCAG-AA semantic color families paired with non-color cues, assigns collision-free visual encodings to all 6 `EdgeKind` values and modifiers, and locks progressive-disclosure defaults with soft auto-collapse thresholds.
 
+Rust and Python use the same seven families instead of one color per language. The [Rust and Python specification](../specs/rust-python-graph-representation.md#66-colors) assigns their kinds and archetypes.
+
 ## Considered Options
 
 - **Render the Static declarations rail as a React Flow compound node inside the canvas:** rejected because it participates in pan/zoom and ELK layout, widens the horizontal edge corridor, and shifts graph coordinates whenever toggled or emptied.

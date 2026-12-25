@@ -2,6 +2,8 @@
 
 Maintrail extends `EdgeKind` from four kinds to a closed, language-neutral set of six (`call`, `instantiate`, `render`, `dispatch`, `wire`, `typeRef`) and adds optional short `detail` metadata (such as `onClick`, `use`, `mount`, `extends`, `implements`, `memo`, `withAuth`, `Props`) instead of proliferating syntax-specific edge kinds. It also **revises [ADR 0001](./0001-import-edges-for-structural-views.md)**'s drop rule for type-only imports: both file-level type-only **Import edges** and symbol-level **Type references** are retained in the IR and hidden by default behind a `"Types"` toggle (visually demoted when enabled), while actively imported `types.ts` and barrel files count as reached in **Explorer**.
 
+Extended for Rust and Python by [ADR 0012](0012-rust-python-relationships.md).
+
 ## Considered Options
 
 - **Add syntax-specific edge kinds (`handlesEvent`, `usesHook`, `wraps`, `mounts`, `registers`):** rejected because it exceeds Moody's Graphic Economy budget, bloats the shared IR for Rust and Python, and multiplies legend/visual-encoding burden.

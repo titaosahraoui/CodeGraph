@@ -2,6 +2,10 @@
 
 Maintrail aligns **Workflow** (`"Trace from here"`), `DetailsPanel`, `Cycles`, and cross-view navigation with the 3-layer taxonomy, 3-band **node card**, 6-kind `EdgeKind` model, and visual encoding from [ADR 0002](./0002-three-layer-node-taxonomy.md)–[ADR 0008](./0008-structural-view-alignment.md). Every **Workflow** trace uses one shared `isTraceableRoot` / edge-eligibility predicate across BFS traversal, `wire` following, `+N more` truncation stubs, `DetailsPanel`, and Sidebar **Search**, while keeping `Group: None | File | Container` switching instant and strictly preserving context across **Workflow ↔ File view** jumps.
 
+Revised by [ADR 0015](./0015-one-selection-across-views.md): Sidebar **Search** also lists symbols that cannot be traced, results open **File view**, and `DetailsPanel` lists calls from the whole project.
+
+Extended for Rust and Python by [ADR 0016](./0016-rust-python-workflow-traces.md).
+
 ## Considered Options
 
 - **Render lexical parent containers (`Comp`, `User`, object literals) as wrapper boxes in `Group: None` and `Group: File`:** rejected because a **Workflow** commonly draws `Comp → effect` (`wire`) edges; nesting inside `None` mode mixes flat left-to-right chains with compound boxes, while `File` mode already uses file boxes for grouping.

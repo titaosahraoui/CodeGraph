@@ -2,6 +2,8 @@
 
 Maintrail decomposes every TypeScript **File view** centre group using one uniform set of six optional compartments (**Entry & Public API**, **Internal**, **Module init**, **Types & Contracts**, **Schemas, Contexts & Config**, **Re-exports**), omitting empty compartments and rendering non-callable declarations and re-exports as compact stacked rows rather than full flow cards. It revises **Q5** in `docs/design.md` strictly to make `useEffect`/`useLayoutEffect` callbacks real nested `CodeNode`s (`archetype: effect`), while narrowing **Library** in `GLOSSARY.md` so project-side declarations and blocks invoking library primitives remain visible without turning external packages into nodes or edges.
 
+Rust and Python use the same compartments and rail. Their placement rules and the lanes inside a type's frame are in the [Rust and Python specification](../specs/rust-python-graph-representation.md#6-file-view).
+
 ## Considered Options
 
 - **Keep Q5 unchanged (no node for `useEffect` callbacks):** rejected because calls inside effects appear as synchronous render-time calls from the component, hiding *when* and *why* side effects and API calls run.

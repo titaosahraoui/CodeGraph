@@ -185,7 +185,7 @@ Pointer guide only (not pre-sliced tickets):
 
 ## 9. Deferred & out of scope
 
-- **Other languages (Rust, Python):** deferred to separate maps; optional IR defaults keep them untouched.
+- **Other languages (Rust, Python):** covered by the [Rust and Python specification](rust-python-graph-representation.md). Its section 8 also replaces this document's rules for search results, clicks, selection and Back.
 - **AI / LLM summaries:** prohibited; deterministic static signals only.
 - **Extra frameworks:** Angular, Vue, Svelte, NestJS decorators, GraphQL/Prisma codegen.
 - **`Role::Test`:** deferred; the **Test** semantic color family stays reserved.

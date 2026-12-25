@@ -2,6 +2,8 @@
 
 Maintrail separates symbol classification into three orthogonal dimensions instead of flattening semantic roles and modifiers into `NodeKind`: **`kind`** (syntax declaration form), optional **`archetype`** (architectural/behavioral role), and **`facets`** (independent modifiers: `isExported`, `isDefaultExport`, `isAsync`, `directive: "client" | "server"`, `isAmbient`). File/folder **`Role`** stays separate from individual symbols, while `entryKind` stays strictly for why execution starts at a node.
 
+Extended for Rust and Python by [ADR 0010](0010-rust-python-symbol-identity.md): the `macro` kind and the `task`, `fixture` and `lifecycle` archetypes.
+
 ## Considered Options
 
 - **Expand `NodeKind` with flat entries** (`component`, `hook`, `exportedFunction`, `memoComponent`, `nextRoute`, …): rejected because it mixes syntax, framework wrappers, visibility, and semantic roles in one slot (violating Moody's Semiotic Clarity and Graphic Economy) and bloats language-neutral IR for Rust and Python.
