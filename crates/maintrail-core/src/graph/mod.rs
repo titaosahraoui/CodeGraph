@@ -3,9 +3,7 @@
 mod cycles;
 mod workflow;
 
-use crate::model::{
-    Archetype, CallEdge, CodeNode, EdgeKind, GraphData, Language, NodeKind, RustRow,
-};
+use crate::model::{Archetype, CallEdge, CodeNode, EdgeKind, GraphData, Language, NodeKind};
 use crate::resolve::ResolvedCall;
 use crate::walk::ProjectAnalysis;
 use petgraph::Direction;
@@ -214,11 +212,10 @@ impl CodeGraph {
             // the enum and names the variant in `detail`. Calling a trait
             // method declaration, or one of its implementations reached
             // through it, is a dynamic dispatch.
-            let is_variant = graph[to]
-                .rust
-                .as_ref()
-                .is_some_and(|r| r.row == Some(RustRow::Variant));
-            let (to_idx, to_id, edge_kind, detail) = if is_variant
+            let (to_idx, to_id, edge_kind, detail) = if matches!(
+                site.edge_kind,
+                EdgeKind::Call | EdgeKind::Instantiate
+            ) && graph[to].is_rust_variant()
                 && let Some(enum_id) = graph[to].parent_id.clone()
                 && let Some(&enum_idx) = index_of.get(&enum_id)
             {
@@ -421,10 +418,7 @@ impl CodeGraph {
             }
         }
         // Variant construction targets the parent enum with the variant in `detail`.
-        if self.graph[symbol]
-            .rust
-            .as_ref()
-            .is_some_and(|facts| facts.row == Some(RustRow::Variant))
+        if self.graph[symbol].is_rust_variant()
             && let Some(parent_id) = self.graph[symbol].parent_id.as_deref()
             && let Some(&parent) = self.index_of.get(parent_id)
         {

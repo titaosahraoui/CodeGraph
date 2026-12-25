@@ -8,7 +8,7 @@ use super::{CallResolver, ResolvedCall, SymbolIndex};
 use crate::analyzers::{
     CallSite, CalleeExpr, DefinedSymbol, Receiver, unwrap_rust_type_path,
 };
-use crate::model::{Language, NodeKind, Resolution, RustRow};
+use crate::model::{Language, NodeKind, Resolution};
 use crate::walk::ProjectAnalysis;
 
 pub struct HeuristicResolver;
@@ -41,10 +41,7 @@ impl CallResolver for HeuristicResolver {
 }
 
 fn is_variant(s: &DefinedSymbol) -> bool {
-    s.node
-        .rust
-        .as_ref()
-        .is_some_and(|r| r.row == Some(RustRow::Variant))
+    s.node.is_rust_variant()
 }
 
 fn is_plain_target(s: &DefinedSymbol) -> bool {
@@ -466,23 +463,37 @@ impl<'a> Caller<'a> {
             return self.own_method(name);
         }
         if let Some(found) = self.paths().lookup(scope, path, 0) {
-            let types: Vec<_> = found
-                .into_iter()
-                .filter(|s| {
-                    if only_if_struct {
-                        s.node.kind == NodeKind::Struct
-                    } else {
-                        is_type(s)
-                    }
-                })
-                .collect();
+            let types: Vec<&'a DefinedSymbol> = if only_if_struct {
+                found
+                    .into_iter()
+                    .filter_map(|s| {
+                        if s.node.kind == NodeKind::Struct {
+                            Some(s)
+                        } else if is_variant(s) {
+                            s.node
+                                .parent_id
+                                .as_deref()
+                                .and_then(|id| self.index.get(id))
+                        } else {
+                            None
+                        }
+                    })
+                    .collect()
+            } else {
+                found.into_iter().filter(|s| is_type(s)).collect()
+            };
             if only_if_struct && types.is_empty() {
-                // `let x = make_foo();` — not a struct constructor; never infer
-                // from a return value.
+                // `let x = make_foo();` — not a struct or variant constructor;
+                // never infer from a return value.
                 return self.any_method(name).map(|t| (t, Resolution::Heuristic));
             }
             let ty = self.pick(types)?;
-            return self.method_of_resolved_type(ty, name, base_conf);
+            return self.lookup_method_on_owner(
+                &ty.name,
+                Some(ty.node.id.as_str()),
+                name,
+                base_conf,
+            );
         }
         if is_std_type_path(path) {
             return None;
@@ -498,7 +509,12 @@ impl<'a> Caller<'a> {
                 .collect();
             if !global_types.is_empty() {
                 let ty = self.pick(global_types)?;
-                return self.method_of_resolved_type(ty, name, Resolution::Heuristic);
+                return self.lookup_method_on_owner(
+                    &ty.name,
+                    Some(ty.node.id.as_str()),
+                    name,
+                    Resolution::Heuristic,
+                );
             }
             return self.any_method(name).map(|t| (t, Resolution::Heuristic));
         }
@@ -508,66 +524,22 @@ impl<'a> Caller<'a> {
         None
     }
 
-    fn method_of_resolved_type(
+    fn lookup_method_on_owner(
         &self,
-        ty: &'a DefinedSymbol,
+        owner: &str,
+        owner_id: Option<&str>,
         name: &str,
         type_conf: Resolution,
     ) -> Option<(&'a DefinedSymbol, Resolution)> {
-        let methods = methods_of_type(self.index, &ty.name, Some(&ty.node.id), name);
+        let methods = methods_of_type(self.index, owner, owner_id, name);
         if !methods.is_empty() {
             let chosen = self.pick(prefer_inherent(methods))?;
-            let conf = if type_conf == Resolution::Syntax
-                && chosen.node.parent_id.as_deref() == Some(ty.node.id.as_str())
-            {
-                Resolution::Syntax
-            } else {
-                Resolution::Heuristic
-            };
-            return Some((chosen, conf));
-        }
-        let from_traits: Vec<_> = self
-            .index
-            .traits_of(&ty.name)
-            .flat_map(|t| self.index.methods_of(t, name))
-            .filter(|m| m.trait_name.is_none() && m.node.language == Language::Rust)
-            .collect();
-        let chosen = self.pick(from_traits)?;
-        let conf = if type_conf == Resolution::Syntax
-            && self.trait_in_scope(chosen, &ty.node.file_path)
-        {
-            Resolution::Syntax
-        } else {
-            Resolution::Heuristic
-        };
-        Some((chosen, conf))
-    }
-
-    fn trait_in_scope(&self, method: &DefinedSymbol, owner_file: &str) -> bool {
-        let Some(parent_id) = method.node.parent_id.as_deref() else {
-            return false;
-        };
-        let Some(tr) = self.index.get(parent_id) else {
-            return false;
-        };
-        tr.node.file_path == self.file()
-            || tr.node.file_path == owner_file
-            || self
-                .paths()
-                .imported(&self.scope(), &tr.name, &[], 0)
-                .is_some_and(|found| found.iter().any(|s| s.node.id == tr.node.id))
-    }
-
-    /// `self.name()` / `Self::name()`: a method of the caller's own type,
-    /// inherent methods first, else a method of a trait the type implements,
-    /// else an enum variant for `Self::Variant(..)`.
-    fn own_method(&self, name: &str) -> Option<(&'a DefinedSymbol, Resolution)> {
-        let owner = self.symbol.owner.as_deref()?;
-        let own_type_id = self.own_type_id();
-        let methods = methods_of_type(self.index, owner, own_type_id, name);
-        if !methods.is_empty() {
-            let chosen = self.pick(prefer_inherent(methods))?;
-            let conf = if own_type_id.is_some() && chosen.node.parent_id.as_deref() == own_type_id {
+            let owner_matches = owner_id.is_some() && chosen.node.parent_id.as_deref() == owner_id;
+            let trait_ok = chosen
+                .trait_name
+                .as_deref()
+                .is_none_or(|tr| self.trait_name_in_scope(tr));
+            let conf = if type_conf == Resolution::Syntax && owner_matches && trait_ok {
                 Resolution::Syntax
             } else {
                 Resolution::Heuristic
@@ -580,26 +552,62 @@ impl<'a> Caller<'a> {
             .flat_map(|t| self.index.methods_of(t, name))
             .filter(|m| m.trait_name.is_none() && m.node.language == Language::Rust)
             .collect();
-        if !from_traits.is_empty() {
-            let chosen = self.pick(from_traits)?;
-            let owner_file = own_type_id
-                .and_then(|id| self.index.get(id))
-                .map_or(self.file(), |s| s.node.file_path.as_str());
-            let conf = if own_type_id.is_some() && self.trait_in_scope(chosen, owner_file) {
-                Resolution::Syntax
-            } else {
-                Resolution::Heuristic
-            };
-            return Some((chosen, conf));
-        }
-        if let Some(id) = own_type_id
-            && let Some(ty) = self.index.get(id)
-            && ty.node.kind == NodeKind::Enum
-            && let Some(variant) = self.index.member(id, name).filter(|s| is_variant(s))
+        let chosen = self.pick(from_traits)?;
+        let conf = if type_conf == Resolution::Syntax && owner_id.is_some() && self.trait_in_scope(chosen) {
+            Resolution::Syntax
+        } else {
+            Resolution::Heuristic
+        };
+        Some((chosen, conf))
+    }
+
+    fn trait_name_in_scope(&self, trait_label: &str) -> bool {
+        let raw = trait_label
+            .split('<')
+            .next()
+            .unwrap_or(trait_label)
+            .trim();
+        let name = raw.rsplit("::").next().unwrap_or(raw);
+        let in_file = self
+            .same_file(name)
+            .into_iter()
+            .any(|s| s.node.kind == NodeKind::Trait);
+        in_file
+            || self
+                .paths()
+                .imported(&self.scope(), name, &[], 0)
+                .is_some_and(|found| found.iter().any(|s| s.node.kind == NodeKind::Trait))
+    }
+
+    fn trait_in_scope(&self, method: &DefinedSymbol) -> bool {
+        let Some(parent_id) = method.node.parent_id.as_deref() else {
+            return false;
+        };
+        let Some(tr) = self.index.get(parent_id) else {
+            return false;
+        };
+        tr.node.file_path == self.file()
+            || self
+                .paths()
+                .imported(&self.scope(), &tr.name, &[], 0)
+                .is_some_and(|found| found.iter().any(|s| s.node.id == tr.node.id))
+    }
+
+    /// `self.name()` / `Self::name()`: a method of the caller's own type,
+    /// inherent methods first, else a method of a trait the type implements,
+    /// else an enum variant for `Self::Variant(..)`.
+    fn own_method(&self, name: &str) -> Option<(&'a DefinedSymbol, Resolution)> {
+        let owner = self.symbol.owner.as_deref()?;
+        let own_type_id = self.own_type_id();
+        if let Some(found) =
+            self.lookup_method_on_owner(owner, own_type_id, name, Resolution::Syntax)
         {
-            return Some((variant, Resolution::Syntax));
+            return Some(found);
         }
-        None
+        own_type_id
+            .and_then(|id| self.index.get(id))
+            .and_then(|ty| enum_variant(self.index, ty, name))
+            .map(|variant| (variant, Resolution::Syntax))
     }
 
     /// The node of the caller's own type, when its `impl` is linked to it.
@@ -794,13 +802,22 @@ impl<'a> Paths<'a> {
         if !methods.is_empty() {
             return Some(prefer_inherent(methods));
         }
-        if ty.node.kind == NodeKind::Enum
-            && let Some(variant) = self.index.member(&ty.node.id, name).filter(|s| is_variant(s))
-        {
+        if let Some(variant) = enum_variant(self.index, ty, name) {
             return Some(vec![variant]);
         }
         Some(Vec::new())
     }
+}
+
+fn enum_variant<'a>(
+    index: &'a SymbolIndex,
+    ty: &DefinedSymbol,
+    name: &str,
+) -> Option<&'a DefinedSymbol> {
+    (ty.node.kind == NodeKind::Enum)
+        .then(|| index.member(&ty.node.id, name))
+        .flatten()
+        .filter(|s| is_variant(s))
 }
 
 /// Methods named `name` of the type called `type_name`. When the type's node
@@ -884,14 +901,14 @@ fn is_std_type_path(path: &[String]) -> bool {
 
 fn strip_visibility(entry: &str) -> &str {
     let s = entry.trim();
-    if let Some(rest) = s.strip_prefix("pub") {
-        let rest = rest.trim_start();
+    if let Some(after_pub) = s.strip_prefix("pub") {
+        let rest = after_pub.trim_start();
         if let Some(after_paren) = rest.strip_prefix('(')
             && let Some(close) = after_paren.find(')')
         {
             return after_paren[close + 1..].trim_start();
         }
-        if rest.len() < s.strip_prefix("pub").unwrap().len() {
+        if after_pub.starts_with(char::is_whitespace) {
             return rest;
         }
     }

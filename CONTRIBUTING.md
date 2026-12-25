@@ -81,7 +81,7 @@ Pull requests run the same three commands in CI, and all of them must pass.
 ### Two rules that protect users
 
 - **Opening a project must not run its code.** Anything that can execute project code, such as build scripts, procedural macros or compiler plugins, stays off until the user trusts the project.
-- **Say when a link is a guess.** An edge that a language server hasn't confirmed must stay marked as heuristic.
+- **Say when a link is a guess.** Edges not proven by source scope/syntax or confirmed by a language server stay marked as `heuristic` (ADR 0013).
 
 ## Release a new version
 

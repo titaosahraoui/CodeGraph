@@ -48,12 +48,23 @@ impl LanguageAnalyzer for RustAnalyzer {
         };
         let (definitions, trait_impls) = defs::collect(rel_path, source, tree.root_node());
         analysis.trait_impls = trait_impls;
+        analysis.imports = imports::collect(source, tree.root_node());
+        let imported_non_std_names: HashSet<&str> = analysis
+            .imports
+            .iter()
+            .filter(|b| {
+                b.path
+                    .first()
+                    .is_some_and(|first| !matches!(first.as_str(), "std" | "core" | "alloc"))
+            })
+            .map(|b| b.local_name.as_str())
+            .collect();
         for (symbol, item) in &definitions {
             if matches!(
                 symbol.node.kind,
                 NodeKind::Function | NodeKind::Method | NodeKind::Value
             ) {
-                let local_macros: HashSet<&str> = definitions
+                let mut local_macros: HashSet<&str> = definitions
                     .iter()
                     .filter(|(other, _)| {
                         other.node.kind == NodeKind::Macro
@@ -63,6 +74,7 @@ impl LanguageAnalyzer for RustAnalyzer {
                     })
                     .map(|(other, _)| other.name.as_str())
                     .collect();
+                local_macros.extend(imported_non_std_names.iter().copied());
                 calls::collect(
                     &symbol.node.id,
                     source,
@@ -75,7 +87,6 @@ impl LanguageAnalyzer for RustAnalyzer {
         for (symbol, _) in definitions {
             analysis.symbols.push(symbol);
         }
-        analysis.imports = imports::collect(source, tree.root_node());
         analysis
     }
 }

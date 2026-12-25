@@ -173,6 +173,7 @@ fn f2_rust_receiver_types_and_local_construction_excluding_dispatch() {
             .find(|e| e.source == caller)
             .unwrap_or_else(|| panic!("missing edge from {caller} in {actual:?}"));
         assert_eq!(found.target, "f2.rs::Repository.save");
+        assert_eq!(found.kind, EdgeKind::Dispatch);
         assert_eq!(found.resolution, Resolution::Syntax);
         assert_eq!(
             found.contexts,
@@ -441,5 +442,113 @@ fn typescript_edges_never_use_syntax_confidence() {
     assert!(
         a.graph.edges().all(|e| e.resolution != Resolution::Syntax),
         "TypeScript edges must never use syntax confidence"
+    );
+}
+
+#[test]
+fn review_regressions_macro_format_args_pattern_shadowing_imported_macros_and_trait_scope() {
+    let a = analyze_project(&[
+        (
+            "src/macros.rs",
+            "pub macro_rules! format { ($x:expr) => { $x }; }\n",
+        ),
+        (
+            "src/traits.rs",
+            "pub trait Saver { fn save(&self) {} }\npub struct Store {}\nimpl Saver for Store { fn save(&self) {} }\n",
+        ),
+        (
+            "src/caller_no_trait.rs",
+            "use crate::traits::Store;\npub fn run(s: &Store) { s.save(); }\n",
+        ),
+        (
+            "src/main.rs",
+            r#"
+mod macros;
+mod traits;
+mod caller_no_trait;
+use crate::macros::format;
+
+pub struct A {}
+impl A { pub fn ping(&self) {} }
+pub struct B {}
+impl B { pub fn ping(&self) {} }
+pub enum Mode { Fast(u32) }
+impl Mode { pub fn describe(&self) {} }
+
+fn step() -> u32 { 1 }
+
+pub fn format_args_keep_binding() {
+    let x = A {};
+    println!("{x}", x = step());
+    x.ping();
+}
+
+pub fn pattern_shadowing_cancels_binding(items: Vec<B>, opt: Option<B>, pair: (B, B)) {
+    let x = A {};
+    for x in items { x.ping(); }
+    if let Some(x) = opt { x.ping(); }
+    let (x, _) = pair;
+    x.ping();
+}
+
+pub fn imported_macro_shadows_library_macro() {
+    format!(step());
+    std::tokio::join!(step());
+}
+
+pub fn variant_construction_sets_receiver_type() {
+    let m = Mode::Fast(1);
+    m.describe();
+}
+"#,
+        ),
+    ]);
+    let edges_from = |caller: &str| -> Vec<(String, EdgeKind, Resolution)> {
+        let mut out: Vec<_> = a
+            .graph
+            .edges()
+            .filter(|e| e.source == caller)
+            .map(|e| (e.target.clone(), e.edge_kind, e.resolution))
+            .collect();
+        out.sort();
+        out
+    };
+
+    // Named format arg `x = step()` must NOT cancel outer `let x = A {}`.
+    assert_eq!(
+        edges_from("src/main.rs::format_args_keep_binding"),
+        vec![
+            ("src/main.rs::A".into(), EdgeKind::Instantiate, Resolution::Syntax),
+            ("src/main.rs::A.ping".into(), EdgeKind::Call, Resolution::Syntax),
+            ("src/main.rs::step".into(), EdgeKind::Call, Resolution::Syntax),
+        ]
+    );
+
+    // `for x`, `if let Some(x)`, and `let (x, _)` must all shadow outer `let x = A {}`.
+    assert_eq!(
+        edges_from("src/main.rs::pattern_shadowing_cancels_binding"),
+        vec![("src/main.rs::A".into(), EdgeKind::Instantiate, Resolution::Syntax)]
+    );
+
+    // Imported project `format!` links to the macro (not expanded as std::format!),
+    // and nonexistent `std::tokio::join!` is not expanded as a library macro.
+    assert_eq!(
+        edges_from("src/main.rs::imported_macro_shadows_library_macro"),
+        vec![("src/macros.rs::format".into(), EdgeKind::Call, Resolution::Syntax)]
+    );
+
+    // Direct enum-variant construction sets receiver type to the enum.
+    assert_eq!(
+        edges_from("src/main.rs::variant_construction_sets_receiver_type"),
+        vec![
+            ("src/main.rs::Mode".into(), EdgeKind::Instantiate, Resolution::Syntax),
+            ("src/main.rs::Mode.describe".into(), EdgeKind::Call, Resolution::Syntax),
+        ]
+    );
+
+    // Cross-file trait impl method without importing the trait stays `Heuristic`, not `Syntax`.
+    assert_eq!(
+        edges_from("src/caller_no_trait.rs::run"),
+        vec![("src/traits.rs::Store<Saver>.save".into(), EdgeKind::Call, Resolution::Heuristic)]
     );
 }

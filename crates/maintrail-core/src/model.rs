@@ -320,6 +320,15 @@ pub struct CodeNode {
     pub python: Option<PythonFacts>,
 }
 
+impl CodeNode {
+    /// True when this node represents a Rust enum variant row.
+    pub fn is_rust_variant(&self) -> bool {
+        self.rust
+            .as_ref()
+            .is_some_and(|r| r.row == Some(RustRow::Variant))
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct CallEdge {

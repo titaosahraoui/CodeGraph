@@ -32,6 +32,7 @@ pub(super) fn collect(
         orig_source: source,
         cur_source: source,
         span: None,
+        in_macro_args: false,
         order: 0,
         contexts: Vec::new(),
         bindings,
@@ -62,6 +63,9 @@ struct Walker<'a> {
     orig_source: &'a str,
     cur_source: &'a str,
     span: Option<MacroSpan>,
+    /// True while walking the synthetic argument list of a library macro so
+    /// named format arguments (`x = step()`) never cancel outer bindings.
+    in_macro_args: bool,
     order: usize,
     /// Control-flow contexts enclosing the current node, outermost first.
     contexts: Vec<FlowContext>,
@@ -145,6 +149,22 @@ impl Walker<'_> {
                 self.visit_assignment(node);
                 return;
             }
+            "for_expression" => {
+                self.visit_for(node);
+                return;
+            }
+            "if_expression" => {
+                self.visit_if(node);
+                return;
+            }
+            "while_expression" => {
+                self.visit_while(node);
+                return;
+            }
+            "match_arm" => {
+                self.visit_match_arm(node);
+                return;
+            }
             _ => {}
         }
         // Children first: receivers, callee expressions and arguments run
@@ -184,25 +204,132 @@ impl Walker<'_> {
         let Some(pattern) = node.child_by_field_name("pattern") else {
             return;
         };
-        let Some(name) = bound_identifier(pattern, self.cur_source) else {
-            return;
-        };
-        let hint = if let Some(ty) = node.child_by_field_name("type") {
-            unwrap_type_path(self.text(ty)).map(|path| TypeHint {
-                path,
-                only_if_struct: false,
-            })
+        if let Some(name) = bound_identifier(pattern, self.cur_source) {
+            let hint = if let Some(ty) = node.child_by_field_name("type") {
+                unwrap_type_path(self.text(ty)).map(|path| TypeHint {
+                    path,
+                    only_if_struct: false,
+                })
+            } else {
+                node.child_by_field_name("value")
+                    .and_then(|v| direct_construction_hint(v, self.cur_source))
+            };
+            if let Some(scope) = self.bindings.last_mut() {
+                scope.insert(name.to_string(), hint);
+            }
         } else {
-            node.child_by_field_name("value")
-                .and_then(|v| direct_construction_hint(v, self.cur_source))
-        };
-        if let Some(scope) = self.bindings.last_mut() {
-            scope.insert(name.to_string(), hint);
+            self.shadow_pattern(pattern);
         }
+    }
+
+    fn shadow_pattern(&mut self, pattern: Node) {
+        let mut names = Vec::new();
+        collect_pattern_identifiers(pattern, self.cur_source, &mut names);
+        if let Some(scope) = self.bindings.last_mut() {
+            for name in names {
+                scope.insert(name, None);
+            }
+        }
+    }
+
+    fn visit_for(&mut self, node: Node) {
+        if let Some(value) = node.child_by_field_name("value") {
+            self.visit(value);
+        }
+        if let Some(body) = node.child_by_field_name("body") {
+            self.bindings.push(HashMap::new());
+            if let Some(pattern) = node.child_by_field_name("pattern") {
+                self.shadow_pattern(pattern);
+            }
+            self.contexts.push(FlowContext::Loop);
+            self.visit(body);
+            self.contexts.pop();
+            self.bindings.pop();
+        }
+    }
+
+    fn visit_if(&mut self, node: Node) {
+        let conditional = !is_else_if(node);
+        let let_pattern = node
+            .child_by_field_name("condition")
+            .filter(|c| c.kind() == "let_condition")
+            .and_then(|c| c.child_by_field_name("pattern"));
+        if let Some(cond) = node.child_by_field_name("condition") {
+            if cond.kind() == "let_condition" {
+                if let Some(value) = cond.child_by_field_name("value") {
+                    self.visit(value);
+                }
+            } else {
+                self.visit(cond);
+            }
+        }
+        if let Some(consequence) = node.child_by_field_name("consequence") {
+            self.bindings.push(HashMap::new());
+            if let Some(pattern) = let_pattern {
+                self.shadow_pattern(pattern);
+            }
+            if conditional {
+                self.contexts.push(FlowContext::Conditional);
+            }
+            self.visit(consequence);
+            if conditional {
+                self.contexts.pop();
+            }
+            self.bindings.pop();
+        }
+        if let Some(alternative) = node.child_by_field_name("alternative") {
+            if conditional {
+                self.contexts.push(FlowContext::Conditional);
+            }
+            self.visit(alternative);
+            if conditional {
+                self.contexts.pop();
+            }
+        }
+    }
+
+    fn visit_while(&mut self, node: Node) {
+        let let_pattern = node
+            .child_by_field_name("condition")
+            .filter(|c| c.kind() == "let_condition")
+            .and_then(|c| c.child_by_field_name("pattern"));
+        if let Some(cond) = node.child_by_field_name("condition") {
+            self.contexts.push(FlowContext::Loop);
+            if cond.kind() == "let_condition" {
+                if let Some(value) = cond.child_by_field_name("value") {
+                    self.visit(value);
+                }
+            } else {
+                self.visit(cond);
+            }
+            self.contexts.pop();
+        }
+        if let Some(body) = node.child_by_field_name("body") {
+            self.bindings.push(HashMap::new());
+            if let Some(pattern) = let_pattern {
+                self.shadow_pattern(pattern);
+            }
+            self.contexts.push(FlowContext::Loop);
+            self.visit(body);
+            self.contexts.pop();
+            self.bindings.pop();
+        }
+    }
+
+    fn visit_match_arm(&mut self, node: Node) {
+        self.bindings.push(HashMap::new());
+        if let Some(pattern) = node.child_by_field_name("pattern") {
+            self.shadow_pattern(pattern);
+        }
+        self.visit_children(node);
+        self.bindings.pop();
     }
 
     fn visit_assignment(&mut self, node: Node) {
         self.visit_children(node);
+        if self.in_macro_args {
+            return;
+        }
         let Some(left) = node.child_by_field_name("left") else {
             return;
         };
@@ -316,8 +443,6 @@ impl Walker<'_> {
         } else {
             body
         };
-        let prev_source = self.cur_source;
-        let prev_span = self.span;
         let span = MacroSpan {
             orig_inner_start,
             syn_prefix_len: prefix_len,
@@ -331,6 +456,7 @@ impl Walker<'_> {
             orig_source: self.orig_source,
             cur_source: &synthetic,
             span: Some(span),
+            in_macro_args: use_call_args,
             order: self.order,
             contexts: std::mem::take(&mut self.contexts),
             bindings: std::mem::take(&mut self.bindings),
@@ -341,8 +467,6 @@ impl Walker<'_> {
         self.order = sub.order;
         self.contexts = sub.contexts;
         self.bindings = sub.bindings;
-        self.cur_source = prev_source;
-        self.span = prev_span;
     }
 
     /// The callee of a call and the identifier that names it.
@@ -418,13 +542,7 @@ impl Walker<'_> {
     /// `Foo { .. }` → `StructLiteral`; `m::Bar { .. }` / `Mode::Slow { .. }` →
     /// `Path` (recorded with `EdgeKind::Instantiate`).
     fn struct_literal<'t>(&self, node: Node<'t>) -> Option<(CalleeExpr, Node<'t>)> {
-        let mut name = node.child_by_field_name("name")?;
-        while let Some(inner) = match name.kind() {
-            "generic_type" | "generic_type_with_turbofish" => name.child_by_field_name("type"),
-            _ => None,
-        } {
-            name = inner;
-        }
+        let name = unwrap_generic_type(node.child_by_field_name("name")?);
         if name.kind() == "scoped_type_identifier" {
             let field_name = name.child_by_field_name("name")?;
             let segments = self.segments(name);
@@ -441,23 +559,7 @@ impl Walker<'_> {
     /// Path segments, generic arguments stripped: `crate::db::save` →
     /// `["crate", "db", "save"]`, `Vec::<u8>::new` → `["Vec", "new"]`.
     fn segments(&self, path: Node) -> Vec<String> {
-        match path.kind() {
-            "scoped_identifier" | "scoped_type_identifier" => {
-                let mut out = path
-                    .child_by_field_name("path")
-                    .map(|p| self.segments(p))
-                    .unwrap_or_default();
-                if let Some(name) = path.child_by_field_name("name") {
-                    out.push(self.text(name).to_string());
-                }
-                out
-            }
-            "generic_type" | "generic_type_with_turbofish" => path
-                .child_by_field_name("type")
-                .map(|t| self.segments(t))
-                .unwrap_or_default(),
-            _ => vec![self.text(path).to_string()],
-        }
+        segments_from_node(path, self.cur_source)
     }
 
     fn record(
@@ -488,13 +590,16 @@ impl Walker<'_> {
 }
 
 fn is_library_macro(segments: &[String]) -> bool {
-    let trimmed = match segments {
-        [first, rest @ ..] if matches!(first.as_str(), "std" | "core" | "alloc") => rest,
+    let refs: Vec<&str> = segments.iter().map(String::as_str).collect();
+    if matches!(refs.as_slice(), ["tokio", "join"]) {
+        return true;
+    }
+    let trimmed = match refs.as_slice() {
+        [first, rest @ ..] if matches!(*first, "std" | "core" | "alloc") => rest,
         other => other,
     };
-    let refs: Vec<&str> = trimmed.iter().map(String::as_str).collect();
     matches!(
-        refs.as_slice(),
+        trimmed,
         ["println"]
             | ["eprintln"]
             | ["print"]
@@ -507,8 +612,48 @@ fn is_library_macro(segments: &[String]) -> bool {
             | ["assert_ne"]
             | ["vec"]
             | ["dbg"]
-            | ["tokio", "join"]
     )
+}
+
+fn collect_pattern_identifiers(pattern: Node, source: &str, out: &mut Vec<String>) {
+    match pattern.kind() {
+        "identifier" => out.push(source[pattern.byte_range()].to_string()),
+        "scoped_identifier" | "scoped_type_identifier" | "const_block" | "literal_pattern" => {}
+        "field_pattern" => {
+            if let Some(inner) = pattern.child_by_field_name("pattern") {
+                collect_pattern_identifiers(inner, source, out);
+            } else if let Some(name) = pattern.child_by_field_name("name")
+                && name.kind() == "identifier"
+            {
+                out.push(source[name.byte_range()].to_string());
+            }
+        }
+        "struct_pattern" | "tuple_struct_pattern" => {
+            let mut cursor = pattern.walk();
+            for (i, child) in pattern.named_children(&mut cursor).enumerate() {
+                if pattern.field_name_for_named_child(i as u32) == Some("type") {
+                    continue;
+                }
+                collect_pattern_identifiers(child, source, out);
+            }
+        }
+        _ => {
+            let mut cursor = pattern.walk();
+            for child in pattern.named_children(&mut cursor) {
+                collect_pattern_identifiers(child, source, out);
+            }
+        }
+    }
+}
+
+fn unwrap_generic_type(mut node: Node) -> Node {
+    while let Some(inner) = match node.kind() {
+        "generic_type" | "generic_type_with_turbofish" => node.child_by_field_name("type"),
+        _ => None,
+    } {
+        node = inner;
+    }
+    node
 }
 
 fn bind_parameters(item: Node, source: &str, scope: &mut HashMap<String, Option<TypeHint>>) {
@@ -573,13 +718,7 @@ fn direct_construction_hint(expr: Node, source: &str) -> Option<TypeHint> {
     let expr = unwrap_parens_and_refs(expr);
     match expr.kind() {
         "struct_expression" => {
-            let mut name = expr.child_by_field_name("name")?;
-            while let Some(inner) = match name.kind() {
-                "generic_type" | "generic_type_with_turbofish" => name.child_by_field_name("type"),
-                _ => None,
-            } {
-                name = inner;
-            }
+            let name = unwrap_generic_type(expr.child_by_field_name("name")?);
             let path = segments_from_node(name, source);
             (!path.is_empty()).then_some(TypeHint {
                 path,
